@@ -26,3 +26,4 @@ release/
 helpers/bin/
 # The espeak-ng source and build tree, from scripts/build-espeak.sh
 helpers/.espeak-build/
+.scannerwork/

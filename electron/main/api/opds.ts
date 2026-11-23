@@ -542,7 +542,7 @@ async function handleRequest(
     }
 
     // A placeholder base that never resolves anything; links use `deps.baseUrl`
-    const url = new URL(req.url ?? '/', 'http://musaeum.invalid')
+    const url = new URL(req.url ?? '/', 'https://musaeum.invalid')
     const ctx: FeedContext = { baseUrl: deps.baseUrl(), now: new Date().toISOString() }
 
     switch (url.pathname) {

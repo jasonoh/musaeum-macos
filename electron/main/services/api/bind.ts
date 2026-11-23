@@ -30,7 +30,7 @@ export interface InterfaceAddress {
 export type InterfaceMap = Record<string, InterfaceAddress[] | undefined>
 
 /** RFC 6598 carrier-grade NAT — where a tailnet address lives. */
-export const TAILNET_CIDR = '100.64.0.0/10'
+export const TAILNET_CIDR = '100.64.0.0/10' // NOSONAR: the CGNAT range is the definition, not a configured address
 
 export interface BindDecision {
   /** True when there is an address to bind. */

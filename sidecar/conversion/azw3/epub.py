@@ -18,9 +18,9 @@ from extractors.epub_metadata import (
 )
 
 MAX_MEMBER_BYTES = 50 * 1024 * 1024  # one chapter or image; the zip is untrusted input
-NCX_NS = "http://www.daisy.org/z3986/2005/ncx/"
+NCX_NS = "http://www.daisy.org/z3986/2005/ncx/"  # NOSONAR: XML namespace identifier
 # Font obfuscation is not DRM: the fonts are dropped anyway (spec D4).
-FONT_OBFUSCATION = ("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC")
+FONT_OBFUSCATION = ("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC")  # NOSONAR: algorithm identifiers
 
 
 @dataclass

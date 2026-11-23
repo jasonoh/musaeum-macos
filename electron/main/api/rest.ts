@@ -1205,7 +1205,7 @@ async function handleRequest(
 
     // A request target with no origin-form path cannot be parsed into a URL;
     // the base is a placeholder that never resolves anything.
-    const url = new URL(req.url ?? '/', 'http://musaeum.invalid')
+    const url = new URL(req.url ?? '/', 'https://musaeum.invalid')
 
     const json = req.method === 'GET' || req.method === 'HEAD'
     const body = req.method === 'GET'

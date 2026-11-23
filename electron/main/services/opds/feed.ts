@@ -144,7 +144,7 @@ const NS =
   'xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" ' +
   'xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/"'
 
-const REL_ACQUISITION = 'http://opds-spec.org/acquisition/open-access'
+const REL_ACQUISITION = 'http://opds-spec.org/acquisition/open-access' // NOSONAR: OPDS rel URI, an identifier
 
 function link(rel: string, href: string, type: string, title?: string): string {
   const t = title ? ` title="${escapeXml(title)}"` : ''
@@ -207,7 +207,7 @@ export function buildRootFeed(ctx: FeedContext): string {
       content: 'Recently added books',
       path: '/opds/new',
       kind: 'acquisition',
-      rel: 'http://opds-spec.org/sort/new'
+      rel: 'http://opds-spec.org/sort/new' // NOSONAR: OPDS rel URI, an identifier
     },
     {
       id: 'urn:musaeum:opds:unread',
@@ -310,13 +310,13 @@ function buildEntry(ctx: FeedContext, book: Book): string {
   const id = encodeURIComponent(book.id)
   if (book.coverFullPath) {
     parts.push(
-      link('http://opds-spec.org/image', `${ctx.baseUrl}/opds/cover/${id}/full`, 'image/jpeg')
+      link('http://opds-spec.org/image', `${ctx.baseUrl}/opds/cover/${id}/full`, 'image/jpeg') // NOSONAR: OPDS rel URI
     )
   }
   if (book.coverThumbPath) {
     parts.push(
       link(
-        'http://opds-spec.org/image/thumbnail',
+        'http://opds-spec.org/image/thumbnail', // NOSONAR: OPDS rel URI
         `${ctx.baseUrl}/opds/cover/${id}/thumb`,
         'image/jpeg'
       )

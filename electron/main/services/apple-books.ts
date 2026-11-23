@@ -18,7 +18,7 @@ export async function exportToAppleBooks(bookId: string): Promise<void> {
   if (!exportFile) throw new Error('No EPUB or PDF available for this book')
 
   await new Promise<void>((resolve, reject) => {
-    execFile('open', ['-a', 'Books', join(bookDir, exportFile)], (err) =>
+    execFile('/usr/bin/open', ['-a', 'Books', join(bookDir, exportFile)], (err) =>
       err ? reject(err) : resolve()
     )
   })
