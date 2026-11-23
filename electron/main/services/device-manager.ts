@@ -468,7 +468,7 @@ export function authorKey(author: string): string {
     .trim()
     .split(' ')
     .filter(Boolean)
-    .sort()
+    .sort((a, b) => Number(a > b) - Number(a < b))
     .join(' ')
 }
 

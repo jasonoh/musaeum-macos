@@ -332,7 +332,7 @@ export async function scanFolder(options?: ImportOptions): Promise<ThemeImportBa
   }
 
   const paths: string[] = []
-  for (const name of names.sort()) {
+  for (const name of names.sort((a, b) => Number(a > b) - Number(a < b))) {
     const full = join(folder, name)
     // `statSync` rather than a dirent's own type: it follows a symlink (a
     // linked-in theme is the user's own file, and the read would have followed it
@@ -356,7 +356,7 @@ export async function scanFolder(options?: ImportOptions): Promise<ThemeImportBa
   }
   // Sorted, so the order of the reported rows is stable from one scan to the
   // next — a folder listing has no order of its own.
-  paths.sort()
+  paths.sort((a, b) => Number(a > b) - Number(a < b))
 
   return importPaths(paths, options)
 }

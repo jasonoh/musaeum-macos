@@ -128,7 +128,7 @@ export function resolveBindAddress(map: InterfaceMap, override?: string | null):
  * which is the one thing a phone cannot do.
  */
 function findTailnetAddress(map: InterfaceMap): string | null {
-  for (const name of Object.keys(map).sort()) {
+  for (const name of Object.keys(map).sort((a, b) => Number(a > b) - Number(a < b))) {
     for (const entry of map[name] ?? []) {
       if (entry.internal) continue
       if (entry.family !== 'IPv4') continue
