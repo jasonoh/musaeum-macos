@@ -9,7 +9,7 @@ form, the one the Oasis opened (spec, *Device experiments*).
 
 import io
 import os
-import random
+import secrets
 import re
 import struct
 import uuid as uuidlib
@@ -119,7 +119,7 @@ def record_zero(*, text_length: int, text_count: int, title: bytes, exth: bytes,
     rec0 = bytearray(16 + MOBI_HEADER_BYTES)
     struct.pack_into(">HHIHHHH", rec0, 0, 1, 0, text_length, text_count, TEXT_RECORD_BYTES, 0, 0)
     rec0[0x10:0x14] = b"MOBI"
-    struct.pack_into(">IIIII", rec0, 0x14, MOBI_HEADER_BYTES, 2, 65001, random.getrandbits(32), 8)
+    struct.pack_into(">IIIII", rec0, 0x14, MOBI_HEADER_BYTES, 2, 65001, secrets.randbits(32), 8)
     for word in range(0x28, 0x50, 4):
         struct.pack_into(">I", rec0, word, NONE)
     title_at = len(rec0) + len(exth)
