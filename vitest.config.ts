@@ -32,7 +32,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['lcov', 'text-summary'],
       reportsDirectory: 'coverage',
-      include: ['electron/**/*.ts', 'src/**/*.{ts,tsx}', 'shared/**/*.ts'],
+      include: ['electron/**/*.ts', 'src/**/*.{ts,tsx}', 'shared/**/*.ts', 'scripts/*-gate.ts'],
       exclude: ['**/*.test.ts']
     }
   }

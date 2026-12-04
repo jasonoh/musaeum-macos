@@ -176,7 +176,7 @@ Subagents ignore this section; you own your one slice and hand back.
 
 ### Security
 
-- A change that introduces a security finding fixes it in the same change; there is no "follow-up" disposition. `main` takes changes only through a PR, and the PR does not merge while the SonarQube Cloud gate (security-only, new code) or the `audit` job is red.
+- A change that introduces a security finding fixes it in the same change; there is no "follow-up" disposition. `main` takes changes only through a PR, and the PR does not merge while `check` (which includes the Sonar security gate: no new security issue, no unreviewed hotspot) or `audit` is red. Sonar's own "Sonar way" verdict on the PR is information, not a gate.
 - A justified exception carries its reason where it lives: `// NOSONAR <reason>` inline, a *Safe* hotspot with a reason in the Sonar UI, or an `.github/audit-allowlist.json` entry with a reason and an expiry date. The triage rules and the current exceptions are in `docs/security.md`.
 
 ### File Naming

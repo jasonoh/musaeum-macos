@@ -11,6 +11,11 @@ jobs:
     # storage-kind.test.ts's `runIf(existsSync(...))` cases need the real
     # NAS/Dropbox mounts and skip here by design.
     runs-on: macos-15
+    env:
+      # Empty on fork PRs and Dependabot PRs (no Actions secrets there): the two
+      # Sonar steps then skip. Dependabot changes only pins, which the `audit`
+      # job judges; a fork PR's code is scanned once it lands on a branch here.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,13 +43,20 @@ jobs:
       - run: sidecar/.venv/bin/python -m pytest sidecar/tests -q --cov=sidecar --cov-report=xml:sidecar/coverage.xml
       # SonarQube Cloud (sonar-project.properties). Runs here rather than in its
       # own job so the coverage reports' paths resolve on the machine that wrote
-      # them. Its verdict arrives as the separate `SonarCloud Code Analysis`
-      # check, which the `main` ruleset requires. Needs `fetch-depth: 0` above
-      # to tell new code from old. Dependabot PRs need SONAR_TOKEN as a
-      # Dependabot secret as well. See docs/security.md.
-      - uses: SonarSource/sonarqube-scan-action@v8
+      # them. Needs `fetch-depth: 0` above to tell new code from old.
+      - if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v8
+      # The gate the ruleset trusts: no new security issue, no unreviewed
+      # hotspot (scripts/sonar-security-gate.ts). The free plan's only Sonar
+      # gate, "Sonar way", also judges coverage and style; its verdict still
+      # shows on the PR as information. See docs/security.md.
+      # PRs only: on `main`, Sonar's "new code" is the whole backlog, and a push
+      # there has already merged. The scan above still runs on `main` — it is
+      # what each PR's analysis is compared against.
+      - if: env.SONAR_TOKEN != '' && github.event_name == 'pull_request'
+        run: node --experimental-strip-types scripts/sonar-security-gate.ts
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
 
   audit:
     # Dependency advisories, high and critical, on every PR — docs/security.md.

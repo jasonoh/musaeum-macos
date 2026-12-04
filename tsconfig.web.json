@@ -28,6 +28,7 @@
     "src/**/*.tsx",
     "shared/**/*.ts",
     "test/**/*.ts",
-    "scripts/audit-gate.ts"
+    "scripts/audit-gate.ts",
+    "scripts/sonar-security-gate.ts"
   ]
 }

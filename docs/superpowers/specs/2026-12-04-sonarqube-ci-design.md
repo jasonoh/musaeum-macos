@@ -8,7 +8,7 @@ Static analysis and dependency checks run on every PR and block the merge when n
 
 ## Goals
 
-- Every PR to `main` is scanned by SonarQube Cloud; a failed quality gate blocks the merge.
+- Every PR to `main` is scanned by SonarQube Cloud; a new security finding blocks the merge.
 - Every PR runs a dependency audit (npm + pip); a high/critical advisory blocks the merge.
 - Dependabot opens update PRs for npm, pip and GitHub Actions.
 - The rule "a change that introduces a security finding fixes it in the same change" is written where humans and agents read it: `CLAUDE.md`, the `reviewer` agent, `docs/security.md`.
@@ -52,12 +52,12 @@ Blocking vs report-only: **blocking** (Jason, 2026-12-04). `main` requires a PR;
 
 1. SonarQube Cloud → project `musaeum-macos` → Administration → Analysis Method → turn **off** Automatic Analysis.
 2. Copy the project key and organization key into `sonar-project.properties` (`jasonoh_musaeum-macos` / `jasonoh`, confirmed).
-3. GitHub → repo Settings → Secrets → Actions → `SONAR_TOKEN` (from SonarQube Cloud → My Account → Security).
-4. GitHub → Settings → Rules → ruleset on `main`: require a PR, require status checks `check`, `audit`, `SonarCloud Code Analysis`; block force pushes.
+3. GitHub → repo Settings → Secrets → Actions → `SONAR_TOKEN` (from SonarQube Cloud → My Account → Security). No Dependabot copy: the Sonar steps skip without it.
+4. GitHub → Settings → Rules → ruleset on `main`: require a PR, require status checks `check` and `audit` (the Sonar security gate runs inside `check`); block force pushes.
 
 ## Quality gate
 
-A custom **security-only** gate (Jason, 2026-12-04), assigned to this project in SonarQube Cloud: on new code, Security Rating is A and Security Hotspots Reviewed is 100%. Coverage is reported on the PR but does not block. Fallback if the free plan disallows custom gates: "Sonar way" with its coverage condition, revisited then.
+Security-only (Jason, 2026-12-04): on new code, no security issue and every hotspot reviewed; coverage reported, not blocking. **SonarQube Cloud's free plan has no custom gates** — only "Sonar way", which also fails on coverage below 80%, duplication and any new issue. So (option A, Jason, 2026-12-04) the gate is `scripts/sonar-security-gate.ts`, a step in `check` after the scan: it waits for the server-side analysis, then queries the issues and hotspots APIs for the PR — PRs only, since a branch's default "new code" is everything since the first analysis (58 security issues of backlog on 2026-12-04) and a push to `main` has already merged — and fails on any security issue or `TO_REVIEW` hotspot. "Sonar way"'s verdict still shows on the PR and is not required by the ruleset. Rejected: requiring "Sonar way" (turns the gate into a coverage and style requirement) and not blocking on Sonar at all (back to a warning). The scan and the gate skip when `SONAR_TOKEN` is absent (fork and Dependabot PRs), so no Dependabot secret is needed.
 
 ## Left to the builder
 
