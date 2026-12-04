@@ -1,0 +1,57 @@
+# SonarQube Cloud in CI — design
+
+Date: 2026-12-04 · Size: small change · Status: approved 2026-12-04
+
+## Intent
+
+Static analysis and dependency checks run on every PR and block the merge when new code brings a security problem, so security fixes are part of building a change rather than a cleanup pass afterwards (the three `fix(sonar)` commits of 2026-11-23 were that cleanup pass, run by hand against a local server at `localhost:9000`).
+
+## Goals
+
+- Every PR to `main` is scanned by SonarQube Cloud; a failed quality gate blocks the merge.
+- Every PR runs a dependency audit (npm + pip); a high/critical advisory blocks the merge.
+- Dependabot opens update PRs for npm, pip and GitHub Actions.
+- The rule "a change that introduces a security finding fixes it in the same change" is written where humans and agents read it: `CLAUDE.md`, the `reviewer` agent, `docs/security.md`.
+
+## Non-goals
+
+- `musaeum-ios`: same pattern, separate change in that repo, after this one is green.
+- Fixing the existing backlog. The gate judges new code only; the backlog is triaged separately.
+- Replacing the local SonarQube server for ad hoc scans (it can stay or go; nothing depends on it).
+
+## Anti-goals
+
+- A gate that fails on things unrelated to the change (whole-repo backlog, flaky network), training everyone to ignore red.
+- Any edit to `vendor/foliate-js/` to satisfy a rule (invariant 11): it is excluded from analysis.
+
+## Approaches
+
+1. **SonarQube Cloud, CI-based analysis** — chosen. Free for public repos, PR decoration, a status check GitHub can require.
+2. Self-hosted runner reaching the local server — rejected: only runs while the Mac is awake and the server is up.
+3. Local pre-push hook — rejected: skippable, not CI.
+
+Blocking vs report-only: **blocking** (Jason, 2026-12-04). `main` requires a PR; direct pushes stop.
+
+## Design
+
+- `sonar-project.properties` at the root: sources `electron`, `src`, `shared`, `sidecar`; tests `**/*.test.ts`, `sidecar/tests`; exclusions `vendor/**`, `out/**`, `dist/**`, `sidecar/.venv/**`, generated assets; coverage reports from vitest (lcov) and pytest (`coverage.xml`).
+- Coverage: vitest gains `@vitest/coverage-v8` (lcov reporter), pytest gains `pytest-cov`. The existing `check` job produces both and uploads them as an artifact.
+- `ci.yml` gains a `sonar` job (`ubuntu-latest`, `needs: check`) that downloads the coverage artifact and runs `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`; and an `audit` job (`npm audit --audit-level=high --omit=dev`, `pip-audit -r sidecar/requirements.txt`).
+- `.github/dependabot.yml`: npm, pip (`/sidecar`), github-actions; weekly, grouped minor/patch.
+- `docs/security.md`: how a finding is triaged — fix it; or, if a false positive, `// NOSONAR <reason>` inline (the 2026-11-23 pattern) or "Safe" with a reason on the hotspot in the Sonar UI. Never a blanket rule exclusion without a reason in that doc.
+- `CLAUDE.md` Conventions gains a Security subsection pointing at `docs/security.md`; `.claude/agents/reviewer.md` gains a check: new findings fixed or justified in the same change.
+
+## Manual steps (Jason, in web UIs)
+
+1. SonarQube Cloud → project `musaeum-macos` → Administration → Analysis Method → turn **off** Automatic Analysis.
+2. Copy the project key and organization key into `sonar-project.properties` (`jasonoh_musaeum-macos` / `jasonoh`, confirmed).
+3. GitHub → repo Settings → Secrets → Actions → `SONAR_TOKEN` (from SonarQube Cloud → My Account → Security).
+4. GitHub → Settings → Rules → ruleset on `main`: require a PR, require status checks `check`, `audit`, `SonarCloud Code Analysis`; block force pushes.
+
+## Quality gate
+
+A custom **security-only** gate (Jason, 2026-12-04), assigned to this project in SonarQube Cloud: on new code, Security Rating is A and Security Hotspots Reviewed is 100%. Coverage is reported on the PR but does not block. Fallback if the free plan disallows custom gates: "Sonar way" with its coverage condition, revisited then.
+
+## Left to the builder
+
+Exact exclusion globs once a first scan shows what Sonar picks up; Dependabot grouping details.
