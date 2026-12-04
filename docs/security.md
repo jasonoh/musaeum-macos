@@ -1,0 +1,41 @@
+# Security in the development loop
+
+Security findings are fixed in the change that introduces them, not in a cleanup pass afterwards. CI enforces it: `main` takes changes only through a PR, and a PR does not merge while a security check is red. Design: `docs/superpowers/specs/2026-12-04-sonarqube-ci-design.md`.
+
+## What runs, and where
+
+| Check                | Where                                                                                                           | Blocks on                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SonarQube Cloud scan | last step of the `check` job in `.github/workflows/ci.yml`; its verdict is the `SonarCloud Code Analysis` check | the project's quality gate, which is **security-only** and judges **new code** only: Security Rating worse than A, or Security Hotspots Reviewed below 100%                                       |
+| npm audit            | `audit` job → `scripts/audit-gate.ts`                                                                           | any high or critical advisory, in **all** dependencies (devDependencies included: `electron` is one and ships in the app), unless allowlisted below; an audit that returned no report also blocks |
+| pip-audit            | `audit` job                                                                                                     | any known vulnerability in `sidecar/requirements.txt`                                                                                                                                             |
+| Dependabot           | `.github/dependabot.yml`, weekly                                                                                | nothing by itself; its PRs run the checks above like any other                                                                                                                                    |
+
+Coverage (vitest lcov, pytest xml) is uploaded and shown on the PR but does not block. The quality gate lives in the SonarQube Cloud UI (organization `jasonoh`, project `jasonoh_musaeum-macos`), not in the repo; `sonar-project.properties` says what is analysed. `vendor/**` is excluded because it is never edited (CLAUDE.md invariant 11).
+
+## The rule
+
+A change that introduces a finding fixes it, or justifies it as below, in the same PR. "Follow-up" is not a disposition. The existing backlog is not new code and does not fail the gate; it is fixed on its own schedule, the way the `fix(sonar)` commits of 2026-11-23 did it.
+
+## Triage a Sonar finding
+
+1. **Real:** fix it in the PR.
+2. **False positive on one line:** suppress inline with the reason on the same line, the 2026-11-23 pattern: `// NOSONAR <why this is safe>` or `# NOSONAR <why>`. A bare `NOSONAR` with no reason is a review finding.
+3. **Security hotspot that is safe:** mark it _Safe_ in the SonarQube Cloud UI with a one-line reason. That is what brings "hotspots reviewed" back to 100%.
+4. **A rule that is wrong for this codebase:** never a silent project-wide exclusion. Add it to the list below (rule key, why, date) in the same PR that turns it off.
+
+Project-wide rule exclusions: none.
+
+## Triage a dependency advisory
+
+1. **A fix exists in a compatible version:** take it (`npm audit fix`, never `--force`; or bump the pin in `sidecar/requirements*.txt`) and run the full suite.
+2. **The fix is a major version:** take it if the suite stays green. Pillow 13 and vitest 5 (2026-12-04) went this way.
+3. **No usable fix**, e.g. the fix breaks a dependency that cannot move yet: add an entry to `.github/audit-allowlist.json` with the package, a reason that says why it cannot be fixed **and why the exposure is acceptable** (build-time only, never parses untrusted input, …), and an `until` date no more than three months out. On that date the entry expires and the gate goes red again, which forces a recheck. An entry that no longer matches anything is reported as unused; delete it. For pip, the equivalent is `pip-audit --ignore-vuln <ID>` in `ci.yml`, with the same reason and date written here.
+
+Current exceptions:
+
+- `tar` (npm, high), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+
+## Running a scan locally
+
+Optional. A local SonarQube server (the `localhost:9000` one used on 2026-11-23) or SonarQube for IDE in the editor will show findings before you push, with the same `sonar-project.properties`. CI is authoritative either way.

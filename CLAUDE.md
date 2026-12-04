@@ -30,6 +30,7 @@ This file loads at the start of every session and is the **index**, not the manu
 | `docs/invariants/packaging-and-python.md` | `electron-builder.yml`, the Python bootstrap, the bundle |
 | `docs/invariants/menu-and-branding.md` | the native menu, the app name, the dock icon |
 | `docs/invariants/voice-reader.md` | the speech engine, `scripts/build-espeak.sh`, the speech model's download, anything that speaks a book |
+| `docs/security.md` | a Sonar finding, a dependency advisory, `.github/audit-allowlist.json`, the CI security gates |
 | `tasks.md` | the live backlog — what is open, what blocks it, where its design lives |
 | `docs/roadmap-history.md` | the shipped record `tasks.md` used to carry inline — do not read it unless you need the _why_ behind something already landed |
 | `CHANGELOG.md` · `requirements.md` | user-facing history · the original product spec |
@@ -172,6 +173,11 @@ Subagents ignore this section; you own your one slice and hand back.
 - NAS errors are non-fatal — degrade to offline mode, log, surface in UI
 - Hydration failures are non-fatal — book keeps embedded metadata
 - Format conversion failures are logged to `device_history` with error field
+
+### Security
+
+- A change that introduces a security finding fixes it in the same change; there is no "follow-up" disposition. `main` takes changes only through a PR, and the PR does not merge while the SonarQube Cloud gate (security-only, new code) or the `audit` job is red.
+- A justified exception carries its reason where it lives: `// NOSONAR <reason>` inline, a *Safe* hotspot with a reason in the Sonar UI, or an `.github/audit-allowlist.json` entry with a reason and an expiry date. The triage rules and the current exceptions are in `docs/security.md`.
 
 ### File Naming
 

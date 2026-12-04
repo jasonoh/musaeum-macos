@@ -36,10 +36,17 @@ Blocking vs report-only: **blocking** (Jason, 2026-12-04). `main` requires a PR;
 
 - `sonar-project.properties` at the root: sources `electron`, `src`, `shared`, `sidecar`; tests `**/*.test.ts`, `sidecar/tests`; exclusions `vendor/**`, `out/**`, `dist/**`, `sidecar/.venv/**`, generated assets; coverage reports from vitest (lcov) and pytest (`coverage.xml`).
 - Coverage: vitest gains `@vitest/coverage-v8` (lcov reporter), pytest gains `pytest-cov`. The existing `check` job produces both and uploads them as an artifact.
-- `ci.yml` gains a `sonar` job (`ubuntu-latest`, `needs: check`) that downloads the coverage artifact and runs `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`; and an `audit` job (`npm audit --audit-level=high --omit=dev`, `pip-audit -r sidecar/requirements.txt`).
+- `ci.yml` gains a `sonar` job (`ubuntu-latest`, `needs: check`) that downloads the coverage artifact and runs `SonarSource/sonarqube-scan-action` with `SONAR_TOKEN`; and an `audit` job (`npm audit` over **all** dependencies through `scripts/audit-gate.ts`, `pip-audit -r sidecar/requirements.txt`).
 - `.github/dependabot.yml`: npm, pip (`/sidecar`), github-actions; weekly, grouped minor/patch.
 - `docs/security.md`: how a finding is triaged — fix it; or, if a false positive, `// NOSONAR <reason>` inline (the 2026-11-23 pattern) or "Safe" with a reason on the hotspot in the Sonar UI. Never a blanket rule exclusion without a reason in that doc.
 - `CLAUDE.md` Conventions gains a Security subsection pointing at `docs/security.md`; `.claude/agents/reviewer.md` gains a check: new findings fixed or justified in the same change.
+
+## Amended during implementation (2026-12-04)
+
+- **The audit covers devDependencies.** `electron` is a devDependency and ships in the app; it carried a high advisory that `--omit=dev` hid.
+- **The scan runs as the last step of `check`** (macOS), not in its own Ubuntu job, so the coverage reports' paths resolve on the machine that wrote them.
+- **An allowlist with expiry** (`.github/audit-allowlist.json`, checked by `scripts/audit-gate.ts`): `tar` 7 has high advisories whose only fix, tar 8, breaks node-gyp's native rebuild. `npm audit` cannot accept a reasoned exception, so without this the gate would be red from the first day.
+- **The audit backlog was cleared first:** pypdf 6.21.4, Pillow 13.0.0, vitest 5, `npm audit fix` (electron 44.12.1).
 
 ## Manual steps (Jason, in web UIs)
 
