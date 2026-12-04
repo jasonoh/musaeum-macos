@@ -11,17 +11,22 @@ import { evaluateAudit, type AllowEntry, type NpmAuditReport } from '../scripts/
  * too — an exception nobody revisits is how a gate quietly stops gating.
  */
 
+/** Each package carries one advisory of its own severity, `GHSA-<name>`. */
 function report(vulns: Record<string, string>): NpmAuditReport {
   return {
     vulnerabilities: Object.fromEntries(
-      Object.entries(vulns).map(([name, severity]) => [name, { name, severity }])
+      Object.entries(vulns).map(([name, severity]) => [
+        name,
+        { name, severity, via: [{ url: `https://github.com/advisories/GHSA-${name}` }] }
+      ])
     )
   }
 }
 
-const entry = (pkg: string, until: string): AllowEntry => ({
+const entry = (pkg: string, until: string, advisories = [`GHSA-${pkg}`]): AllowEntry => ({
   package: pkg,
   reason: 'build-time only',
+  advisories,
   until
 })
 
@@ -59,6 +64,35 @@ describe('evaluateAudit', () => {
     expect(r.blocking).toEqual(['tar (high) — allowlist entry expired 2026-12-03'])
   })
 
+  it('blocks an allowlisted package once it carries an advisory the entry does not name', () => {
+    const r = evaluateAudit(
+      {
+        vulnerabilities: {
+          tar: {
+            name: 'tar',
+            severity: 'high',
+            via: [
+              { url: 'https://github.com/advisories/GHSA-tar' },
+              { url: 'https://github.com/advisories/GHSA-new1' }
+            ]
+          }
+        }
+      },
+      [entry('tar', '2027-03-01')],
+      today
+    )
+    expect(r.blocking).toEqual(['tar (high) — advisories not on the allowlist entry: GHSA-new1'])
+  })
+
+  it('judges a package flagged only through a dependency by its own name, not its child', () => {
+    const r = evaluateAudit(
+      { vulnerabilities: { 'node-gyp': { name: 'node-gyp', severity: 'high', via: ['tar'] } } },
+      [],
+      today
+    )
+    expect(r.blocking).toEqual(['node-gyp (high)'])
+  })
+
   it('blocks when npm audit itself failed and reported nothing', () => {
     const r = evaluateAudit({ error: { code: 'ENOAUDIT', summary: 'registry down' } }, [], today)
     expect(r.blocking).toEqual(['npm audit returned no report: ENOAUDIT registry down'])
@@ -80,6 +114,9 @@ describe('.github/audit-allowlist.json', () => {
     for (const e of entries) {
       expect(e.package).toMatch(/\S/)
       expect(e.reason.length).toBeGreaterThan(20)
+      expect(e.advisories.length).toBeGreaterThan(0)
+      for (const id of e.advisories)
+        expect(id).toMatch(/^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/)
       expect(e.until).toMatch(/^\d{4}-\d{2}-\d{2}$/)
       expect(Number.isNaN(Date.parse(e.until))).toBe(false)
     }

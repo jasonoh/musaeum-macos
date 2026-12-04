@@ -30,11 +30,11 @@ Project-wide rule exclusions: none.
 
 1. **A fix exists in a compatible version:** take it (`npm audit fix`, never `--force`; or bump the pin in `sidecar/requirements*.txt`) and run the full suite.
 2. **The fix is a major version:** take it if the suite stays green. Pillow 13 and vitest 5 (2026-12-04) went this way.
-3. **No usable fix**, e.g. the fix breaks a dependency that cannot move yet: add an entry to `.github/audit-allowlist.json` with the package, a reason that says why it cannot be fixed **and why the exposure is acceptable** (build-time only, never parses untrusted input, …), and an `until` date no more than three months out. On that date the entry expires and the gate goes red again, which forces a recheck. An entry that no longer matches anything is reported as unused; delete it. For pip, the equivalent is `pip-audit --ignore-vuln <ID>` in `ci.yml`, with the same reason and date written here.
+3. **No usable fix**, e.g. the fix breaks a dependency that cannot move yet: add an entry to `.github/audit-allowlist.json` with the package, the exact GHSA ids it accepts (a new advisory against the same package is not covered and blocks until someone judges it), a reason that says why it cannot be fixed **and why the exposure is acceptable** (build-time only, never parses untrusted input, …), and an `until` date no more than three months out. On that date the entry expires and the gate goes red again, which forces a recheck. An entry that no longer matches anything is reported as unused; delete it. For pip, the equivalent is `pip-audit --ignore-vuln <ID>` in `ci.yml`, with the same reason and date written here.
 
 Current exceptions:
 
-- `tar` (npm, high), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+- `tar` (npm, high; 19 advisories, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
 
 ## Running a scan locally
 

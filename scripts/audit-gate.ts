@@ -4,8 +4,8 @@
  *   npm audit --json | node --experimental-strip-types scripts/audit-gate.ts
  *
  * Fails (exit 1) on any high or critical advisory, unless
- * `.github/audit-allowlist.json` names the package with a reason and an
- * `until` date that has not passed. `npm audit` alone has no way to accept a
+ * `.github/audit-allowlist.json` names the package with a reason, the exact
+ * advisories it accepts, and an `until` date that has not passed. `npm audit` alone has no way to accept a
  * known, reasoned exception, and without one a single advisory with no
  * compatible fix (tar 7 under node-gyp, 2026-12-04) keeps the gate red until
  * people learn to ignore it. Tested by `test/audit-gate.test.ts`.
@@ -14,14 +14,26 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 
 export interface NpmAuditReport {
-  vulnerabilities?: Record<string, { name: string; severity: string }>
+  vulnerabilities?: Record<string, NpmVulnerability>
   /** Present instead of `vulnerabilities` when `npm audit` could not run. */
   error?: { code?: string; summary?: string }
+}
+
+export interface NpmVulnerability {
+  name: string
+  severity: string
+  /** Advisories against this package (objects), or names of vulnerable dependencies (strings). */
+  via?: (string | { url?: string; source?: number })[]
 }
 
 export interface AllowEntry {
   package: string
   reason: string
+  /**
+   * The GHSA ids this exception accepts. A new advisory against the same
+   * package is not covered — it was never judged — and blocks.
+   */
+  advisories: string[]
   /** YYYY-MM-DD, inclusive: the last day the exception holds. */
   until: string
 }
@@ -55,13 +67,30 @@ export function evaluateAudit(
     if (!allow) verdict.blocking.push(label)
     else if (allow.until < today)
       verdict.blocking.push(`${label} — allowlist entry expired ${allow.until}`)
-    else verdict.allowed.push(`${label} until ${allow.until}`)
+    else {
+      const unjudged = advisoryIds(v).filter((id) => !allow.advisories.includes(id))
+      if (unjudged.length)
+        verdict.blocking.push(
+          `${label} — advisories not on the allowlist entry: ${unjudged.join(', ')}`
+        )
+      else verdict.allowed.push(`${label} until ${allow.until}`)
+    }
   }
   for (const e of allowlist) {
     if (!vulns.some((v) => v.name === e.package && BLOCKING.has(v.severity)))
       verdict.unused.push(e.package)
   }
   return verdict
+}
+
+/** The package's own advisories, as GHSA ids (the last segment of each `via` url). */
+function advisoryIds(v: NpmVulnerability): string[] {
+  const ids = new Set<string>()
+  for (const via of v.via ?? []) {
+    if (typeof via === 'string') continue
+    ids.add(via.url?.split('/').pop() ?? `npm-advisory-${via.source ?? 'unknown'}`)
+  }
+  return [...ids]
 }
 
 function main(): void {
