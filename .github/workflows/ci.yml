@@ -75,4 +75,9 @@ jobs:
       # (scripts/audit-gate.ts + .github/audit-allowlist.json) decide.
       - run: npm audit --json > npm-audit.json || true
       - run: node --experimental-strip-types scripts/audit-gate.ts < npm-audit.json
-      - run: pipx run pip-audit -r sidecar/requirements.txt
+      # Through setup-python's 3.12, not `pipx run`: pipx brings the runner's
+      # newest Python (3.14 on 2026-12-04), where kokoro-onnx 0.6.1 does not
+      # install, and pip-audit resolves the requirements with the interpreter
+      # it runs under.
+      - run: python -m pip install pip-audit==2.10.1
+      - run: python -m pip_audit -r sidecar/requirements.txt
