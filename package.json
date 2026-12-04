@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . --max-warnings=0",
     "test": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
+    "test:coverage": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run --coverage",
     "format": "prettier --write .",
     "icons": "node scripts/make-icons.mjs && node scripts/dev-app-branding.mjs",
     "postinstall": "node node_modules/electron/install.js && electron-rebuild -f -w better-sqlite3 && node scripts/dev-app-branding.mjs"
@@ -38,6 +39,7 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.4.20",
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",

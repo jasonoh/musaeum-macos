@@ -25,6 +25,15 @@ export default defineConfig({
       'electron/**/*.test.ts',
       'shared/**/*.test.ts',
       'test/**/*.test.ts'
-    ]
+    ],
+    // `npm run test:coverage` — CI hands lcov.info to SonarQube Cloud
+    // (sonar-project.properties). Plain `npm test` does not collect.
+    coverage: {
+      provider: 'v8',
+      reporter: ['lcov', 'text-summary'],
+      reportsDirectory: 'coverage',
+      include: ['electron/**/*.ts', 'src/**/*.{ts,tsx}', 'shared/**/*.ts'],
+      exclude: ['**/*.test.ts']
+    }
   }
 })

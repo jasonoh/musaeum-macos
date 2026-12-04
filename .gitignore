@@ -27,3 +27,8 @@ helpers/bin/
 # The espeak-ng source and build tree, from scripts/build-espeak.sh
 helpers/.espeak-build/
 .scannerwork/
+
+# Coverage reports (npm run test:coverage, pytest --cov) — CI feeds them to SonarQube Cloud
+coverage/
+sidecar/coverage.xml
+.coverage
