@@ -1,0 +1,22 @@
+# Dependency updates — docs/security.md. Each PR runs the full CI, including
+# the Sonar scan, which needs SONAR_TOKEN as a Dependabot secret.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /sidecar
+    schedule:
+      interval: weekly
+    groups:
+      pip-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

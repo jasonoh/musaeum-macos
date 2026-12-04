@@ -1,0 +1,7 @@
+[
+  {
+    "package": "tar",
+    "reason": "Build-time only (node-gyp via @electron/rebuild, and electron-builder); never shipped in the app, and it extracts only Electron's own header tarball and our own build output. Every fix is in tar 8, which node-gyp 12 cannot use: an npm override to tar@^8.1.2 broke the better-sqlite3 rebuild (2026-12-04). Remove when node-gyp and app-builder-lib depend on tar 8.",
+    "until": "2027-03-04"
+  }
+]
