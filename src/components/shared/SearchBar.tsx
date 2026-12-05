@@ -12,7 +12,7 @@ export function SearchBar() {
   // sentence is the fallback rather than a substitute.
   const shelfName = useShelvesStore((s) => shelfById(s, activeShelfId)?.name ?? null)
   const [value, setValue] = useState('')
-  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   // Debounce keystrokes — FTS is fast but no need to query per key
   useEffect(() => {
