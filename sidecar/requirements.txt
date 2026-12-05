@@ -4,7 +4,7 @@ requests==2.34.2
 beautifulsoup4==4.15.0
 lxml==6.2.1
 Pillow==13.0.0
-pypdf==6.21.4
+pypdf==7.2.0
 pypdfium2==5.15.2
 kokoro-onnx==0.6.1
 onnxruntime==1.32.0
