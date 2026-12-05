@@ -7,7 +7,13 @@
       "release-type": "node",
       "package-name": "musaeum",
       "skip-changelog": true,
-      "bump-minor-pre-major": true
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "docs/rest-api.md"
+        }
+      ]
     }
   }
 }

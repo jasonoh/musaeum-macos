@@ -13,7 +13,7 @@ The version in the file name is `package.json`'s. The DMG is **unsigned**, so ma
 
 ## How the version moves
 
-[release-please](https://github.com/googleapis/release-please) reads the commit subjects on `main` since the last release and keeps **one release PR** open, titled like `chore(main): release 0.6.0`, that bumps `package.json` and `package-lock.json`:
+[release-please](https://github.com/googleapis/release-please) reads the commit subjects on `main` since the last release and keeps **one release PR** open, titled like `chore(main): release 0.6.0`, that bumps `package.json`, `package-lock.json`, and the example `version` in `docs/rest-api.md`'s health payload (between its `x-release-please-start-version` / `x-release-please-end` comments; the contract test `shape.test.ts` requires it to equal `package.json`'s):
 
 | Commits since the last release include                        | Next version (below 1.0)       |
 | ------------------------------------------------------------- | ------------------------------ |
