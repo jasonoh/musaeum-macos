@@ -9,18 +9,18 @@ npm run pack       # → dist/Musaeum-<version>-arm64.dmg
 npm run pack:dir   # → dist/mac-arm64/Musaeum.app, unpacked, for a quick look
 ```
 
-The version in the file name is `package.json`'s. The DMG is **unsigned**, so macOS needs a right-click → Open the first time. Needs Node 22.12+ and a clean `npm install`; more in `docs/getting-started.md` → *Packaging*. Nothing in CI builds the app; signing and notarization would come first (`tasks.md`).
+The version in the file name is `package.json`'s. The DMG is **unsigned**, so macOS needs a right-click → Open the first time. Needs Node 22.12+ and a clean `npm install`; more in `docs/getting-started.md` → _Packaging_. Nothing in CI builds the app; signing and notarization would come first (`tasks.md`).
 
 ## How the version moves
 
 [release-please](https://github.com/googleapis/release-please) reads the commit subjects on `main` since the last release and keeps **one release PR** open, titled like `chore(main): release 0.6.0`, that bumps `package.json` and `package-lock.json`:
 
-| Commits since the last release include | Next version (below 1.0) |
-|---|---|
-| a `fix:` (or `perf:`), and no `feat:` | patch: 0.6.0 → 0.6.1 |
-| a `feat:` | minor: 0.6.0 → 0.7.0 |
-| a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) | minor too, until we choose 1.0 |
-| only `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `build:` | no release PR |
+| Commits since the last release include                        | Next version (below 1.0)       |
+| ------------------------------------------------------------- | ------------------------------ |
+| a `fix:` (or `perf:`), and no `feat:`                         | patch: 0.6.0 → 0.6.1           |
+| a `feat:`                                                     | minor: 0.6.0 → 0.7.0           |
+| a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer)  | minor too, until we choose 1.0 |
+| only `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `build:` | no release PR                  |
 
 So the commit's type is the release decision: write `fix:` not `bugfix:`; a type release-please does not know (`audit:`, `wip:`) counts for nothing. A merged PR's own merge commit does not count; its commits do.
 
@@ -36,10 +36,10 @@ The 15 sections that were already in the changelog when `v0.5.0` was tagged were
 
 1. Merge the release PR once `check` and `audit` are green.
 2. `git pull` on `main`, then `npm run pack`.
-3. Optionally attach `dist/Musaeum-<version>-arm64.dmg` to the release on GitHub (*Releases* → the new tag → *Edit* → drop the file).
+3. Optionally attach `dist/Musaeum-<version>-arm64.dmg` to the release on GitHub (_Releases_ → the new tag → _Edit_ → drop the file).
 
 ## One-time setup: `RELEASE_PLEASE_TOKEN`
 
-The workflow needs a repository secret named `RELEASE_PLEASE_TOKEN`, and fails with an error naming it if it is missing. It is a **fine-grained personal access token**: GitHub → your avatar → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → *Generate new token*; *Repository access*: only `musaeum-macos`; *Permissions*: **Contents** read and write, **Pull requests** read and write; an expiry you will notice (renew it here when it lapses). Then this repo → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*.
+The workflow needs a repository secret named `RELEASE_PLEASE_TOKEN`, and fails with an error naming it if it is missing. It is a **fine-grained personal access token**: GitHub → your avatar → _Settings_ → _Developer settings_ → _Personal access tokens_ → _Fine-grained tokens_ → _Generate new token_; _Repository access_: only `musaeum-macos`; _Permissions_: **Contents** read and write, **Pull requests** read and write; an expiry you will notice (renew it here when it lapses). Then this repo → _Settings_ → _Secrets and variables_ → _Actions_ → _New repository secret_.
 
 Why not the built-in `GITHUB_TOKEN`: GitHub runs no workflows for a PR or a push that token makes, so the release PR would never get the `check` and `audit` results that `main`'s ruleset requires, and could not be merged.
