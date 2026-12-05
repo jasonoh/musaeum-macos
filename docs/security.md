@@ -15,16 +15,20 @@ Coverage (vitest lcov, pytest xml) is uploaded and shown on the PR but does not 
 
 ## The rule
 
-A change that introduces a finding fixes it, or justifies it as below, in the same PR. "Follow-up" is not a disposition. The existing backlog is not new code and does not fail the gate; it is fixed on its own schedule, the way the `fix(sonar)` commits of 2026-11-23 did it. On 2026-12-04 SonarQube Cloud's first analysis held 58 open security issues and 0 hotspots on `main` — mostly `pythonsecurity:S8707` path traversal "via command-line argument" in the sidecar and the probe scripts, plus log injection in `rest.ts`, `http://` identifier URIs and `PATH` lookups; triage each as above.
+A change that introduces a finding fixes it, or justifies it as below, in the same PR. "Follow-up" is not a disposition. The existing backlog is not new code and does not fail the gate; it is fixed on its own schedule, the way the `fix(sonar)` commits of 2026-11-23 did it. On 2026-12-04 SonarQube Cloud's first analysis held 58 open security issues and 0 hotspots on `main`, 42 of them still open after the first merge. They were cleared that day by triage: 28 came from the probe scripts' own command-line arguments and left with the scope exclusion below; the log injection in `rest.ts` was fixed (`services/api/log-safe.ts`) and so was the espeak download's unpinned redirect; the rest (`http://` XML namespace URIs, a smoke script's `http://` to its own local server, a user-chosen Calibre folder, the AZW3 child process's own arguments) were marked in the UI as below.
 
 ## Triage a Sonar finding
 
 1. **Real:** fix it in the PR.
-2. **False positive on one line:** suppress inline with the reason on the same line, the 2026-11-23 pattern: `// NOSONAR <why this is safe>` or `# NOSONAR <why>`. A bare `NOSONAR` with no reason is a review finding.
+2. **False positive, or a risk accepted:** mark the issue in the SonarQube Cloud UI (the issue's status: _False positive_, or _Accept_ for a real but acceptable risk) with a one-line reason in its comment. On a PR, do it in that PR's analysis, then re-run `check`; the gate counts only unresolved issues. **`NOSONAR` does not work for security issues:** the security engine ignores it (`epub.py`'s `# NOSONAR: XML namespace identifier` lines were still open on 2026-12-04). It still suppresses ordinary rules, the 2026-11-23 pattern (`// NOSONAR <why>`, `# NOSONAR <why>`; a bare `NOSONAR` with no reason is a review finding).
 3. **Security hotspot that is safe:** mark it _Safe_ in the SonarQube Cloud UI with a one-line reason. That is what brings "hotspots reviewed" back to 100%.
 4. **A rule that is wrong for this codebase:** never a silent project-wide exclusion. Add it to the list below (rule key, why, date) in the same PR that turns it off.
 
 Project-wide rule exclusions: none.
+
+Analysis scope exclusions (`sonar.exclusions`, beyond build output and `vendor/`):
+
+- `scripts/*.py`, 2026-12-04. One-off research probes a developer runs by hand on their own files; never shipped. Analysed, their command-line arguments become a taint source for every sidecar function they call. A new Python script that ships, or that the app runs, does not belong in `scripts/`.
 
 ## Triage a dependency advisory
 
@@ -34,7 +38,7 @@ Project-wide rule exclusions: none.
 
 Current exceptions:
 
-- `tar` (npm, high; 19 advisories, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+- `tar` (npm, high; 20 advisories; GHSA-9239-v992-p74f added 2026-12-05, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
 
 ## Running a scan locally
 

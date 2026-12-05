@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import * as ai from '../services/ai'
 import { ASK_BODY_MAX_BYTES, frame, healthAi, parseAskRequest, runAsk } from '../services/api/ask'
 import { checkBearer, logRejectedAttempt } from '../services/api/auth'
+import { forLog } from '../services/api/log-safe'
 import { resolveBindAddress, type InterfaceMap } from '../services/api/bind'
 import { parsePositionBody } from '../services/api/position'
 import { parseLibraryQuery, parseShelfParam } from '../services/api/query'
@@ -429,7 +430,7 @@ async function sendBytes(
     // A client that hung up, or a share that went away mid-read. The status was
     // already written, so this is a log line and a dropped socket — the request
     // never throws and the process keeps serving (invariant 12).
-    console.warn(`[rest] ${req.method} ${req.url} — transfer failed: ${describeError(err)}`)
+    console.warn(`[rest] ${req.method} ${forLog(req.url)} — transfer failed: ${describeError(err)}`)
     res.destroy()
   } finally {
     deps.gate.release()
@@ -528,7 +529,7 @@ async function serveReflow(
     // Pre-flight (no sidecar, no PDF file): this module's own failure, logged
     // where a person can read it. The message is the filesystem's or the
     // runtime's and never goes on the wire (invariant 12).
-    console.warn(`[rest] reflow for ${bookId} failed: ${describeError(winner.error)}`)
+    console.warn(`[rest] reflow for ${forLog(bookId)} failed: ${describeError(winner.error)}`)
     sendJson(res, 500, errorPayload('internal'))
     return
   }
@@ -868,7 +869,9 @@ async function handleShelfMembership(
     // An unreadable `shelves.json` lands here (S2): refused, never overwritten
     // (D3), with the service's own sentence in the log where a person can read
     // it — the wire gets the fixed word, as the upload's `internal` does
-    console.warn(`[rest] ${req.method} ${req.url} — shelf write failed: ${describeError(err)}`)
+    console.warn(
+      `[rest] ${req.method} ${forLog(req.url)} — shelf write failed: ${describeError(err)}`
+    )
     sendJson(res, 500, errorPayload('internal'))
     return
   }
@@ -1001,7 +1004,9 @@ async function handleShelfPosition(
       sendUnavailable(res, 'offline')
       return
     }
-    console.warn(`[rest] ${req.method} ${req.url} — shelf write failed: ${describeError(err)}`)
+    console.warn(
+      `[rest] ${req.method} ${forLog(req.url)} — shelf write failed: ${describeError(err)}`
+    )
     sendJson(res, 500, errorPayload('internal'))
     return
   }

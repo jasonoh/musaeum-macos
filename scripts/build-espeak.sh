@@ -22,7 +22,7 @@ out="$root/helpers/bin/espeak"
 mkdir -p "$work"
 tarball="$work/espeak-ng-$version.tar.gz"
 if [ ! -f "$tarball" ]; then
-  curl -fsSL -o "$tarball" "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/$version.tar.gz"
+  curl -fsSL --proto "=https" --proto-redir "=https" -o "$tarball" "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/$version.tar.gz"
 fi
 echo "$sha256  $tarball" | shasum -a 256 -c -
 
