@@ -34,7 +34,7 @@ jobs:
           echo "::error title=RELEASE_PLEASE_TOKEN missing::Add the RELEASE_PLEASE_TOKEN repository secret (docs/releasing.md); without it no release PR is kept."
           exit 1
 
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: rp
         with:
           token: ${{ env.RELEASE_PLEASE_TOKEN }}
