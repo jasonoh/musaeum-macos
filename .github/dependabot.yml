@@ -18,7 +18,7 @@ updates:
       # Vite 8, plugin-react 6 and electron-vite 6 move together, as one change.
       - dependency-name: vite
         update-types: [version-update:semver-major]
-      - dependency-name: "@vitejs/plugin-react"
+      - dependency-name: '@vitejs/plugin-react'
         update-types: [version-update:semver-major]
       - dependency-name: electron-vite
         update-types: [version-update:semver-major]
