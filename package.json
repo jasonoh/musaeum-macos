@@ -27,7 +27,7 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "chokidar": "^4.0.3",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.1.0"
   },
@@ -36,7 +36,7 @@
     "@eslint/js": "^10.0.1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
-    "@types/react": "^18.3.18",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^5.1.2",
