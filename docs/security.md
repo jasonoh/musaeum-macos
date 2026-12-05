@@ -38,7 +38,7 @@ Analysis scope exclusions (`sonar.exclusions`, beyond build output and `vendor/`
 
 Current exceptions:
 
-- `tar` (npm, high; 19 advisories, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+- `tar` (npm, high; 20 advisories; GHSA-9239-v992-p74f added 2026-12-05, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
 
 ## Running a scan locally
 
