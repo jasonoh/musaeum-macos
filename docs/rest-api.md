@@ -62,6 +62,8 @@ Base URL: `http://<tailnet-address>:<port>`. Every response is JSON except the t
 
 The client's connect check. Answer it before anything else: `library` says whether the share is mounted, and `books` is the size of the cache.
 
+<!-- x-release-please-start-version: release-please keeps this example's `version` equal to package.json's (docs/releasing.md) -->
+
 ```json payload=health
 {
   "apiVersion": 1,
@@ -77,6 +79,8 @@ The client's connect check. Answer it before anything else: `library` says wheth
   }
 }
 ```
+
+<!-- x-release-please-end -->
 
 | Field        | Meaning                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
