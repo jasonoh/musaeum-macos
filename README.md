@@ -9,6 +9,7 @@
 Import once, let the metadata fill itself in, read the books, and send them to a Kindle. No server, no account, no Docker, and no database in your library folder.
 
 [![CI](https://github.com/jasonoh/musaeum-macos/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonoh/musaeum-macos/actions/workflows/ci.yml)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=jasonoh_musaeum-macos&metric=security_rating)](https://sonarcloud.io/summary/overall?id=jasonoh_musaeum-macos)
 [![License: MIT](https://img.shields.io/github/license/jasonoh/musaeum-macos?color=c9a24d)](LICENSE)
 [![Version](https://img.shields.io/github/package-json/v/jasonoh/musaeum-macos?color=c9a24d)](CHANGELOG.md)
 [![Last commit](https://img.shields.io/github/last-commit/jasonoh/musaeum-macos?color=c9a24d)](https://github.com/jasonoh/musaeum-macos/commits/main)
