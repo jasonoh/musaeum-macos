@@ -56,8 +56,16 @@ jobs:
         run: |
           echo "::error title=SONAR_TOKEN missing::The Sonar scan and security gate cannot run. Add SONAR_TOKEN under Settings → Secrets and variables → Actions → Repository secrets (not Agents, Codespaces, Dependabot or an environment). See docs/security.md."
           exit 1
+      # The version tells Sonar where "new code" starts on `main`: with the
+      # project's New Code set to "Previous version", it is everything since the
+      # last release (docs/security.md), not everything since the first scan.
+      - if: env.SONAR_TOKEN != ''
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - if: env.SONAR_TOKEN != ''
         uses: SonarSource/sonarqube-scan-action@v8
+        with:
+          args: -Dsonar.projectVersion=${{ steps.version.outputs.version }}
       # The gate the ruleset trusts: no new security issue, no unreviewed
       # hotspot (scripts/sonar-security-gate.ts). The free plan's only Sonar
       # gate, "Sonar way", also judges coverage and style; its verdict still
