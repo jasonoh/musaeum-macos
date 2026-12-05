@@ -2,9 +2,9 @@ defusedxml==0.7.1
 isbnlib==3.10.14
 requests==2.34.2
 beautifulsoup4==4.15.0
-lxml==6.1.1
+lxml==6.2.1
 Pillow==13.0.0
 pypdf==6.21.4
-pypdfium2==5.13.0
+pypdfium2==5.15.2
 kokoro-onnx==0.6.1
-onnxruntime==1.31.0
+onnxruntime==1.32.0
