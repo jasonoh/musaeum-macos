@@ -40,7 +40,7 @@ jobs:
           token: ${{ env.RELEASE_PLEASE_TOKEN }}
 
       - if: steps.rp.outputs.prs_created == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
           token: ${{ env.RELEASE_PLEASE_TOKEN }}

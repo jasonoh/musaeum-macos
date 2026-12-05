@@ -17,7 +17,7 @@ jobs:
       # job judges; a fork PR's code is scanned once it lands on a branch here.
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # test/invariants.test.ts reads vendor/foliate-js's commit history
           fetch-depth: 0
@@ -72,7 +72,7 @@ jobs:
     # Audits devDependencies too: electron ships in the app but is listed there.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
