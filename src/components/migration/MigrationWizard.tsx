@@ -21,7 +21,7 @@ export function MigrationWizard() {
   const [hydrate, setHydrate] = useState(false)
   const [progress, setProgress] = useState<MigrationProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const pollRef = useRef<ReturnType<typeof setInterval>>()
+  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
 
   useEffect(() => () => clearInterval(pollRef.current), [])
 
@@ -126,8 +126,8 @@ export function MigrationWizard() {
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-parchment-dim">
                 Point Musaeum at your existing Calibre library. The original library is{' '}
-                <span className="text-parchment">never modified</span> — books are copied into a
-                new UUID-based structure, and you confirm the switch at the end.
+                <span className="text-parchment">never modified</span> — books are copied into a new
+                UUID-based structure, and you confirm the switch at the end.
               </p>
               <button
                 onClick={() => void chooseSource()}
@@ -144,9 +144,9 @@ export function MigrationWizard() {
                 Import PDFs from Calibre…
               </button>
               <p className="text-[11px] leading-relaxed text-parchment-faint">
-                Already migrated? This re-reads your Calibre library and brings over the
-                PDFs the migration skipped — attaching them to books you already have and
-                importing PDF-only books as new entries. Safe to run more than once.
+                Already migrated? This re-reads your Calibre library and brings over the PDFs the
+                migration skipped — attaching them to books you already have and importing PDF-only
+                books as new entries. Safe to run more than once.
               </p>
             </div>
           )}
@@ -201,8 +201,8 @@ export function MigrationWizard() {
                 <span>
                   Fetch online metadata during migration
                   <span className="block text-[11px] text-parchment-faint">
-                    Slower (rate-limited) — for large libraries this can run for hours. You can
-                    also re-hydrate books individually later.
+                    Slower (rate-limited) — for large libraries this can run for hours. You can also
+                    re-hydrate books individually later.
                   </span>
                 </span>
               </label>

@@ -31,6 +31,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # Typecheck and tests never load the CSS pipeline; a build does. Tailwind 4
+      # (2026-12-05) passed every other step and could not build the app.
+      - run: npm run build
       # The build is the instrument both `noUncheckedIndexedAccess` flips were
       # proved with: electron-vite emits the main/preload bundles through tsc,
       # and that emission fails where typecheck and lint alike pass. Last open

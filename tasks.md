@@ -140,6 +140,7 @@ Secrets: the packaged-app path is settled — `google_books_api_key` lives in `a
 **Toolchain majors** — Dependabot ignores these majors (`.github/dependabot.yml`) until the item is done; check back monthly:
 
 - [ ] **Vite 8 + `@vitejs/plugin-react` 6 + `electron-vite` 6, as one change.** plugin-react 6 requires Vite 8, and Vite 8 requires electron-vite 6 (we are on 3), so the separate Dependabot PRs (#9, #11, 2026-12-05) could not pass `check` alone. Needs a branch that moves all three and a real `npm run dev` / `npm run pack` pass.
+- [ ] **Tailwind 4** — Dependabot PR #19 was merged on 2026-12-05 and `npm run build` failed (the PostCSS plugin moved to `@tailwindcss/postcss`), so it was rolled back to 3.4. The real change moves `tailwind.config.js` into CSS (`@theme`), and the palette's `rgb(var(--x) / <alpha-value>)` tokens and the runtime theme rewrite (CLAUDE.md → Project Overview) have to survive it; check every theme by eye.
 - [ ] **TypeScript 7** — blocked until `typescript-eslint` accepts it (its peer range was `<6.1.0` on 2026-12-05; Dependabot PR #10 failed `check`).
 - [ ] **Electron 45+** — only by a decision to move the fixed stack (CLAUDE.md → Stack). Dependabot PR #8 was green but closed for that reason.
 
