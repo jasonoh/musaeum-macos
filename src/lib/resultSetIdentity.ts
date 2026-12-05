@@ -76,7 +76,7 @@ function normalizeFilters(filters: BookFilters): Record<string, unknown> {
     if (value === undefined) continue
     if (Array.isArray(value)) {
       if (value.length === 0) continue
-      normalized[key] = [...value].sort()
+      normalized[key] = [...value].sort((a, b) => Number(a > b) - Number(a < b))
     } else {
       normalized[key] = value
     }

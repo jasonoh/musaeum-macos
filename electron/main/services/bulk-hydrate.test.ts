@@ -3,7 +3,7 @@ import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { app } from 'electron'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { BulkHydrateProgress } from '@shared/metadata.types'
 import { makeBook } from '../../../test/helpers/book'
 import * as sidecar from './sidecar'
@@ -63,6 +63,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  // Since vitest 4, `restoreAllMocks` touches only `vi.spyOn` spies — the
+  // factory's `vi.fn()` keeps whatever implementation a test gave it, so a
+  // throwing `assertAvailable` would leak into every test after it.
+  vi.mocked(sidecar.assertAvailable).mockReset()
   await librarySync.flushForTests()
   rmSync(root, { recursive: true, force: true })
 })
@@ -207,7 +211,7 @@ describe('startBulkHydrate', () => {
  * that was already up to date.
  */
 describe('bulk hydrate reporting', () => {
-  function lastProgress(spy: ReturnType<typeof vi.spyOn>): BulkHydrateProgress {
+  function lastProgress(spy: MockInstance<typeof events.broadcast>): BulkHydrateProgress {
     const sent = spy.mock.calls
       .filter(([channel]) => channel === 'bulkHydrateProgress')
       .map(([, payload]) => payload as BulkHydrateProgress)

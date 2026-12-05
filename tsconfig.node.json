@@ -26,6 +26,8 @@
     "src/types/**/*.ts",
     "shared/**/*.ts",
     "electron.vite.config.ts",
-    "test/**/*.ts"
+    "test/**/*.ts",
+    "scripts/audit-gate.ts",
+    "scripts/sonar-security-gate.ts"
   ]
 }

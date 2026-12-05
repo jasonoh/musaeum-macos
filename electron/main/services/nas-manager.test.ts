@@ -35,7 +35,7 @@ vi.mock('child_process', async (importOriginal) => {
   ): void => {
     // A fake mount that appears is a *real* directory — the state machine asks
     // `fs.access`, and a stub that answered for it would decide nothing
-    if (command !== 'mount') {
+    if (command !== '/sbin/mount') {
       shim.opened.push(command)
       if (shim.appears) mkdirSync(shim.root, { recursive: true })
     }

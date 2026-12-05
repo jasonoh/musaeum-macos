@@ -237,7 +237,7 @@ def _dedupe_by_bytes(hits: list) -> list:
     unique = []
     for hit in hits:
         data = hit.get("data")
-        key = hashlib.md5(data).hexdigest() if data else f"url:{hit.get('url')}"
+        key = hashlib.md5(data, usedforsecurity=False).hexdigest() if data else f"url:{hit.get('url')}"
         if key in seen:
             continue
         seen.add(key)

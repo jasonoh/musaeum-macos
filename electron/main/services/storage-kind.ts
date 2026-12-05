@@ -279,7 +279,7 @@ function stripTrailingSlash(path: string): string {
  * evidence", and the caller's default is local (invariant 12). */
 async function readMountTable(): Promise<string> {
   return new Promise((resolveTable) => {
-    exec('mount', (err, stdout) => resolveTable(err ? '' : stdout))
+    exec('/sbin/mount', (err, stdout) => resolveTable(err ? '' : stdout))
   })
 }
 

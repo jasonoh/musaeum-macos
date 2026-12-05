@@ -11,6 +11,11 @@ jobs:
     # storage-kind.test.ts's `runIf(existsSync(...))` cases need the real
     # NAS/Dropbox mounts and skip here by design.
     runs-on: macos-15
+    env:
+      # Empty on fork PRs and Dependabot PRs (no Actions secrets there): the two
+      # Sonar steps then skip. Dependabot changes only pins, which the `audit`
+      # job judges; a fork PR's code is scanned once it lands on a branch here.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +37,56 @@ jobs:
       # row of the audit plan (T3's named residue) — the one gate the workflow
       # was missing.
       - run: npm run build
-      - run: npm test
+      # Same suite as `npm test`, plus coverage/lcov.info for the Sonar scan.
+      - run: npm run test:coverage
       - run: python -m venv sidecar/.venv && sidecar/.venv/bin/pip install -r sidecar/requirements.txt -r sidecar/requirements-dev.txt
-      - run: sidecar/.venv/bin/python -m pytest sidecar/tests -q
+      - run: sidecar/.venv/bin/python -m pytest sidecar/tests -q --cov=sidecar --cov-report=xml:sidecar/coverage.xml
+      # SonarQube Cloud (sonar-project.properties). Runs here rather than in its
+      # own job so the coverage reports' paths resolve on the machine that wrote
+      # them. Needs `fetch-depth: 0` above to tell new code from old.
+      # A skip is only expected where GitHub withholds secrets (Dependabot, fork
+      # PRs). Anywhere else an empty token means the secret is missing or
+      # misplaced, and a green run that scanned nothing is worse than a red one.
+      - if: >-
+          env.SONAR_TOKEN == '' && github.actor != 'dependabot[bot]' &&
+          (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          echo "::error title=SONAR_TOKEN missing::The Sonar scan and security gate cannot run. Add SONAR_TOKEN under Settings → Secrets and variables → Actions → Repository secrets (not Agents, Codespaces, Dependabot or an environment). See docs/security.md."
+          exit 1
+      - if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v8
+      # The gate the ruleset trusts: no new security issue, no unreviewed
+      # hotspot (scripts/sonar-security-gate.ts). The free plan's only Sonar
+      # gate, "Sonar way", also judges coverage and style; its verdict still
+      # shows on the PR as information. See docs/security.md.
+      # PRs only: on `main`, Sonar's "new code" is the whole backlog, and a push
+      # there has already merged. The scan above still runs on `main` — it is
+      # what each PR's analysis is compared against.
+      - if: env.SONAR_TOKEN != '' && github.event_name == 'pull_request'
+        run: node --experimental-strip-types scripts/sonar-security-gate.ts
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  audit:
+    # Dependency advisories, high and critical, on every PR — docs/security.md.
+    # Audits devDependencies too: electron ships in the app but is listed there.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # `npm audit` exits non-zero on any finding, allowlisted or not, and the
+      # step shell runs with pipefail — so write the report, then let the gate
+      # (scripts/audit-gate.ts + .github/audit-allowlist.json) decide.
+      - run: npm audit --json > npm-audit.json || true
+      - run: node --experimental-strip-types scripts/audit-gate.ts < npm-audit.json
+      # Through setup-python's 3.12, not `pipx run`: pipx brings the runner's
+      # newest Python (3.14 on 2026-12-04), where kokoro-onnx 0.6.1 does not
+      # install, and pip-audit resolves the requirements with the interpreter
+      # it runs under.
+      - run: python -m pip install pip-audit==2.10.1
+      - run: python -m pip_audit -r sidecar/requirements.txt

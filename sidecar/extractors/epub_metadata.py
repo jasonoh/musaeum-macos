@@ -14,8 +14,8 @@ except ImportError:  # pragma: no cover — isbnlib is in requirements.txt
 
 NS = {
     "container": "urn:oasis:names:tc:opendocument:xmlns:container",
-    "opf": "http://www.idpf.org/2007/opf",
-    "dc": "http://purl.org/dc/elements/1.1/",
+    "opf": "http://www.idpf.org/2007/opf",  # NOSONAR: XML namespace identifier
+    "dc": "http://purl.org/dc/elements/1.1/",  # NOSONAR: XML namespace identifier
 }
 
 # EPUBs in the library are user-supplied, not app-authored, so the zip and the

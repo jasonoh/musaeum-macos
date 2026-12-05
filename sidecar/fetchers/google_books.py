@@ -81,7 +81,7 @@ def _resolve_cover(links: dict) -> Tuple[Optional[str], Optional[bytes]]:
         data = _download_image(url)
         if not data:
             continue
-        if hashlib.md5(data).hexdigest() == PLACEHOLDER_MD5:
+        if hashlib.md5(data, usedforsecurity=False).hexdigest() == PLACEHOLDER_MD5:
             continue
         return url, data
     return None, None

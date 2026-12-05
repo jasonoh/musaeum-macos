@@ -119,7 +119,7 @@ export function isValidRespelling(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   const value = raw.trim()
   if (!value || [...value].length > LEXICON_RESPELING_MAX) return false
-  return /^[A-Za-z][A-Za-z'’-]*(?:[\s-]+[A-Za-z'’-]+)*$/u.test(value)
+  return /^[A-Za-z][A-Za-z'’\s-]*$/u.test(value)
 }
 
 /** Trimmed, with runs of whitespace collapsed — what the phonemizer's splitter reads. */
