@@ -48,6 +48,6 @@ npm run pack       # build + electron-builder → dist/Musaeum-<version>-arm64.d
 npm run pack:dir   # unpacked dist/mac-arm64/Musaeum.app, for fast iteration
 ```
 
-The build is currently **unsigned** (`mac.identity: null`), so macOS needs a right-click → Open the first time. Signing and notarization are tracked in `tasks.md`.
+The build is currently **unsigned** (`mac.identity: null`), so macOS needs a right-click → Open the first time. Signing and notarization are tracked in `tasks.md`. Versions and releases: `docs/releasing.md`.
 
 The `.app` ships the sidecar as source but not `sidecar/.venv` — that venv is built against one machine's interpreter, hard-codes absolute paths, and nothing may write inside a signed bundle anyway. On first launch the app resolves a system Python 3.11+, builds a venv in `~/Library/Application Support/Musaeum/sidecar-venv`, and installs `requirements.txt` into it (~20 s, once, with progress in the status bar), skipping later launches on a hash of the requirements. So a packaged Musaeum requires Python 3.11+ on the host.

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "20d36fdf99e05d1294ca3a5998a52f9abd140e6c",
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "musaeum",
+      "skip-changelog": true,
+      "bump-minor-pre-major": true
+    }
+  }
+}

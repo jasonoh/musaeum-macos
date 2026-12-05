@@ -1,0 +1,45 @@
+# Releasing
+
+How the version number moves, and how to build the app. Set up 2026-12-04 (`.github/workflows/release.yml`).
+
+## Build the app
+
+```bash
+npm run pack       # → dist/Musaeum-<version>-arm64.dmg
+npm run pack:dir   # → dist/mac-arm64/Musaeum.app, unpacked, for a quick look
+```
+
+The version in the file name is `package.json`'s. The DMG is **unsigned**, so macOS needs a right-click → Open the first time. Needs Node 22.12+ and a clean `npm install`; more in `docs/getting-started.md` → *Packaging*. Nothing in CI builds the app; signing and notarization would come first (`tasks.md`).
+
+## How the version moves
+
+[release-please](https://github.com/googleapis/release-please) reads the commit subjects on `main` since the last release and keeps **one release PR** open, titled like `chore(main): release 0.6.0`, that bumps `package.json` and `package-lock.json`:
+
+| Commits since the last release include | Next version (below 1.0) |
+|---|---|
+| a `fix:` (or `perf:`), and no `feat:` | patch: 0.6.0 → 0.6.1 |
+| a `feat:` | minor: 0.6.0 → 0.7.0 |
+| a breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) | minor too, until we choose 1.0 |
+| only `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `build:` | no release PR |
+
+So the commit's type is the release decision: write `fix:` not `bugfix:`; a type release-please does not know (`audit:`, `wip:`) counts for nothing. A merged PR's own merge commit does not count; its commits do.
+
+The release PR updates itself on every push to `main`. Nothing ships until you merge it; then release-please tags `vX.Y.Z` and publishes a GitHub Release whose notes list the commits.
+
+## The changelog
+
+`CHANGELOG.md` stays hand-written; release-please does not write it. Add new entries under a section headed `## [Unreleased] — YYYY-MM-DD` at the top, as before. On the release PR's branch the workflow runs `scripts/changelog-release.ts`, which renames every `[Unreleased]` section above the newest version to that version, keeping its date, e.g. `## [0.6.0] — 2026-10-09`. Read the release PR's `CHANGELOG.md` diff before merging it; that is the moment to tidy the prose.
+
+The 15 sections that were already in the changelog when `v0.5.0` was tagged were relabelled `[0.5.0]` by hand on 2026-12-04; the sections dated after that are what 0.6.0 will carry.
+
+## Cutting a release
+
+1. Merge the release PR once `check` and `audit` are green.
+2. `git pull` on `main`, then `npm run pack`.
+3. Optionally attach `dist/Musaeum-<version>-arm64.dmg` to the release on GitHub (*Releases* → the new tag → *Edit* → drop the file).
+
+## One-time setup: `RELEASE_PLEASE_TOKEN`
+
+The workflow needs a repository secret named `RELEASE_PLEASE_TOKEN`, and fails with an error naming it if it is missing. It is a **fine-grained personal access token**: GitHub → your avatar → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → *Generate new token*; *Repository access*: only `musaeum-macos`; *Permissions*: **Contents** read and write, **Pull requests** read and write; an expiry you will notice (renew it here when it lapses). Then this repo → *Settings* → *Secrets and variables* → *Actions* → *New repository secret*.
+
+Why not the built-in `GITHUB_TOKEN`: GitHub runs no workflows for a PR or a push that token makes, so the release PR would never get the `check` and `audit` results that `main`'s ruleset requires, and could not be merged.
