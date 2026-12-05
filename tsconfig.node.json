@@ -28,6 +28,7 @@
     "electron.vite.config.ts",
     "test/**/*.ts",
     "scripts/audit-gate.ts",
-    "scripts/sonar-security-gate.ts"
+    "scripts/sonar-security-gate.ts",
+    "scripts/changelog-release.ts"
   ]
 }

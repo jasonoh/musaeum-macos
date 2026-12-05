@@ -31,6 +31,7 @@ This file loads at the start of every session and is the **index**, not the manu
 | `docs/invariants/menu-and-branding.md` | the native menu, the app name, the dock icon |
 | `docs/invariants/voice-reader.md` | the speech engine, `scripts/build-espeak.sh`, the speech model's download, anything that speaks a book |
 | `docs/security.md` | a Sonar finding, a dependency advisory, `.github/audit-allowlist.json`, the CI security gates |
+| `docs/releasing.md` | the version number, `release-please-config.json`, `.github/workflows/release.yml`, a `CHANGELOG.md` section heading, building the DMG |
 | `tasks.md` | the live backlog — what is open, what blocks it, where its design lives |
 | `docs/roadmap-history.md` | the shipped record `tasks.md` used to carry inline — do not read it unless you need the _why_ behind something already landed |
 | `CHANGELOG.md` · `requirements.md` | user-facing history · the original product spec |

@@ -103,7 +103,7 @@ sidecar/.venv/bin/pip install -r sidecar/requirements.txt
 npm run dev                                  # launch with hot reload
 ```
 
-To build the app instead, run `npm run pack`. It writes `dist/Musaeum-<version>-arm64.dmg`, which is currently **unsigned**, so macOS needs a right-click → Open the first time. There is no published release yet.
+To build the app instead, run `npm run pack`. It writes `dist/Musaeum-<version>-arm64.dmg`, which is currently **unsigned**, so macOS needs a right-click → Open the first time. How versions and releases work: [`docs/releasing.md`](docs/releasing.md).
 
 On first launch, choose the library folder: a folder on this Mac, an external drive, or a mounted share. Drop books on the window and they're imported and hydrated in the background.
 

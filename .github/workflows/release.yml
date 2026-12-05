@@ -1,0 +1,61 @@
+# Versioning — see docs/releasing.md. On every push to main, release-please
+# reads the conventional-commit subjects since the last release and keeps one
+# release PR open that bumps package.json (fix → patch, feat → minor while
+# below 1.0, a breaking change → minor below 1.0). This job then stamps
+# CHANGELOG.md's unreleased sections with that version on the PR's branch.
+# Merging the release PR tags vX.Y.Z and publishes a GitHub Release. Nothing
+# is built here: the DMG is built locally with `npm run pack`.
+#
+# RELEASE_PLEASE_TOKEN is a fine-grained PAT (this repo: Contents and Pull
+# requests, read and write). The default GITHUB_TOKEN would do the work, but
+# GitHub runs no workflows for a PR or push it makes, so the release PR would
+# never get the `check` and `audit` results the main ruleset requires.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_PLEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+    steps:
+      - if: env.RELEASE_PLEASE_TOKEN == ''
+        run: |
+          echo "::error title=RELEASE_PLEASE_TOKEN missing::Add the RELEASE_PLEASE_TOKEN repository secret (docs/releasing.md); without it no release PR is kept."
+          exit 1
+
+      - uses: googleapis/release-please-action@v4
+        id: rp
+        with:
+          token: ${{ env.RELEASE_PLEASE_TOKEN }}
+
+      - if: steps.rp.outputs.prs_created == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          token: ${{ env.RELEASE_PLEASE_TOKEN }}
+
+      - if: steps.rp.outputs.prs_created == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - if: steps.rp.outputs.prs_created == 'true'
+        name: Stamp CHANGELOG.md on the release PR
+        run: |
+          node --experimental-strip-types scripts/changelog-release.ts
+          if git diff --quiet -- CHANGELOG.md; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: stamp CHANGELOG.md for the release"
+          git push
