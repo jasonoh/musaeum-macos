@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { computeFileSizeBytes, renameToTitle } from './book-files'
 
 let dir: string
@@ -48,6 +48,33 @@ it('counts only the format files in file_size_bytes, never the notes', async () 
 
   const epub = (await fs.stat(join(dir, 'Hatemonger.epub'))).size
   expect(await computeFileSizeBytes(dir)).toBe(epub)
+})
+
+it('sums every format file, matched by extension and case, so a renamed book is still measured', async () => {
+  await fs.writeFile(join(dir, 'Old Title.epub'), '12345')
+  await fs.writeFile(join(dir, 'Renamed.AZW3'), '123')
+  await fs.writeFile(join(dir, 'x.pdf'), '12')
+  await fs.writeFile(join(dir, 'cover_full.jpg'), 'not counted'.repeat(100))
+
+  expect(await computeFileSizeBytes(dir)).toBe(10)
+})
+
+it('answers null, not 0, for a folder with no format file', async () => {
+  // "Unknown" and "empty" take different fallbacks at the five call sites, so the answer
+  // for a folder holding only notes and covers must stay distinguishable from a size
+  await seed('metadata.json', 'cover_full.jpg')
+
+  expect(await computeFileSizeBytes(dir)).toBeNull()
+})
+
+it('answers null and warns, without throwing, when the folder cannot be read', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  try {
+    expect(await computeFileSizeBytes(join(dir, 'gone'))).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 it('sanitizes the title the same way the importer does', async () => {

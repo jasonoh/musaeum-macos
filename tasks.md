@@ -41,7 +41,7 @@ Plan: `docs/superpowers/plans/2026-09-24-audit-remediation.md`; its Progress tab
 
 **Residue from the 2026-09-16 quality pass** — the rest of that pass's record is in the archive:
 
-**Still open, named rather than absorbed:** `computeFileSizeBytes` has five production call sites (`migration.ts`, `book-delete.ts`, `importer.ts`, `transfer-queue.ts`, `catalog.ts`) and only `book-files.test.ts` exercises it directly (re-measured 2026-12-05); `conflicts.test.ts` names a broadcast it never asserts and never reads `metadata.json` back; the renderer half of the cold-start fix needs a DOM environment and devDeps; EBADF-on-SMB is only reproducible on real hardware.
+**Still open, named rather than absorbed:** `computeFileSizeBytes` has five production call sites (`migration.ts`, `book-delete.ts`, `importer.ts`, `transfer-queue.ts`, `catalog.ts`); the function itself now has direct cases (sum, case and renamed files, null for a folder with no format file, null on an unreadable folder), `book-delete` and `catalog` assert the size they write, and `migration.ts`, `importer.ts` and `transfer-queue.ts` have no case that reads a size back (re-measured 2026-12-06); `conflicts.test.ts` asserts its broadcasts now but never reads `metadata.json` back; the renderer half of the cold-start fix needs a DOM environment and devDeps; EBADF-on-SMB is only reproducible on real hardware.
 
 ## Multi-machine (Section B of the 2026-07-14 design)
 
