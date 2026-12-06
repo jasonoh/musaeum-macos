@@ -15,9 +15,6 @@ updates:
       # The stack is fixed at Electron 44 (CLAUDE.md → Stack).
       - dependency-name: electron
         update-types: [version-update:semver-major]
-      # Tailwind 4 moves the config into CSS; the theme tokens are built on v3's.
-      - dependency-name: tailwindcss
-        update-types: [version-update:semver-major]
       # typescript-eslint supports TypeScript < 6.1 only.
       - dependency-name: typescript
         update-types: [version-update:semver-major]

@@ -274,7 +274,7 @@ export function ReaderAsk({ onNavigate }: { onNavigate: (href: string) => void }
             onClick={closeAsk}
             title="Close (Esc)"
             aria-label="Close the ask panel"
-            className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+            className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
           >
             <CloseIcon className="h-3.5 w-3.5" />
           </button>
@@ -310,7 +310,7 @@ export function ReaderAsk({ onNavigate }: { onNavigate: (href: string) => void }
               {turn.role === 'user' ? (
                 <p className="text-[12px] font-medium leading-snug text-gold-300">{turn.text}</p>
               ) : (
-                <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-parchment-dim">
+                <p className="whitespace-pre-wrap wrap-break-word text-[13px] leading-relaxed text-parchment-dim">
                   {turn.text}
                   {turn.streaming && (
                     <span className="ml-0.5 inline-block h-3 w-[2px] translate-y-px animate-pulse bg-gold-300 align-baseline" />
@@ -369,7 +369,7 @@ export function ReaderAsk({ onNavigate }: { onNavigate: (href: string) => void }
                 }
               }}
               placeholder="Ask about this part of the book…"
-              className="w-full resize-none rounded-md border border-ink-700 bg-ink-900 px-2.5 py-2 text-[13px] leading-snug text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-none"
+              className="w-full resize-none rounded-md border border-ink-700 bg-ink-900 px-2.5 py-2 text-[13px] leading-snug text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-hidden"
             />
             <label
               title={

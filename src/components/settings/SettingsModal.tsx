@@ -343,7 +343,7 @@ export function SettingsModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
       onClick={() => !busy && close()}
     >
       <div
@@ -496,7 +496,7 @@ export function SettingsModal() {
                 <select
                   value={selected.id}
                   onChange={(e) => chooseProvider(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment focus:border-gold-500/60 focus:outline-none focus:ring-1 focus:ring-gold-500/30"
+                  className="mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment focus:border-gold-500/60 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30"
                 >
                   {AI_PROVIDERS.map((row) => (
                     <option key={row.id} value={row.id} disabled={row.baseUrl === null}>
@@ -822,7 +822,7 @@ function Field({
         placeholder={placeholder}
         spellCheck={false}
         autoComplete="off"
-        className={`mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-none focus:ring-1 focus:ring-gold-500/30 ${
+        className={`mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30 ${
           mono ? 'font-mono text-[12px]' : ''
         }`}
       />

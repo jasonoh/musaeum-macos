@@ -136,7 +136,7 @@ function Row({ book }: { book: Book }) {
       >
         <span className="flex h-5 items-center">
           <span
-            className={`flex h-3.5 w-3.5 items-center justify-center rounded-sm border transition-colors ${
+            className={`flex h-3.5 w-3.5 items-center justify-center rounded-xs border transition-colors ${
               selected ? 'border-gold-400 bg-gold-500/30 text-gold-300' : 'border-ink-600'
             }`}
           >
@@ -161,7 +161,7 @@ function Row({ book }: { book: Book }) {
           {orderedFormats(book).map((f) => (
             <span
               key={f}
-              className="rounded border border-ink-600 px-1 text-[10px] uppercase leading-[18px] text-parchment-faint"
+              className="rounded-sm border border-ink-600 px-1 text-[10px] uppercase leading-[18px] text-parchment-faint"
             >
               {f}
             </span>
@@ -255,12 +255,12 @@ function SelectAllHeaderCell() {
         className="flex h-5 items-center"
       >
         <span
-          className={`flex h-3.5 w-3.5 items-center justify-center rounded-sm border transition-colors ${
+          className={`flex h-3.5 w-3.5 items-center justify-center rounded-xs border transition-colors ${
             all || some ? 'border-gold-400 bg-gold-500/30 text-gold-300' : 'border-ink-600'
           }`}
         >
           {all && <CheckIcon className="h-2.5 w-2.5" />}
-          {some && <span className="h-0.5 w-2 rounded bg-gold-400" />}
+          {some && <span className="h-0.5 w-2 rounded-sm bg-gold-400" />}
         </span>
       </button>
     </th>

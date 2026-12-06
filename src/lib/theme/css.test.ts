@@ -170,7 +170,7 @@ describe('tokensToCssVars', () => {
   })
 
   it('emits channel triplets for every color it writes, and never a hex', () => {
-    // `tailwind.config.js` composes `rgb(var(--x) / <alpha-value>)`; a hex in the
+    // `@theme` composes `rgb(var(--x))`; a hex in the
     // variable is invalid at computed-value time, so every opacity-modified
     // utility is dropped silently with the build still green.
     const written = tokensToCssVars(tokensFromRoot(vars))

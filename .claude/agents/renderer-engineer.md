@@ -24,7 +24,7 @@ You own `src/` — `components/`, `stores/`, `hooks/`, `lib/`, `types/`. You do 
 
 ## Rules
 
-- **Beauty is a first-class requirement.** The "dark library" aesthetic is a deliverable, not decoration: use the `ink` / `parchment` / `gold` tokens in `tailwind.config.js` and `font-display` for book titles. Do not introduce a new color outside those palettes.
+- **Beauty is a first-class requirement.** The "dark library" aesthetic is a deliverable, not decoration: use the `ink` / `parchment` / `gold` tokens in `src/index.css`'s `@theme` and `font-display` for book titles. Do not introduce a new color outside those palettes.
 - Never read `formats[0]`. Use `primaryFormat()` / `orderedFormats()`.
 - Row geometry is a contract: `ROW_HEIGHT` / `CARD_META_HEIGHT` / `CARD_META_MARGIN` must match the real DOM, and every list cell needs a **block-level** child. If your change alters real row height, update the constant in the same edit — drift shows up as scroll jank, not a test failure.
 - Never call NAS or file operations directly. Every one goes through IPC.

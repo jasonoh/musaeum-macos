@@ -49,7 +49,7 @@ function DuplicateGate({ job }: { job: ImportProgress }) {
           type="button"
           disabled={resolving}
           onClick={() => choose('skip')}
-          className="rounded border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
+          className="rounded-sm border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
         >
           Skip
         </button>
@@ -57,7 +57,7 @@ function DuplicateGate({ job }: { job: ImportProgress }) {
           type="button"
           disabled={resolving}
           onClick={() => choose('add_new')}
-          className="rounded border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
+          className="rounded-sm border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
         >
           Add as new
         </button>
@@ -65,7 +65,7 @@ function DuplicateGate({ job }: { job: ImportProgress }) {
           type="button"
           disabled={resolving}
           onClick={() => choose('add_format')}
-          className="rounded border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
+          className="rounded-sm border border-ink-700 px-2 py-1 text-[11px] text-parchment-dim hover:border-gold-400/60 hover:text-parchment disabled:opacity-40"
         >
           Add format to existing
         </button>
@@ -107,7 +107,7 @@ function JobCard({ job }: { job: ImportProgress }) {
   const currentIdx = STEP_ORDER.indexOf(job.step)
 
   return (
-    <div className="w-80 animate-slide-up rounded-lg border border-ink-700 bg-ink-850/95 p-3 shadow-cover backdrop-blur">
+    <div className="w-80 animate-slide-up rounded-lg border border-ink-700 bg-ink-850/95 p-3 shadow-cover backdrop-blur-sm">
       <p className="truncate font-display text-[13px] text-parchment">{job.fileName}</p>
 
       {failed ? (
@@ -155,7 +155,7 @@ export function ImportOverlay() {
   return (
     <>
       {isDragging && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-scrim/70 backdrop-blur-sm animate-fade-in">
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-scrim/70 backdrop-blur-xs animate-fade-in">
           <div className="rounded-2xl border-2 border-dashed border-gold-400/70 px-14 py-10 text-center">
             <p className="font-display text-2xl text-gold-300">Add to your library</p>
             <p className="mt-2 text-sm text-parchment-dim">Drop EPUB, MOBI, or AZW3 files</p>

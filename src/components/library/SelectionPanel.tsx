@@ -66,7 +66,7 @@ export function SelectionPanel() {
         <button
           onClick={clearSelection}
           aria-label="Clear selection"
-          className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+          className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
         >
           <CloseIcon className="h-4 w-4" />
         </button>

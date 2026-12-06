@@ -107,14 +107,14 @@ export function MigrationWizard() {
     (step === 'running' || step === 'topup-running') && (!progress || progress.phase !== 'error')
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs animate-fade-in">
       <div className="w-full max-w-lg rounded-xl border border-ink-700 bg-ink-900 shadow-cover-lift">
         <div className="flex items-center justify-between border-b border-ink-800 px-5 py-3">
           <h2 className="font-display text-lg text-parchment">Migrate from Calibre</h2>
           <button
             onClick={() => openModal(null)}
             disabled={running}
-            className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment disabled:opacity-40"
+            className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment disabled:opacity-40"
             aria-label="Close"
           >
             <CloseIcon className="h-4 w-4" />

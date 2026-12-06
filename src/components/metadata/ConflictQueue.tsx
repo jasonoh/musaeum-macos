@@ -39,13 +39,13 @@ export function ConflictQueue() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs animate-fade-in">
       <div className="flex max-h-full w-full max-w-2xl flex-col rounded-xl border border-ink-700 bg-ink-900 shadow-cover-lift">
         <div className="flex shrink-0 items-center justify-between border-b border-ink-800 px-5 py-3">
           <h2 className="font-display text-lg text-parchment">Metadata Review</h2>
           <button
             onClick={() => openModal(null)}
-            className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+            className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
             aria-label="Close"
           >
             <CloseIcon className="h-4 w-4" />

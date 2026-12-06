@@ -214,7 +214,7 @@ export function ReaderSearch({ viewRef }: { viewRef: MutableRefObject<FoliateVie
           onClick={closeSearch}
           title="Close (Esc)"
           aria-label="Close search"
-          className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+          className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
         >
           <CloseIcon className="h-3.5 w-3.5" />
         </button>
@@ -238,7 +238,7 @@ export function ReaderSearch({ viewRef }: { viewRef: MutableRefObject<FoliateVie
             spellCheck={false}
             placeholder="Find in this book…"
             aria-label="Search this book"
-            className="min-w-0 flex-1 rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-hidden"
           />
           <button
             onClick={submit}
@@ -253,7 +253,7 @@ export function ReaderSearch({ viewRef }: { viewRef: MutableRefObject<FoliateVie
             count, which grows as sections are read */}
         {searching ? (
           <div className="pt-2">
-            <div className="h-0.5 w-full overflow-hidden rounded bg-ink-800">
+            <div className="h-0.5 w-full overflow-hidden rounded-sm bg-ink-800">
               <div
                 className="h-full bg-gold-500 transition-[width] duration-200"
                 style={{ width: `${Math.round(progress * 100)}%` }}

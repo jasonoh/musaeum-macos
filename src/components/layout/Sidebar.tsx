@@ -56,7 +56,7 @@ export function Sidebar() {
           a text-shadow would show through them. */}
       <div className="app-drag relative h-14 shrink-0">
         <h1
-          className="absolute -translate-y-1/2 translate-x-[0.13em] bg-[linear-gradient(to_bottom,rgb(var(--gold-300))_30%,rgb(var(--gold-400))_52%,rgb(var(--gold-500))_72%)] bg-clip-text text-center font-display text-[15px] font-normal tracking-[0.18em] text-transparent [filter:drop-shadow(0_-0.5px_0_rgb(var(--gold-300)/0.55))_drop-shadow(0_1px_0.6px_rgb(var(--scrim)/0.7))]"
+          className="absolute -translate-y-1/2 translate-x-[0.13em] bg-[linear-gradient(to_bottom,rgb(var(--gold-300))_30%,rgb(var(--gold-400))_52%,rgb(var(--gold-500))_72%)] bg-clip-text text-center font-display text-[15px] font-normal tracking-[0.18em] text-transparent filter-[drop-shadow(0_-0.5px_0_rgb(var(--gold-300)/0.55))_drop-shadow(0_1px_0.6px_rgb(var(--scrim)/0.7))]"
           style={{ left: TRAFFIC_LIGHT_RIGHT_EDGE, right: 0, top: TRAFFIC_LIGHT_CENTER_Y }}
         >
           MUSAEUM
@@ -103,7 +103,7 @@ export function Sidebar() {
               disabled={!canReload}
               title="Reload Library (⌘R)"
               aria-label="Reload Library"
-              className="-my-0.5 rounded p-0.5 text-parchment-faint transition-colors hover:text-gold-400 disabled:pointer-events-none disabled:opacity-40"
+              className="-my-0.5 rounded-sm p-0.5 text-parchment-faint transition-colors hover:text-gold-400 disabled:pointer-events-none disabled:opacity-40"
             >
               <RefreshIcon className={`h-3.5 w-3.5 ${syncRunning ? 'animate-spin' : ''}`} />
             </button>

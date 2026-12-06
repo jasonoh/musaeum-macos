@@ -287,7 +287,7 @@ export function AppearanceSection() {
                       placeholder="Filter themes…"
                       spellCheck={false}
                       autoComplete="off"
-                      className="w-full rounded-md border border-ink-700 bg-ink-900 px-2 py-1 text-[12px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-none"
+                      className="w-full rounded-md border border-ink-700 bg-ink-900 px-2 py-1 text-[12px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-hidden"
                     />
                   </div>
                 )}
@@ -425,7 +425,7 @@ function ThemeRow({
             onClick={onToggleNotes}
             aria-expanded={open}
             aria-label={`${open ? 'Hide' : 'Show'} what ${option.name} had to approximate`}
-            className="mr-3 rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+            className="mr-3 rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
           >
             <ChevronIcon className="h-3.5 w-3.5" open={open} />
           </button>
@@ -460,7 +460,7 @@ function SwatchStrip({ colors }: { colors: readonly string[] }) {
   return (
     <span
       aria-hidden
-      className="flex h-4 w-[52px] shrink-0 overflow-hidden rounded-sm border border-ink-700"
+      className="flex h-4 w-[52px] shrink-0 overflow-hidden rounded-xs border border-ink-700"
     >
       {colors.map((hex, at) => (
         <span key={at} className="h-full flex-1" style={{ backgroundColor: hex }} />
@@ -502,7 +502,7 @@ function matches(option: ThemeOption, needle: string): boolean {
  */
 function VariantBadge({ variant }: { variant: ThemeVariant }) {
   return (
-    <span className="shrink-0 rounded border border-ink-600 px-1.5 text-[10px] text-parchment-dim">
+    <span className="shrink-0 rounded-sm border border-ink-600 px-1.5 text-[10px] text-parchment-dim">
       {variant}
     </span>
   )
@@ -520,7 +520,7 @@ function Report({ children }: { children: ReactNode }) {
   return (
     <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-parchment-dim">
       <WarningIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 break-words">{children}</span>
+      <span className="min-w-0 wrap-break-word">{children}</span>
     </p>
   )
 }

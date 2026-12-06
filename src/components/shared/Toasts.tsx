@@ -20,7 +20,7 @@ function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
     <div
       // An error deserves announcing; a "nothing changed" report does not
       role={toast.kind === 'error' ? 'alert' : 'status'}
-      className={`pointer-events-auto flex w-[380px] animate-slide-up items-start gap-2.5 rounded-lg border bg-ink-850/95 px-3.5 py-2.5 shadow-cover-lift backdrop-blur-sm ${tone.border}`}
+      className={`pointer-events-auto flex w-[380px] animate-slide-up items-start gap-2.5 rounded-lg border bg-ink-850/95 px-3.5 py-2.5 shadow-cover-lift backdrop-blur-xs ${tone.border}`}
     >
       <ToastIcon kind={toast.kind} className={`mt-0.5 h-4 w-4 shrink-0 ${tone.icon}`} />
       <div className="min-w-0 flex-1">
@@ -34,7 +34,7 @@ function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
               toast.action?.run()
               dismiss(toast.id)
             }}
-            className="mt-1.5 rounded border border-gold-500/40 px-2 py-0.5 text-[11px] font-semibold text-gold-300 hover:border-gold-500 hover:bg-gold-500/10"
+            className="mt-1.5 rounded-sm border border-gold-500/40 px-2 py-0.5 text-[11px] font-semibold text-gold-300 hover:border-gold-500 hover:bg-gold-500/10"
           >
             {toast.action.label}
           </button>
@@ -43,7 +43,7 @@ function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
       <button
         onClick={() => dismiss(toast.id)}
         aria-label="Dismiss"
-        className="-mr-1 shrink-0 rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+        className="-mr-1 shrink-0 rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
       >
         <CloseIcon className="h-3 w-3" />
       </button>
@@ -68,7 +68,7 @@ export function Toasts() {
   if (toasts.length === 0) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-9 z-[60] flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-9 z-60 flex flex-col items-center gap-2 px-4">
       {toasts.map((t) => (
         <ToastCard key={t.id} toast={t} dismiss={dismissToast} />
       ))}

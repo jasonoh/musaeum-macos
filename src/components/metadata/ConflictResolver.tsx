@@ -44,13 +44,13 @@ function CandidateValue({
         <img
           src={preview}
           alt=""
-          className="mx-auto max-h-48 rounded shadow-cover"
+          className="mx-auto max-h-48 rounded-sm shadow-cover"
           draggable={false}
         />
       )
     }
     return (
-      <span className="mx-auto flex h-32 w-full items-center justify-center gap-2 rounded border border-ink-700 bg-ink-900 px-3 text-center text-[11px] leading-snug text-parchment-faint">
+      <span className="mx-auto flex h-32 w-full items-center justify-center gap-2 rounded-sm border border-ink-700 bg-ink-900 px-3 text-center text-[11px] leading-snug text-parchment-faint">
         {loading ? (
           <>
             <SpinnerIcon className="h-3 w-3" />

@@ -11,8 +11,8 @@ import type { GoldStep, InkStep, StatusFamily, ThemeTokens } from '@shared/theme
  * value that can be asserted without a DOM (there is no `document` in the vitest
  * environment; both take the element they write to for exactly that reason).
  *
- * **The channel triplet is load-bearing.** `tailwind.config.js` composes every
- * color as `rgb(var(--x) / <alpha-value>)`, and `rgb()` over a `#hex` value is
+ * **The channel triplet is load-bearing.** the `@theme inline` block in `src/index.css` composes every
+ * color as `rgb(var(--x))` (Tailwind 4 adds the opacity modifier), and `rgb()` over a `#hex` value is
  * invalid at computed-value time: every opacity-modified utility
  * (`bg-ink-950/80`, `bg-gold-500/40`, …) is then dropped silently, with the
  * build still green. So a hex reaching `documentElement.style` is a defect, and
@@ -113,7 +113,7 @@ export const OWNED_CSS_VARS: readonly string[] = [
  * Every custom property this token set decides. Pure; no DOM.
  *
  * The color values are space-separated channel triplets because
- * `tailwind.config.js` composes them (`rgb(var(--x) / <alpha-value>)`); the
+ * the `@theme` block in `src/index.css` composes them (`rgb(var(--x))`); the
  * three shadow alphas are bare numbers and the scheme is a keyword, so neither
  * is a color and neither goes through `hexToChannels`. `:root` keeps its
  * authored values for all four: they are the default for the frame before JS
