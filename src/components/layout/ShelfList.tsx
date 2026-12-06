@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ShelfKind, ShelfSummary } from '@shared/shelf.types'
 import { useLibraryStore } from '@/stores/library.store'
 import { useNASStore } from '@/stores/nas.store'
@@ -71,6 +71,11 @@ export function ShelfList() {
   const [editing, setEditing] = useState<Editing>(null)
   const [name, setName] = useState('')
   const [menu, setMenu] = useState<{ shelf: ShelfSummary; x: number; y: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  // A menu that cannot hold focus cannot be reached from the keyboard (S6852)
+  useEffect(() => {
+    if (menu) menuRef.current?.focus({ preventScroll: true })
+  }, [menu])
   const [confirming, setConfirming] = useState<ShelfSummary | null>(null)
   /** The row (or a create control's key) the pointer is over mid-drag; set by dragover, cleared by drop/leave. */
   const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -387,10 +392,12 @@ export function ShelfList() {
           onContextMenu={() => setMenu(null)}
         >
           <div
+            ref={menuRef}
             role="menu"
+            tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             style={{ left: menu.x, top: menu.y }}
-            className="absolute w-44 animate-fade-in overflow-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+            className="absolute w-44 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
           >
             <button
               role="menuitem"

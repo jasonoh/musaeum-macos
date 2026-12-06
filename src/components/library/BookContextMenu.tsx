@@ -86,6 +86,9 @@ export function BookContextMenu() {
       x: Math.min(target.x, window.innerWidth - width - MARGIN),
       y: Math.min(target.y, window.innerHeight - height - MARGIN)
     })
+    // A menu that cannot hold focus cannot be reached from the keyboard (S6852).
+    // `preventScroll`: the menu is `fixed`, and moving focus must not move the grid.
+    ref.current.focus({ preventScroll: true })
   }, [target])
 
   useEffect(() => {
@@ -117,9 +120,10 @@ export function BookContextMenu() {
         <div
           ref={ref}
           role="menu"
+          tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
           style={{ left: pos.x, top: pos.y }}
-          className="absolute w-52 animate-fade-in overflow-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+          className="absolute w-52 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
         >
           <p className="px-3 py-1 font-display text-[12px] text-parchment-faint">
             {count} books selected
@@ -196,9 +200,10 @@ export function BookContextMenu() {
       <div
         ref={ref}
         role="menu"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ left: pos.x, top: pos.y }}
-        className="absolute w-52 animate-fade-in overflow-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+        className="absolute w-52 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
       >
         <p className="truncate px-3 py-1 font-display text-[12px] text-parchment-faint">
           {book.title}
