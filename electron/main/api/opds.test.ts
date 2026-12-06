@@ -1,12 +1,6 @@
 import { createHash } from 'crypto'
 import { createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import {
-  createServer,
-  request,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse
-} from 'node:http'
+import { createServer, request, type IncomingMessage, type Server } from 'node:http'
 import { type AddressInfo } from 'node:net'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -628,6 +622,7 @@ describe('the byte budgets', () => {
 
   afterEach(async () => {
     for (const ctl of aborts.splice(0)) ctl.abort()
+    alive.length = 0
     for (const stream of held) stream.destroy()
     if (server) await closeServer(server)
     rmSync(root, { recursive: true, force: true })
@@ -655,10 +650,26 @@ describe('the byte budgets', () => {
     base = await listenLocal(server)
   }
 
+  /**
+   * Every response `get` returned, kept until teardown. A case that holds a transfer
+   * open reads `.status` and drops the `Response`; undici cancels an unread body when
+   * its `Response` is collected, which closes the connection, and the server then sees
+   * a premature close and frees the slot the case believes is held. A collection
+   * landing between that line and the request meant to find the slot taken is the
+   * flake that failed CI on PRs #41, #42 and #43 (forced reproduction: `gc()` after
+   * the first response — 3 of 3 timeouts).
+   */
+  const alive: Response[] = []
+
   function get(path: string): Promise<Response> {
     const ctl = new AbortController()
     aborts.push(ctl)
-    return fetch(`${base}${path}`, { headers: AUTH, signal: ctl.signal })
+    const response = fetch(`${base}${path}`, { headers: AUTH, signal: ctl.signal })
+    void response.then(
+      (res) => alive.push(res),
+      () => undefined
+    )
+    return response
   }
 
   const coverPath = (i: number): string => `/opds/cover/cov-${i}/thumb`
@@ -747,24 +758,17 @@ describe('the byte budgets', () => {
 
   it('answers 503 at once when the queue itself is full (I-1)', async () => {
     hold.covers = true
-    await start({ coverQueue: { concurrency: 1, maxWaiters: 1, deadlineMs: 5000 } })
+    // The queue says when the second request holds its place: a probe sent before
+    // that would take the only place and wait out the deadline. (That was not the CI
+    // flake — see `alive` — but inferring the place from a listener count was a guess)
+    let queued!: () => void
+    const inQueue = new Promise<void>((resolve) => (queued = resolve))
+    await start({
+      coverQueue: { concurrency: 1, maxWaiters: 1, deadlineMs: 5000, onWaiterQueued: queued }
+    })
     expect((await get(coverPath(0))).status).toBe(200)
-    // Wait until the second request is really in the queue, not a fixed sleep: on a
-    // loaded CI runner its cover lookup can outlast one, and the probe below would
-    // then take the only waiter's place and hang to the deadline (seen 2026-12-05).
-    // A queued request listens for its client's hang-up; nothing else adds a
-    // 'close' listener to a response before a slot is granted.
-    const arrived: { res: ServerResponse; closeListeners: number }[] = []
-    server!.on('request', (_req: IncomingMessage, res: ServerResponse) => {
-      arrived.push({ res, closeListeners: res.listenerCount('close') })
-    })
     const waiting = get(coverPath(1))
-    await vi.waitFor(() => {
-      const second = arrived[0]
-      expect(second && second.res.listenerCount('close')).toBeGreaterThan(
-        second?.closeListeners ?? Infinity
-      )
-    })
+    await inQueue
 
     const startedAt = Date.now()
     const refused = await get(coverPath(2))
