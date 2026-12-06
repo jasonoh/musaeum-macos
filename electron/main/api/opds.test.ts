@@ -622,6 +622,7 @@ describe('the byte budgets', () => {
 
   afterEach(async () => {
     for (const ctl of aborts.splice(0)) ctl.abort()
+    alive.length = 0
     for (const stream of held) stream.destroy()
     if (server) await closeServer(server)
     rmSync(root, { recursive: true, force: true })
@@ -649,10 +650,26 @@ describe('the byte budgets', () => {
     base = await listenLocal(server)
   }
 
+  /**
+   * Every response `get` returned, kept until teardown. A case that holds a transfer
+   * open reads `.status` and drops the `Response`; undici cancels an unread body when
+   * its `Response` is collected, which closes the connection, and the server then sees
+   * a premature close and frees the slot the case believes is held. A collection
+   * landing between that line and the request meant to find the slot taken is the
+   * flake that failed CI on PRs #41, #42 and #43 (forced reproduction: `gc()` after
+   * the first response — 3 of 3 timeouts).
+   */
+  const alive: Response[] = []
+
   function get(path: string): Promise<Response> {
     const ctl = new AbortController()
     aborts.push(ctl)
-    return fetch(`${base}${path}`, { headers: AUTH, signal: ctl.signal })
+    const response = fetch(`${base}${path}`, { headers: AUTH, signal: ctl.signal })
+    void response.then(
+      (res) => alive.push(res),
+      () => undefined
+    )
+    return response
   }
 
   const coverPath = (i: number): string => `/opds/cover/cov-${i}/thumb`
@@ -742,8 +759,8 @@ describe('the byte budgets', () => {
   it('answers 503 at once when the queue itself is full (I-1)', async () => {
     hold.covers = true
     // The queue says when the second request holds its place: a probe sent before
-    // that would take the only place and wait out the deadline (seen on CI 2026-12-05
-    // and 2026-12-06, after two attempts to infer the place from the response)
+    // that would take the only place and wait out the deadline. (That was not the CI
+    // flake — see `alive` — but inferring the place from a listener count was a guess)
     let queued!: () => void
     const inQueue = new Promise<void>((resolve) => (queued = resolve))
     await start({
