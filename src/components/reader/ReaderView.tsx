@@ -143,6 +143,10 @@ export function ReaderView() {
       })
     return () => {
       live = false
+      // The answer is about this open, not about the book: left in place, the
+      // next open of the same book would mount the engine from it (its id still
+      // matches) and ignore the fresh read, which its once-only restore cannot use.
+      setResume(null)
     }
   }, [bookId])
 
