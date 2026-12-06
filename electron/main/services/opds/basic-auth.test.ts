@@ -7,6 +7,33 @@ function basic(user: string, pass: string, scheme = 'Basic'): string {
   return `${scheme} ${Buffer.from(`${user}:${pass}`, 'utf8').toString('base64')}`
 }
 
+/**
+ * Padding is not part of the comparison: a client may send the payload with or
+ * without its trailing `=`. These pin that, and that a payload that is only
+ * padding is refused rather than half-decoded, across the rewrite of the strip
+ * from a regex to a loop (Sonar S8786 — linear in this runtime's V8, but not in
+ * every engine's, and the check runs before the credential is known to be good).
+ */
+describe('checkBasic and base64 padding', () => {
+  it('accepts a payload with or without its padding', () => {
+    const padded = basic(OPDS_USERNAME, 'ab')
+    expect(padded.endsWith('=')).toBe(true)
+    expect(checkBasic(padded, 'ab')).toEqual({ ok: true, failed: null })
+    expect(checkBasic(padded.replace(/=+$/, ''), 'ab')).toEqual({ ok: true, failed: null })
+  })
+
+  it('refuses a payload that is nothing but padding, or padding before data', () => {
+    expect(checkBasic(`Basic ${'='.repeat(5_000)}`, TOKEN)).toEqual({
+      ok: false,
+      failed: 'malformed'
+    })
+    expect(checkBasic(`Basic ${'='.repeat(5_000)}x`, TOKEN)).toEqual({
+      ok: false,
+      failed: 'malformed'
+    })
+  })
+})
+
 describe('checkBasic', () => {
   it('fails closed when there is no configured token (unconfigured)', () => {
     expect(checkBasic(basic(OPDS_USERNAME, TOKEN), null)).toEqual({
