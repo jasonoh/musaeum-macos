@@ -141,7 +141,9 @@ def _normalize(root: etree._Element) -> None:
 def _parse(data: bytes, warnings: list[str], path: str) -> etree._Element:
     """Strict XML when the file is well-formed; otherwise a real HTML parse, never a lossy recovery."""
     text = re.sub(r"^\s*<\?xml[^>]*\?>", "", _decode(data).lstrip("\ufeff"))
-    text = re.sub(r"<!DOCTYPE[^>\[]*(\[[^\]]*\])?\s*>", "", text, flags=re.IGNORECASE)
+    # The whitespace before `>` belongs to the first class; only a subset needs its own trailing `\s*`
+    # (a `\s*` after an optional group overlaps `[^>\[]*` and backtracks quadratically on `<!DOCTYPE` + spaces).
+    text = re.sub(r"<!DOCTYPE[^>\[]*(?:\[[^\]]*\]\s*)?>", "", text, flags=re.IGNORECASE)
     # HTML's named entities are not XML's: write them as numbers before parsing.
     xml_text = re.sub(
         r"&([A-Za-z][A-Za-z0-9]*);",
