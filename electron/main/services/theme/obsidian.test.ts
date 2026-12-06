@@ -356,6 +356,25 @@ describe('D3 — normalizeColor accepts the forms Chromium hands back and nothin
     })
   })
 
+  it('reads `.5`-style channels and an alpha, and refuses `5.` and a blank srgb body', () => {
+    expect(normalizeColor('color(srgb .5 0 1 / .5)')).toEqual({
+      hex: '#8000ff',
+      droppedAlpha: true
+    })
+    expect(normalizeColor('color(srgb 5. 0 0)')).toBeNull()
+    expect(normalizeColor('color(srgb   )')).toBeNull()
+    expect(normalizeColor('color(srgb 0 0)')).toBeNull()
+  })
+
+  it('refuses a long malformed color in linear time (S8786)', () => {
+    const start = performance.now()
+    expect(normalizeColor('color(srgb' + ' '.repeat(50_000))).toBeNull()
+    expect(normalizeColor('color(srgb ' + '1'.repeat(100_000) + 'x 0 0)')).toBeNull()
+    expect(normalizeColor('color(srgb 0 0 0 / ' + '1'.repeat(100_000) + 'x)')).toBeNull()
+    // quadratic was ~3.5 s across the three; linear is a few ms
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('refuses everything that is not a resolvable color', () => {
     // Which is the whole contract: a payload that can only be a hex color cannot
     // carry CSS, a URL or a selector (AC6.3), and a value that still *looks*
