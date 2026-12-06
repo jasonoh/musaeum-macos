@@ -1,12 +1,6 @@
 import { createHash } from 'crypto'
 import { createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import {
-  createServer,
-  request,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse
-} from 'node:http'
+import { createServer, request, type IncomingMessage, type Server } from 'node:http'
 import { type AddressInfo } from 'node:net'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -747,24 +741,17 @@ describe('the byte budgets', () => {
 
   it('answers 503 at once when the queue itself is full (I-1)', async () => {
     hold.covers = true
-    await start({ coverQueue: { concurrency: 1, maxWaiters: 1, deadlineMs: 5000 } })
+    // The queue says when the second request holds its place: a probe sent before
+    // that would take the only place and wait out the deadline (seen on CI 2026-12-05
+    // and 2026-12-06, after two attempts to infer the place from the response)
+    let queued!: () => void
+    const inQueue = new Promise<void>((resolve) => (queued = resolve))
+    await start({
+      coverQueue: { concurrency: 1, maxWaiters: 1, deadlineMs: 5000, onWaiterQueued: queued }
+    })
     expect((await get(coverPath(0))).status).toBe(200)
-    // Wait until the second request is really in the queue, not a fixed sleep: on a
-    // loaded CI runner its cover lookup can outlast one, and the probe below would
-    // then take the only waiter's place and hang to the deadline (seen 2026-12-05).
-    // A queued request listens for its client's hang-up; nothing else adds a
-    // 'close' listener to a response before a slot is granted.
-    const arrived: { res: ServerResponse; closeListeners: number }[] = []
-    server!.on('request', (_req: IncomingMessage, res: ServerResponse) => {
-      arrived.push({ res, closeListeners: res.listenerCount('close') })
-    })
     const waiting = get(coverPath(1))
-    await vi.waitFor(() => {
-      const second = arrived[0]
-      expect(second && second.res.listenerCount('close')).toBeGreaterThan(
-        second?.closeListeners ?? Infinity
-      )
-    })
+    await inQueue
 
     const startedAt = Date.now()
     const refused = await get(coverPath(2))
