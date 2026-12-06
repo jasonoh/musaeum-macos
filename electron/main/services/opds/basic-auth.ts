@@ -23,6 +23,17 @@ export const OPDS_USERNAME = 'musaeum'
 const BASIC = /^Basic +(\S+)$/i
 
 /**
+ * `s` without its trailing `=` padding — a loop, not `/=+$/`: this runs on the raw
+ * header before the credential is known to be good, and that pattern is quadratic
+ * on a long run of `=` in an engine that does not optimize it (Sonar S8786).
+ */
+function withoutPadding(s: string): string {
+  let end = s.length
+  while (end > 0 && s.charCodeAt(end - 1) === 0x3d) end--
+  return s.slice(0, end)
+}
+
+/**
  * The `user:password` pair a header carries, or null when it carries none this
  * server understands. Never throws: `Buffer.from(..., 'base64')` silently drops
  * characters it cannot read, so a payload whose re-encoding differs from what
@@ -33,8 +44,7 @@ function credentialsFrom(header: string): { user: string; password: string } | n
   if (!match) return null
   const payload = match[1]!
   const bytes = Buffer.from(payload, 'base64')
-  const strip = (s: string): string => s.replace(/=+$/, '')
-  if (strip(bytes.toString('base64')) !== strip(payload)) return null
+  if (withoutPadding(bytes.toString('base64')) !== withoutPadding(payload)) return null
   const decoded = bytes.toString('utf8')
   // Split on the FIRST colon only: a username cannot contain one (RFC 7617), but
   // a password can, and the token must survive that

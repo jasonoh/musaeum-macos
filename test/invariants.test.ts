@@ -314,3 +314,22 @@ describe('OPDS — one starter (AC2.14)', () => {
     ])
   })
 })
+
+/**
+ * Invariant 12's first line, at the one place it can be lost silently: **a throw
+ * while the app starts is reported, not swallowed.**
+ *
+ * Everything the app does at launch runs inside `app.whenReady().then(…)`. A
+ * promise chain with no rejection handler turns a throw in there — a handler
+ * that fails to register, a menu that cannot build — into an unhandled rejection:
+ * no window, and nothing the person can read (Sonar S9383, 2026-12-05). `index.ts`
+ * is not importable under vitest (A25, above), so this reads the source as text:
+ * the chain must be held, and a `.catch` must be attached to it.
+ */
+describe('startup failures are reported', () => {
+  it('attaches a rejection handler to the whenReady chain', () => {
+    const source = readFileSync(join(process.cwd(), 'electron/main/index.ts'), 'utf8')
+    expect(source).toMatch(/const startup = app\.whenReady\(\)\.then\(/)
+    expect(source).toMatch(/\bstartup\.catch\(/)
+  })
+})

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeTheme, net, protocol, shell } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
@@ -203,7 +203,7 @@ function createWindow(): BrowserWindow {
   return win
 }
 
-app.whenReady().then(() => {
+const startup = app.whenReady().then(() => {
   registerMusaeumProtocol()
   setDevDockIcon()
   installApplicationMenu()
@@ -301,6 +301,15 @@ app.whenReady().then(() => {
       adoptWindow(createWindow())
     }
   })
+})
+
+// A throw while starting would otherwise be an unhandled rejection: no window and
+// nothing to read. Say what failed, then leave — a half-started app has handlers
+// registered and no window, which looks like a hang.
+startup.catch((err: unknown) => {
+  console.error('[startup] failed:', err)
+  dialog.showErrorBox('Musaeum could not start', err instanceof Error ? err.message : String(err))
+  app.exit(1)
 })
 
 app.on('window-all-closed', () => {
