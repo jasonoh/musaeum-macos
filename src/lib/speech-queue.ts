@@ -6,8 +6,10 @@ export interface SpeechUnit {
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
-// CDATA first (its body may hold `>`), then a tag whose quoted attribute values may hold `>`, then text
-const TOKEN = /<!\[CDATA\[[\s\S]*?\]\]>|<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+/g
+// CDATA first (its body may hold `>`), then a tag whose quoted attribute values may hold `>`, then text.
+// A bare `<` cannot sit inside a tag (only inside a quoted value): with it allowed, every stray `<`
+// with no `>` after it rescans to the end of the block, which is quadratic (S8786)
+const TOKEN = /<!\[CDATA\[[\s\S]*?\]\]>|<(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/g
 
 function decode(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
