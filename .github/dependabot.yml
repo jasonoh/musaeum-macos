@@ -15,13 +15,6 @@ updates:
       # The stack is fixed at Electron 44 (CLAUDE.md → Stack).
       - dependency-name: electron
         update-types: [version-update:semver-major]
-      # Vite 8, plugin-react 6 and electron-vite 6 move together, as one change.
-      - dependency-name: vite
-        update-types: [version-update:semver-major]
-      - dependency-name: '@vitejs/plugin-react'
-        update-types: [version-update:semver-major]
-      - dependency-name: electron-vite
-        update-types: [version-update:semver-major]
       # Tailwind 4 moves the config into CSS; the theme tokens are built on v3's.
       - dependency-name: tailwindcss
         update-types: [version-update:semver-major]
