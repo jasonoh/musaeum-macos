@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { app, type OpenDialogOptions, type OpenDialogReturnValue } from 'electron'
+import { app, dialog, type OpenDialogOptions, type OpenDialogReturnValue } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, deleteConfig, getConfig, getDb } from '../services/db'
 import * as nas from '../services/nas-manager'
 import { LIBRARY_KIND_KEY } from '../services/storage-kind'
-import { pickLibraryRoot, type ShowFolderDialog } from './nas'
+import { clearIpcHandlers, invokeIpc } from '../../../test/mocks/electron'
+import { pickLibraryRoot, registerNASHandlers, type ShowFolderDialog } from './nas'
 
 /**
  * AC6: **picking a root writes `library_root` and `library_kind` in one flow,
@@ -14,15 +15,10 @@ import { pickLibraryRoot, type ShowFolderDialog } from './nas'
  *
  * This is the one criterion in slice 1 whose named decider is a handler, and it
  * is decided here through `pickLibraryRoot` — the flow `registerNASHandlers`
- * registers, with the dialog injected. Driving the *registered closure* is not
- * possible in this suite and not because of a shortcut: only `ipc/shelves.test.ts`
- * drives an `ipcMain` handler, by swapping `ipcMain` per file, and
- * `test/mocks/electron.ts` keeps `ipcMain` inert on purpose. What the seam buys is everything the criterion is about —
- * which keys are written, in what order, and whether the folder is peeked at
- * before the root is wired in. What it does **not** decide is the two lines
- * `registerNASHandlers` contributes (that the channel is registered and the
- * argument forwarded); those are the slice-2 probe's, and they are named here so
- * the limit is recorded rather than implied.
+ * registers, with the dialog injected, which is what lets every key written, its
+ * order, and whether the folder is peeked at before the root is wired in be
+ * asserted without a native dialog. The registered closure itself (channel
+ * registered, argument forwarded) is driven by the last `describe` below.
  *
  * The kind is resolved by the real resolver against the real `mount` table —
  * no `child_process` mock in this file — which is why a temp directory gives
@@ -130,5 +126,42 @@ describe('pickLibraryRoot', () => {
     expect(await pickLibraryRoot(undefined, show)).toBeNull()
 
     expect(configKeys()).toEqual(before)
+  })
+})
+
+/**
+ * The two lines `registerNASHandlers` contributes — that the channel is
+ * registered and the argument forwarded — are decided through the registered
+ * closure, which the recording `ipcMain` in `test/mocks/electron.ts` makes
+ * drivable. The dialog is the one place a real call would block, so it is the
+ * one thing spied.
+ */
+describe('nas:chooseLibraryRoot — the registered handler', () => {
+  beforeEach(() => {
+    clearIpcHandlers()
+    registerNASHandlers()
+  })
+
+  it('forwards the locate hint to the picker and answers in the envelope', async () => {
+    const open = vi
+      .spyOn(dialog, 'showOpenDialog')
+      .mockResolvedValue({ canceled: true, filePaths: [] } as OpenDialogReturnValue)
+
+    const result = await invokeIpc('nas:chooseLibraryRoot', root)
+
+    expect(result).toEqual({ success: true, data: null })
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(open.mock.calls[0]![0]).toMatchObject({ defaultPath: root })
+    open.mockRestore()
+  })
+
+  it('writes the root a pick returns, through the handler', async () => {
+    const open = vi
+      .spyOn(dialog, 'showOpenDialog')
+      .mockResolvedValue({ canceled: false, filePaths: [root] } as OpenDialogReturnValue)
+
+    expect(await invokeIpc('nas:chooseLibraryRoot')).toEqual({ success: true, data: root })
+    expect(getConfig('library_root')).toBe(root)
+    open.mockRestore()
   })
 })

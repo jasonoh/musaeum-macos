@@ -4,24 +4,6 @@ import type { IPCResult } from '@shared/api.types'
 import type { ShelfPlacement } from '@shared/shelf.types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-/**
- * `test/mocks/electron.ts` keeps `ipcMain` inert, so this file swaps in one that
- * records each registration and lets a case invoke the registered closure — the
- * real `handle()` around a stubbed service, which is what decides the envelope.
- */
-const registered = vi.hoisted(
-  () => new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>()
-)
-
-vi.mock('electron', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('electron')>()),
-  ipcMain: {
-    handle: (channel: string, fn: (event: unknown, ...args: unknown[]) => Promise<unknown>) => {
-      registered.set(channel, fn)
-    }
-  }
-}))
-
 vi.mock('../services/shelves', () => ({
   list: vi.fn(),
   forBook: vi.fn(),
@@ -35,17 +17,15 @@ vi.mock('../services/shelves', () => ({
 }))
 
 import * as shelves from '../services/shelves'
+import { clearIpcHandlers, invokeIpc, ipcChannels } from '../../../test/mocks/electron'
 import { registerShelvesHandlers } from './shelves'
 
-const invoke = (channel: string, ...args: unknown[]): Promise<IPCResult<unknown>> => {
-  const fn = registered.get(channel)
-  if (!fn) throw new Error(`No handler registered for ${channel}`)
-  return fn({}, ...args) as Promise<IPCResult<unknown>>
-}
+const invoke = (channel: string, ...args: unknown[]): Promise<IPCResult<unknown>> =>
+  invokeIpc(channel, ...args)
 
 beforeEach(() => {
   vi.resetAllMocks()
-  registered.clear()
+  clearIpcHandlers()
   registerShelvesHandlers()
 })
 
@@ -74,7 +54,7 @@ describe('shelves IPC — the preload and the handlers name the same channels', 
       'shelves:restoreBooks'
     ])
     expect(channels('electron/preload/index.ts')).toEqual(registeredInSource)
-    expect([...registered.keys()].sort()).toEqual(registeredInSource)
+    expect(ipcChannels()).toEqual(registeredInSource)
   })
 })
 
