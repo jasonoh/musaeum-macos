@@ -28,6 +28,7 @@ import { guardSectionContrast } from '@/lib/theme/reader-contrast'
 import { readerPageCss, resolveReaderPalette } from '@/lib/theme/reader-palette'
 import type { ReaderPrefs, ReaderSection, ReaderTocItem } from '@/stores/reader.store'
 import { useThemeStore } from '@/stores/theme.store'
+import { createStyleFrames } from '@/lib/reader-style-frames'
 import { SelectionChip, type SelectionRect } from './SelectionChip'
 import { PronouncePopover } from './PronouncePopover'
 
@@ -217,6 +218,8 @@ export function ReaderEngine({
   const liveDocs = useRef<Set<Document>>(new Set())
   /** The `bg|fg` the guard last ran under — a typography change must not re-run it. */
   const guardKey = useRef('')
+  /** The frames the paginator's style writes queued, so a close can cancel them. */
+  const styleFrames = useRef(createStyleFrames())
   /**
    * The page's own position and name, for the chip's locator (reading R11).
    *
@@ -496,10 +499,12 @@ export function ReaderEngine({
         renderer?.setAttribute('margin', `${prefsRef.current.margin}px`)
         // Read through the refs, not this render's props: the effect keys on the
         // book, so a pref or theme change must not run it again.
-        renderer?.setStyles?.(
-          readerPageCss(
-            prefsRef.current,
-            resolveReaderPalette(prefsRef.current.theme, tokensRef.current)
+        styleFrames.current.during(() =>
+          renderer?.setStyles?.(
+            readerPageCss(
+              prefsRef.current,
+              resolveReaderPalette(prefsRef.current.theme, tokensRef.current)
+            )
           )
         )
 
@@ -525,6 +530,7 @@ export function ReaderEngine({
 
     // The set is created once and never reassigned; the alias is for the cleanup.
     const docs = liveDocs.current
+    const frames = styleFrames.current
     return () => {
       disposed = true
       viewRef.current = null
@@ -532,6 +538,9 @@ export function ReaderEngine({
       // relocate to measure against.
       loaded.current = null
       docs.clear()
+      // The paginator queued a frame for its last style write; it reads the view this
+      // is about to destroy and detach (see reader-style-frames.ts)
+      frames.cancel()
       // `close()` throws when `open()` resolved but nothing was ever
       // displayed — tearing down a book that failed mid-load is normal here
       try {
@@ -554,7 +563,7 @@ export function ReaderEngine({
     const renderer = viewRef.current?.renderer
     renderer?.setAttribute('margin', `${prefs.margin}px`)
     const palette = resolveReaderPalette(prefs.theme, tokens)
-    renderer?.setStyles?.(readerPageCss(prefs, palette))
+    styleFrames.current.during(() => renderer?.setStyles?.(readerPageCss(prefs, palette)))
     // After setStyles, so the guard sees the new page. Keyed on the resolved
     // colors, not on every pref: a size or line-height change moves no color.
     const key = `${palette.bg}|${palette.fg}`
