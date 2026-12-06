@@ -41,6 +41,22 @@ describe('createBeforeQuitHandler', () => {
     expect(teardown).not.toHaveBeenCalled()
   })
 
+  it('a second quit inside the flush window prevents default and starts no second flush', async () => {
+    const flush = vi.fn(() => new Promise<void>(() => undefined))
+    const quit = vi.fn()
+    const teardown = vi.fn()
+    const handler = createBeforeQuitHandler({ flush, teardown, quit })
+
+    handler(makeEvent())
+    const second = makeEvent()
+    handler(second)
+
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(second.preventDefault).toHaveBeenCalledTimes(1)
+    expect(teardown).not.toHaveBeenCalled()
+    expect(quit).not.toHaveBeenCalled()
+  })
+
   it('runs teardown without preventing default on the second (re-entrant) call', async () => {
     const teardown = vi.fn()
     const quit = vi.fn()

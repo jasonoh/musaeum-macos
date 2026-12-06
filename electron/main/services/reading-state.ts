@@ -36,8 +36,12 @@ const JSON_INTERVAL_MS = 30_000
 const READING_FIELDS: readonly (keyof Book)[] = ['readingState', 'readStatus', 'readStatusAt']
 
 const lastJsonWrite = new Map<string, number>()
-/** Books whose latest position has not reached the NAS yet — flushed at quit. */
-const pending = new Map<string, ProgressReport>()
+/**
+ * Books whose latest position has not reached the NAS yet — flushed at quit.
+ * `at` is when the report arrived: the replay must stamp the position with the
+ * page turn it describes, because `reading_updated_at` is what adoption compares.
+ */
+const pending = new Map<string, { report: ProgressReport; at: number }>()
 
 /**
  * Read status only ever advances. A book you marked read stays read when you
@@ -103,7 +107,7 @@ export async function saveProgress(
   if (!root || !nas.isOnline() || !book.nasPath) {
     // Reading is not interrupted by a dropped share: SQLite has the position
     // and the NAS catches up on the next report once the mount is back
-    pending.set(report.bookId, report)
+    pending.set(report.bookId, { report, at: now })
     return
   }
 
@@ -114,7 +118,7 @@ export async function saveProgress(
   const last = lastJsonWrite.get(book.id)
   const dueForJson = report.final || last === undefined || now - last >= JSON_INTERVAL_MS
   if (!dueForJson) {
-    pending.set(report.bookId, report)
+    pending.set(report.bookId, { report, at: now })
     return
   }
 
@@ -124,7 +128,7 @@ export async function saveProgress(
     lastJsonWrite.set(book.id, now)
   } catch (err) {
     console.warn(`[reading] could not write metadata.json for ${book.id}:`, err)
-    pending.set(report.bookId, report)
+    pending.set(report.bookId, { report, at: now })
     return
   }
 
@@ -132,7 +136,7 @@ export async function saveProgress(
     librarySync.updateCatalogFields([updated], READING_FIELDS)
     pending.delete(report.bookId)
   } else {
-    pending.set(report.bookId, report)
+    pending.set(report.bookId, { report, at: now })
   }
 }
 
@@ -148,9 +152,9 @@ export async function saveProgress(
  * rejects, so a dead share still costs at most that one bound.
  */
 export async function flushPending(): Promise<void> {
-  const reports = [...pending.values()]
+  const parked = [...pending.values()]
   pending.clear()
-  for (const report of reports) {
+  for (const { report, at } of parked) {
     // `advanceStatus: false` — a replayed report is not news about the status.
     // Its status implication was already applied when it first arrived (every
     // report runs `nextReadStatus`, whatever the write tier: the branch above
@@ -159,7 +163,9 @@ export async function flushPending(): Promise<void> {
     // said Unread, the parked report said `percent: 0.06` of a book that was
     // Reading when it was parked, and the flush put Reading back into all three
     // stores. The position, which is what this function is for, still lands.
-    await saveProgress({ ...report, final: true }, Date.now(), false)
+    // Stamped `at`, the page turn's own time — not `Date.now()`, which would let
+    // a parked position outrank a newer one from another machine.
+    await saveProgress({ ...report, final: true }, at, false)
   }
   await librarySync.flushPendingWrites()
 }

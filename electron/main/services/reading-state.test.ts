@@ -254,6 +254,35 @@ describe('flushPending', () => {
     expect(written.read_status).toBe('unread')
   })
 
+  /**
+   * `reading_updated_at` is the clock adoption compares, so a position flushed
+   * at quit must carry the time of the page turn it describes, not the time of
+   * the quit. Stamped with `Date.now()`, a parked report outranked a genuinely
+   * newer position from the other machine.
+   */
+  it('stamps a replayed position with its page turn, not the quit time', async () => {
+    const dir = await seed('b-stamp')
+    await saveProgress({ bookId: 'b-stamp', position: 'p1', percent: 0.1, final: false }, 1_000)
+    await saveProgress({ bookId: 'b-stamp', position: 'p2', percent: 0.2, final: false }, 6_000)
+
+    await flushPending()
+
+    const expected = new Date(6_000).toISOString()
+    expect(getBook('b-stamp')?.readingState?.updatedAt).toBe(expected)
+    expect((await readJson(dir)).reading_state.updated_at).toBe(expected)
+  })
+
+  it('keeps the stamp of the latest report when a book is parked more than once', async () => {
+    await seed('b-latest')
+    await saveProgress({ bookId: 'b-latest', position: 'p1', percent: 0.1, final: false }, 2_000)
+    await saveProgress({ bookId: 'b-latest', position: 'p2', percent: 0.2, final: false }, 9_000)
+    await saveProgress({ bookId: 'b-latest', position: 'p3', percent: 0.3, final: false }, 12_000)
+
+    await flushPending()
+
+    expect(getBook('b-latest')?.readingState?.updatedAt).toBe(new Date(12_000).toISOString())
+  })
+
   it('waits for the catalog write, not just metadata.json', async () => {
     const dir = await seed('b12')
     await saveProgress({ bookId: 'b12', position: 'p1', percent: 0.1, final: false }, 1_000)
