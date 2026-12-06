@@ -30,9 +30,14 @@ export interface PreventableEvent {
 
 export function createBeforeQuitHandler(deps: QuitFlushDeps): (event: PreventableEvent) => void {
   let flushed = false
+  let flushing = false
   return (event) => {
     if (!flushed) {
       event.preventDefault()
+      // A second ⌘Q inside the flush window must not start a second flush (and
+      // a second quit()): the first one's `finally` is the only way out.
+      if (flushing) return
+      flushing = true
       deps
         .flush()
         .catch((err) => console.error('[quit] flush failed:', err))
