@@ -305,7 +305,7 @@ describe('the review count after a delete', () => {
 
   it('takes the book’s field overrides with it', async () => {
     await seed('c-ov', ['epub'])
-    seed('shared', ['epub'])
+    await seed('shared', ['epub'])
     markFromPatch('c-ov', { author: 'Melanie Mitchell' }, makeBook('c-ov'))
     markFromPatch('shared', { author: 'Someone Else' }, makeBook('shared'))
     expect(listOverrides('c-ov')).toEqual(['author'])
