@@ -4,6 +4,12 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege for every job: both only read the repository. SonarQube Cloud and
+# the audit gates authenticate with their own tokens, not this one, and decorating
+# a PR is the SonarCloud app's job. A job that needs more asks for it itself.
+permissions:
+  contents: read
+
 jobs:
   check:
     # macOS: better-sqlite3 is rebuilt against Electron in postinstall and the

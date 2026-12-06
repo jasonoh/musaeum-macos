@@ -78,7 +78,9 @@ def test_the_result_is_mono_s16_pcm_at_24khz(parts):
 
 def test_a_repeat_call_is_byte_identical(parts):
     eng, *_ = parts
-    assert say(eng)["pcm"] == say(eng)["pcm"]
+    first = say(eng)["pcm"]
+    second = say(eng)["pcm"]
+    assert first == second
 
 
 def test_an_unknown_voice_is_refused(parts):
