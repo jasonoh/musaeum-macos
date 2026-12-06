@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import type { IPCResult } from '@shared/api.types'
 
 // Minimal Electron surface for vitest runs (aliased in vitest.config.ts).
 // Each worker process gets its own throwaway userData dir, so tests touch
@@ -20,8 +21,52 @@ export const app = {
   getAppPath: (): string => process.cwd()
 }
 
-export const ipcMain = { handle: (): void => undefined }
-export const dialog = {}
+/**
+ * `ipcMain` records what `handle()` registers, so a case can drive the registered
+ * closure — the real `handle()` envelope around whatever the handler composes —
+ * instead of a service it was handed. Registration is a side effect of
+ * `registerXHandlers()`, so a file that wants a clean slate calls
+ * `clearIpcHandlers()` and registers again; a file that never invokes one pays
+ * nothing. Each worker has its own copy of this module, so nothing leaks across
+ * files.
+ */
+type IpcListener = (event: unknown, ...args: unknown[]) => unknown
+const ipcHandlers = new Map<string, IpcListener>()
+
+export const ipcMain = {
+  handle: (channel: string, listener: IpcListener): void => {
+    ipcHandlers.set(channel, listener)
+  }
+}
+
+export function clearIpcHandlers(): void {
+  ipcHandlers.clear()
+}
+
+export function ipcChannels(): string[] {
+  return [...ipcHandlers.keys()].sort()
+}
+
+/** Invoke a registered channel as the renderer would, resolving to its `IPCResult` envelope. */
+export async function invokeIpc<T = unknown>(
+  channel: string,
+  ...args: unknown[]
+): Promise<IPCResult<T>> {
+  const listener = ipcHandlers.get(channel)
+  if (!listener) throw new Error(`No handler registered for ${channel}`)
+  return (await listener({}, ...args)) as IPCResult<T>
+}
+
+// Native dialogs are loud rather than absent: a test that reaches one without
+// `vi.spyOn(dialog, 'showOpenDialog')` fails at the call instead of hanging or
+// reading `undefined`.
+const noDialog = (name: string) => (): never => {
+  throw new Error(`dialog.${name} is not available under vitest — spy on it in the case`)
+}
+export const dialog = {
+  showOpenDialog: noDialog('showOpenDialog'),
+  showMessageBox: noDialog('showMessageBox')
+}
 export const shell = {}
 export const net = {}
 export const protocol = {
