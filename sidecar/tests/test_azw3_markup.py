@@ -1,4 +1,6 @@
+import contextlib
 import re
+import time
 
 import pytest
 
@@ -196,3 +198,27 @@ def test_a_meta_charset_is_used_when_the_bytes_are_not_utf8():
     doc = '<html><head><meta charset="iso-8859-1"></head><body><p>café</p></body></html>'
     assert raw_part(doc.encode("latin-1")).fragment == b'<p aid="1">caf&#233;</p>'
     assert raw_part(b"<html><body><p>caf\xe9</p></body></html>").fragment == b'<p aid="1">caf&#233;</p>'  # no claim at all: cp1252
+
+
+@pytest.mark.parametrize(
+    "doctype",
+    [
+        b"<!DOCTYPE html>",
+        b'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "x.dtd"  >',
+        b'<!DOCTYPE html [<!ENTITY x "y">]>',
+        b'<!DOCTYPE html [<!ENTITY x "y">] \n >',
+    ],
+)
+def test_a_doctype_is_dropped_with_or_without_an_internal_subset(doctype):
+    p = raw_part(b'<?xml version="1.0"?>' + doctype + b"<html><body><p>Kept</p></body></html>")
+    assert p.fragment == b'<p aid="1">Kept</p>'
+
+
+def test_a_doctype_that_never_closes_is_not_quadratic():
+    # `<!DOCTYPE` then a long run of spaces and no `>`: the old pattern retried the run once per space
+    start = time.perf_counter()
+    # no `>` after it, or one match would swallow the run in a single pass
+    # (the file is unusable, so the build may raise; only how long it takes is asserted)
+    with contextlib.suppress(Exception):
+        raw_part(b"<!DOCTYPE" + b" " * 40_000)
+    assert time.perf_counter() - start < 0.5
