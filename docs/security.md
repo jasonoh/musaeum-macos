@@ -24,7 +24,11 @@ A change that introduces a finding fixes it, or justifies it as below, in the sa
 3. **Security hotspot that is safe:** mark it _Safe_ in the SonarQube Cloud UI with a one-line reason. That is what brings "hotspots reviewed" back to 100%.
 4. **A rule that is wrong for this codebase:** never a silent project-wide exclusion. Add it to the list below (rule key, why, date) in the same PR that turns it off.
 
-Project-wide rule exclusions: none.
+Rule exclusions (`sonar.issue.ignore.multicriteria` in `sonar-project.properties`), each narrowed to where the rule is wrong. These are the 2026-12-05 backlog triage's noise: 74 of the 124 non-security issues open that day (reliability and maintainability, none a security issue).
+
+- `shell:S7688` on `scripts/*.sh`, 2026-12-05 (54 issues, all in `scripts/api-smoke.sh`). It asks for `[[` over `[`. The script is `#!/usr/bin/env bash`, quotes its variables, and is the wire contract's executable half: rewriting 54 tests in it cannot be checked without a running app, and the rule's concern (word splitting on an unquoted variable) is not present. Revisit if a script that is not bash is added: this exclusion would then hide a real portability problem.
+- `plsql:NullComparison` on `electron/main/schema/migrations/*.sql`, 2026-12-05 (4 issues, `002_sort_keys.sql`). The rule is an Oracle one: there, `''` is `NULL`, so `trim(x) <> ''` is a NULL comparison. These files are SQLite, where `''` is an empty string and the migration already tests `IS NULL` separately.
+- `typescript:S7773` everywhere, 2026-12-05 (16 issues). `Number.parseInt` for `parseInt` and `Number.NaN` for `NaN`: the same functions and values, a style preference with no behavior behind it. Fixing it touches about ten files across `electron/main` and `src` for no change; a new use costs nothing either way.
 
 Analysis scope exclusions (`sonar.exclusions`, beyond build output and `vendor/`):
 
