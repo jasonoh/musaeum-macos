@@ -397,7 +397,7 @@ export function ShelfList() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
             style={{ left: menu.x, top: menu.y }}
-            className="absolute w-44 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+            className="absolute w-44 animate-fade-in overflow-hidden outline-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
           >
             <button
               role="menuitem"
@@ -429,7 +429,7 @@ export function ShelfList() {
 
       {confirming && (
         <div
-          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
           onClick={() => setConfirming(null)}
         >
           <div

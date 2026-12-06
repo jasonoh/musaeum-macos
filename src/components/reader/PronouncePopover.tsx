@@ -174,7 +174,7 @@ export function PronouncePopover({ word, rect, onClose }: Props) {
             placeholder="HAY-gul"
             aria-label="Sounds like"
             spellCheck={false}
-            className="w-full rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[12px] text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-none"
+            className="w-full rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[12px] text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-hidden"
             onKeyDown={(event) => {
               // Enter previews rather than saves: hearing it first is the point.
               if (event.key === 'Enter') void preview()

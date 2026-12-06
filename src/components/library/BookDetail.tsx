@@ -106,7 +106,7 @@ export function BookDetail() {
         </span>
         <button
           onClick={() => selectBook(null)}
-          className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+          className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
           aria-label="Close details"
         >
           <CloseIcon className="h-4 w-4" />
@@ -114,7 +114,7 @@ export function BookDetail() {
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-5">
-        <div className="mx-auto aspect-[2/3] w-44 overflow-hidden rounded-md shadow-cover ring-1 ring-parchment/5">
+        <div className="mx-auto aspect-2/3 w-44 overflow-hidden rounded-md shadow-cover ring-1 ring-parchment/5">
           <BookCover book={book} size="full" large />
         </div>
         {/* The picker's entry point, sitting directly under the jacket rather
@@ -134,7 +134,7 @@ export function BookDetail() {
             is what `cover-picker-wiring.test.ts` computes. */}
         <button
           onClick={() => requestCoverPicker(book.id)}
-          className="mx-auto mt-2 block rounded border border-ink-600 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-parchment transition-colors hover:border-gold-500/50 hover:bg-ink-800 hover:text-gold-300"
+          className="mx-auto mt-2 block rounded-sm border border-ink-600 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-parchment transition-colors hover:border-gold-500/50 hover:bg-ink-800 hover:text-gold-300"
         >
           Choose cover
         </button>
@@ -201,7 +201,7 @@ export function BookDetail() {
               disabled={!online}
               onClick={() => void run('open', () => window.Musaeum.files.openBookFile(book.id, f))}
               title={`Open ${f.toUpperCase()}`}
-              className="rounded border border-ink-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-parchment-faint transition-colors hover:border-gold-500/50 hover:text-gold-300 disabled:opacity-40 disabled:hover:border-ink-600 disabled:hover:text-parchment-faint"
+              className="rounded-sm border border-ink-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-parchment-faint transition-colors hover:border-gold-500/50 hover:text-gold-300 disabled:opacity-40 disabled:hover:border-ink-600 disabled:hover:text-parchment-faint"
             >
               {f}
             </button>
@@ -217,7 +217,7 @@ export function BookDetail() {
                 await load()
               })
             }
-            className="rounded border border-ink-600 bg-ink-850 px-1.5 py-0.5 text-[11px] text-parchment-dim disabled:opacity-40"
+            className="rounded-sm border border-ink-600 bg-ink-850 px-1.5 py-0.5 text-[11px] text-parchment-dim disabled:opacity-40"
           >
             {READ_STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
@@ -262,7 +262,7 @@ export function BookDetail() {
               >
                 <button
                   onClick={() => setActiveShelf(shelf.id, shelf.kind)}
-                  className="max-w-[10rem] truncate transition-colors hover:text-gold-300"
+                  className="max-w-40 truncate transition-colors hover:text-gold-300"
                 >
                   {shelf.name}
                 </button>

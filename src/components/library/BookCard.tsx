@@ -69,7 +69,7 @@ export function BookCover({
 /** Serif placeholder for books whose covers haven't been hydrated yet. */
 export function CoverFallback({ book, large }: { book: Book; large?: boolean }) {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-ink-700 to-ink-800 p-3">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-linear-to-b from-ink-700 to-ink-800 p-3">
       <div className="h-px w-8 bg-gold-500/50" />
       <span
         className={`line-clamp-4 text-center font-display leading-snug text-parchment-dim ${
@@ -163,7 +163,7 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
         onDoubleClick={() => useReaderStore.getState().openBook(book)}
         className="flex w-full flex-col rounded-md text-left focus-visible:ring-2 focus-visible:ring-gold-400/70"
       >
-        <div className="cover-stage relative aspect-[2/3] w-full">
+        <div className="cover-stage relative aspect-2/3 w-full">
           <div
             className={`cover-plane cover-open absolute inset-0 rounded-md shadow-cover transition-all duration-300 ease-out group-hover:shadow-cover-open ${
               selected
@@ -175,11 +175,11 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
             {/* The page block, a face of the cover's right edge. See `.cover-pages`. */}
             <div className="cover-pages" aria-hidden />
             {book.readStatus === 'read' && (
-              <div className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-gold-400 shadow" />
+              <div className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-gold-400 shadow-sm" />
             )}
             {onDevice && (
               <div
-                className="absolute left-1.5 top-1.5 rounded-full bg-scrim/70 p-1 text-gold-400 shadow"
+                className="absolute left-1.5 top-1.5 rounded-full bg-scrim/70 p-1 text-gold-400 shadow-sm"
                 title="On device"
               >
                 <DeviceIcon className="h-2.5 w-2.5" />
@@ -195,7 +195,7 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
             <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
               {refreshing && (
                 <div
-                  className="rounded-full bg-scrim/80 p-1 text-gold-400 shadow"
+                  className="rounded-full bg-scrim/80 p-1 text-gold-400 shadow-sm"
                   title="Refreshing metadata…"
                 >
                   <SpinnerIcon className="h-3 w-3" />
@@ -209,7 +209,7 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
               {format && (
                 <div
                   title={orderedFormats(book).join(' · ').toUpperCase()}
-                  className="rounded-[3px] bg-scrim/70 px-1 py-px text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-parchment-dim shadow backdrop-blur-sm transition-colors group-hover:text-parchment"
+                  className="rounded-[3px] bg-scrim/70 px-1 py-px text-[10px] font-semibold uppercase leading-[14px] tracking-wider text-parchment-dim shadow-sm backdrop-blur-xs transition-colors group-hover:text-parchment"
                 >
                   {format}
                   {extraFormats > 0 && (
@@ -247,13 +247,13 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
           stay flat while the artwork swung out from under it — and its own
           `.cover-stage`, or the artwork (a descendant of the button) and the
           control (not) would be projected from different origins. */}
-      <div className="cover-stage pointer-events-none absolute inset-x-0 top-0 aspect-[2/3]">
+      <div className="cover-stage pointer-events-none absolute inset-x-0 top-0 aspect-2/3">
         <div className="cover-plane cover-open absolute inset-0 transition-transform duration-300 ease-out">
           <button
             onClick={() => requestDelete(book.id)}
             title="Delete book"
             aria-label={`Delete ${book.title}`}
-            className="pointer-events-auto absolute bottom-1.5 right-1.5 rounded-full bg-scrim/80 p-1.5 text-parchment-faint opacity-0 shadow transition-colors hover:bg-danger-500/90 hover:text-on-danger focus-visible:opacity-100 group-hover:opacity-100"
+            className="pointer-events-auto absolute bottom-1.5 right-1.5 rounded-full bg-scrim/80 p-1.5 text-parchment-faint opacity-0 shadow-sm transition-colors hover:bg-danger-500/90 hover:text-on-danger focus-visible:opacity-100 group-hover:opacity-100"
           >
             <TrashIcon className="h-3.5 w-3.5" />
           </button>

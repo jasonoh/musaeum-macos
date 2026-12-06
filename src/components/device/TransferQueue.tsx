@@ -43,7 +43,7 @@ export function TransferQueue() {
                   onClick={() => removeTransfer(job.jobId)}
                   title="Dismiss"
                   aria-label={`Dismiss ${job.bookTitle}`}
-                  className="-mr-0.5 shrink-0 rounded p-0.5 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+                  className="-mr-0.5 shrink-0 rounded-sm p-0.5 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
                 >
                   <CloseIcon className="h-3 w-3" />
                 </button>

@@ -190,7 +190,7 @@ export function OpdsSection({
               placeholder="No token yet — turning the switch on generates one"
               spellCheck={false}
               autoComplete="off"
-              className="mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 font-mono text-[12px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-none focus:ring-1 focus:ring-gold-500/30"
+              className="mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 font-mono text-[12px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30"
             />
           </label>
           <button
@@ -217,7 +217,7 @@ export function OpdsSection({
         {copyError && (
           <p className="mt-1 flex items-start gap-1.5 text-[11px] leading-relaxed text-danger-400">
             <WarningIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 break-words">{copyError}</span>
+            <span className="min-w-0 wrap-break-word">{copyError}</span>
           </p>
         )}
         <p className="mt-1 text-[11px] leading-relaxed text-parchment-faint">
@@ -258,7 +258,7 @@ function Field({
         placeholder={placeholder}
         spellCheck={false}
         autoComplete="off"
-        className={`mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-none focus:ring-1 focus:ring-gold-500/30 ${
+        className={`mt-1 w-full rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30 ${
           mono ? 'font-mono text-[12px]' : ''
         }`}
       />

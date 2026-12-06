@@ -36,7 +36,7 @@ export const VOICE_LABELS: Record<(typeof TTS_VOICES)[number], string> = {
 const noFocus = (e: { preventDefault(): void }) => e.preventDefault()
 
 const iconButton =
-  'rounded p-1.5 text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:opacity-40'
+  'rounded-sm p-1.5 text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:opacity-40'
 const textButton =
   'rounded-md border border-ink-600 px-2.5 py-1 text-[11px] text-parchment-dim hover:border-gold-500/50 hover:text-gold-300 disabled:opacity-40'
 
@@ -75,7 +75,7 @@ export function ListenBar({ speech }: { speech: SpeechApi }) {
         <span className="text-parchment-dim">
           Downloading the voice… {Math.round(fraction * 100)}%
         </span>
-        <span className="h-1 w-40 overflow-hidden rounded bg-ink-800">
+        <span className="h-1 w-40 overflow-hidden rounded-sm bg-ink-800">
           <span
             className="block h-full bg-gold-500 transition-[width] duration-200"
             style={{ width: `${Math.round(fraction * 100)}%` }}
@@ -194,7 +194,7 @@ export function ListenBar({ speech }: { speech: SpeechApi }) {
           setPrefs({ voice: e.target.value as (typeof TTS_VOICES)[number] })
           e.target.blur()
         }}
-        className="rounded border border-ink-700 bg-ink-800 px-1.5 py-0.5 text-[11px] text-parchment-dim"
+        className="rounded-sm border border-ink-700 bg-ink-800 px-1.5 py-0.5 text-[11px] text-parchment-dim"
       >
         {TTS_VOICES.map((v) => (
           <option key={v} value={v}>

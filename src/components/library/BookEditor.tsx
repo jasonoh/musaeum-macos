@@ -130,7 +130,7 @@ export function BookEditor() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
       onClick={() => !busy && close()}
     >
       <div
@@ -269,7 +269,7 @@ export function BookEditor() {
               value={form.description}
               onChange={(e) => set('description')(e.target.value)}
               rows={5}
-              className="mt-1 w-full resize-y rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] leading-relaxed text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-none focus:ring-1 focus:ring-gold-500/30"
+              className="mt-1 w-full resize-y rounded-md border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[13px] leading-relaxed text-parchment placeholder:text-parchment-faint/50 focus:border-gold-500/60 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30"
             />
           </label>
 
@@ -398,7 +398,7 @@ function Field({
         placeholder={placeholder}
         disabled={disabled}
         aria-invalid={required && !value.trim() ? true : undefined}
-        className={`mt-1 w-full rounded-md border bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:outline-none focus:ring-1 focus:ring-gold-500/30 disabled:opacity-40 ${
+        className={`mt-1 w-full rounded-md border bg-ink-850 px-2.5 py-1.5 text-[13px] text-parchment placeholder:text-parchment-faint/50 focus:outline-hidden focus:ring-1 focus:ring-gold-500/30 disabled:opacity-40 ${
           required && !value.trim()
             ? 'border-danger-500/60 focus:border-danger-500'
             : 'border-ink-700 focus:border-gold-500/60'

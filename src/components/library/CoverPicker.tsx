@@ -113,7 +113,7 @@ function TileButton({
         <img
           src={candidate.thumb}
           alt=""
-          className="max-h-40 max-w-full rounded shadow-cover"
+          className="max-h-40 max-w-full rounded-sm shadow-cover"
           draggable={false}
         />
       </span>
@@ -457,7 +457,7 @@ export function CoverPicker() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
       onClick={() => !busy && !uploading && close()}
     >
       <div
@@ -476,7 +476,7 @@ export function CoverPicker() {
           </div>
           <button
             onClick={close}
-            className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+            className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
             aria-label="Close"
           >
             <CloseIcon className="h-4 w-4" />

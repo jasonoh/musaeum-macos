@@ -123,7 +123,7 @@ export function BookContextMenu() {
           tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
           style={{ left: pos.x, top: pos.y }}
-          className="absolute w-52 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+          className="absolute w-52 animate-fade-in overflow-hidden outline-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
         >
           <p className="px-3 py-1 font-display text-[12px] text-parchment-faint">
             {count} books selected
@@ -203,7 +203,7 @@ export function BookContextMenu() {
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ left: pos.x, top: pos.y }}
-        className="absolute w-52 animate-fade-in overflow-hidden outline-none rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
+        className="absolute w-52 animate-fade-in overflow-hidden outline-hidden rounded-lg border border-ink-700 bg-ink-850 py-1 shadow-cover-lift"
       >
         <p className="truncate px-3 py-1 font-display text-[12px] text-parchment-faint">
           {book.title}

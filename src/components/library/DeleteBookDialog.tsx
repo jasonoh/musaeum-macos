@@ -81,7 +81,7 @@ export function DeleteBookDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
       onClick={() => !busy && requestDelete(null)}
     >
       <div
@@ -114,7 +114,7 @@ export function DeleteBookDialog() {
                   }`}
                 >
                   <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border ${
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-xs border ${
                       on ? 'border-danger-400 bg-danger-500/30 text-danger-400' : 'border-ink-600'
                     }`}
                   >

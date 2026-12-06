@@ -364,7 +364,7 @@ export function ReaderView() {
   // Sharing z-50 would leave that to tie-break on mount order in App.tsx —
   // correct today, and silently broken by anyone who reorders it.
   return (
-    <div className="fixed inset-0 z-[45] flex animate-fade-in flex-col bg-ink-950">
+    <div className="fixed inset-0 z-45 flex animate-fade-in flex-col bg-ink-950">
       <header
         // `app-drag` is declared here rather than inherited by accident: this
         // header *is* the window's titlebar while a book is open, so the empty
@@ -401,7 +401,7 @@ export function ReaderView() {
           onClick={closeReader}
           title="Close reader (Esc)"
           aria-label="Close reader"
-          className="app-no-drag rounded p-1.5 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+          className="app-no-drag rounded-sm p-1.5 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
         >
           <CloseIcon className="h-4 w-4" />
         </button>
@@ -596,7 +596,7 @@ function ReflowProgressPanel({ progress }: { progress: ReflowProgress }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
       <p className="font-display text-[15px] text-parchment">Preparing this book…</p>
-      <div className="h-1 w-64 overflow-hidden rounded bg-ink-800">
+      <div className="h-1 w-64 overflow-hidden rounded-sm bg-ink-800">
         <div
           className="h-full bg-gold-500 transition-[width] duration-200"
           style={{ width: `${Math.round(fraction * 100)}%` }}

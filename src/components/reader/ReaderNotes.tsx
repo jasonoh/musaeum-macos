@@ -72,7 +72,7 @@ export function ReaderNotes({ viewRef }: { viewRef: MutableRefObject<FoliateView
           onClick={close}
           title="Close (Esc)"
           aria-label="Close notes"
-          className="rounded p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
+          className="rounded-sm p-1 text-parchment-faint hover:bg-ink-800 hover:text-parchment"
         >
           <CloseIcon className="h-3.5 w-3.5" />
         </button>
@@ -198,12 +198,12 @@ function NoteEditor({
         rows={3}
         placeholder="Write a note…"
         aria-label="Note"
-        className="w-full resize-y rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[12px] leading-snug text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-none"
+        className="w-full resize-y rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[12px] leading-snug text-parchment placeholder:text-parchment-faint focus:border-gold-500/50 focus:outline-hidden"
       />
       <div className="flex items-center justify-between pt-1.5">
         <button
           onClick={onDelete}
-          className="rounded px-1.5 py-0.5 text-[11px] text-parchment-faint transition-colors hover:bg-ink-800 hover:text-danger-400"
+          className="rounded-sm px-1.5 py-0.5 text-[11px] text-parchment-faint transition-colors hover:bg-ink-800 hover:text-danger-400"
         >
           Delete
         </button>

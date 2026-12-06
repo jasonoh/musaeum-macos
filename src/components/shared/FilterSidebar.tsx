@@ -49,7 +49,7 @@ function FacetGroup({ label, kind, items, format }: FacetGroupProps) {
                 }`}
               >
                 <span
-                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border ${
+                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-xs border ${
                     selected ? 'border-gold-400 bg-gold-500 text-ink-950' : 'border-ink-600'
                   }`}
                 >
