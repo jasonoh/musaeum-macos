@@ -266,6 +266,12 @@ interface CoverQueueLimits {
   concurrency: number
   maxWaiters: number
   deadlineMs: number
+  /**
+   * Called once a request is in the queue, after it holds a place. A test seam:
+   * a case that must send its next request only when the queue is full waits on
+   * this, not on a sleep or on a side effect of queueing.
+   */
+  onWaiterQueued?: () => void
 }
 
 function createCoverQueue(limits: CoverQueueLimits): CoverQueue {
@@ -298,6 +304,7 @@ function createCoverQueue(limits: CoverQueueLimits): CoverQueue {
         const timer = setTimeout(leave, limits.deadlineMs)
         res.once('close', leave)
         waiting.push(grant)
+        limits.onWaiterQueued?.()
       })
     },
     release: () => {
@@ -665,7 +672,8 @@ export function createOpdsServer(
     coverQueue: createCoverQueue({
       concurrency: options.coverQueue?.concurrency ?? MAX_COVER_TRANSFERS,
       maxWaiters: options.coverQueue?.maxWaiters ?? MAX_COVER_WAITERS,
-      deadlineMs: options.coverQueue?.deadlineMs ?? COVER_QUEUE_DEADLINE_MS
+      deadlineMs: options.coverQueue?.deadlineMs ?? COVER_QUEUE_DEADLINE_MS,
+      onWaiterQueued: options.coverQueue?.onWaiterQueued
     }),
     idleTimeoutMs: options.idleTimeoutMs ?? TRANSFER_IDLE_TIMEOUT_MS,
     openFile: options.openFile ?? ((path) => createReadStream(path)),
