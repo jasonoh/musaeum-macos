@@ -17,6 +17,7 @@ import {
   updateBook
 } from './db'
 import { list } from './field-overrides'
+import { broadcast } from './events'
 import * as librarySync from './library-sync'
 import * as nas from './nas-manager'
 import * as sidecar from './sidecar'
@@ -27,6 +28,10 @@ import * as sidecar from './sidecar'
  * stubs it). Only `coverPreviews` reaches it today.
  */
 vi.mock('./sidecar', () => ({ call: vi.fn(), assertAvailable: vi.fn() }))
+vi.mock('./events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./events')>()),
+  broadcast: vi.fn()
+}))
 
 let root: string
 
@@ -55,6 +60,7 @@ beforeEach(async () => {
     rmSync(join(dir, f), { force: true })
   }
   librarySync.resetForTests()
+  vi.mocked(broadcast).mockClear()
   root = mkdtempSync(join(tmpdir(), 'musaeum-conflicts-'))
   await nas.setLibraryRoot(root)
   await writeCatalog(root, [])
@@ -151,7 +157,7 @@ describe('resolveConflict', () => {
     expect(getBook('a')?.sortTitle).toBe('After the Quake')
   })
 
-  it('upserts the catalog and broadcasts unconditionally when online', async () => {
+  it('upserts the catalog and broadcasts when online', async () => {
     await seed('a')
     insertConflict('a', 'publisher', [{ source: 'google_books', value: 'Orbit Books' }])
     const id = soleConflictId()
@@ -162,6 +168,27 @@ describe('resolveConflict', () => {
     expect(upsert).toHaveBeenCalledWith([
       expect.objectContaining({ id: 'a', publisher: 'Orbit Books' })
     ])
+    expect(broadcast).toHaveBeenCalledWith('conflictQueueUpdated', 0)
+    expect(broadcast).toHaveBeenCalledWith('libraryChanged')
+  })
+
+  it('still broadcasts, and writes no catalog, when offline', async () => {
+    await seed('a')
+    insertConflict('a', 'publisher', [{ source: 'google_books', value: 'Orbit Books' }])
+    const id = soleConflictId()
+    const online = vi.spyOn(nas, 'isOnline').mockReturnValue(false)
+    const upsert = vi.spyOn(librarySync, 'upsertCatalog')
+    upsert.mockClear() // a spy from an earlier case is the same spy, calls included
+
+    try {
+      await resolveConflict(id, { publisher: 'google_books' })
+    } finally {
+      online.mockRestore()
+    }
+
+    expect(upsert).not.toHaveBeenCalled()
+    expect(broadcast).toHaveBeenCalledWith('conflictQueueUpdated', 0)
+    expect(broadcast).toHaveBeenCalledWith('libraryChanged')
   })
 })
 

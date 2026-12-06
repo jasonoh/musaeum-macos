@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import type { Book } from '@shared/book.types'
+import { BOOK_FILE_EXTENSIONS, type Book, type BookFormat } from '@shared/book.types'
 import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
@@ -52,6 +52,17 @@ describe('resolveBookFile', () => {
     const path = await seed('b1', 'Leviathan Wakes.epub')
     expect(await resolveBookFile('b1', 'epub')).toBe(path)
   })
+
+  it.each(Object.entries(BOOK_FILE_EXTENSIONS) as [BookFormat, string][])(
+    'resolves %s: the resolver’s own format list covers the whole union',
+    async (format, ext) => {
+      // `FORMATS` is written out by hand and `satisfies BookFormat[]` only rejects a wrong
+      // member, not a missing one — a format added to the union and not here would open in
+      // the file picker and 404 on the wire
+      const path = await seed(`all-${format}`, `Title${ext}`)
+      expect(await resolveBookFile(`all-${format}`, format)).toBe(path)
+    }
+  )
 
   it('matches by extension, so a renamed book still opens', async () => {
     // Files are named from the title at import; the title moves afterwards

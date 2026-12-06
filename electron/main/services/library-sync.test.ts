@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book } from '@shared/book.types'
 import type { ManualShelfEntry, ShelvesFile } from '@shared/shelf.types'
 import { makeBook } from '../../../test/helpers/book'
+import * as catalog from './catalog'
 import { readCatalog, writeCatalog } from './catalog'
 import {
   closeDb,
@@ -64,6 +65,28 @@ describe('a book’s notes are not the catalog’s business (annotations D1, AC9
     // which is the whole reason they are not a member of the record the catalog mirrors (D1).
     expect(catalog).not.toContain('annotations')
     expect(await fs.readFile(join(dir, 'annotations.json'), 'utf8')).toBe(text)
+  })
+})
+
+describe('resetForTests and the pending-write chain', () => {
+  it('resetForTests drops a write a previous case left in flight', async () => {
+    let release!: () => void
+    const stuck = new Promise<void>((resolve) => (release = resolve))
+    const write = vi.spyOn(catalog, 'upsertIntoCatalog').mockReturnValue(stuck)
+    try {
+      librarySync.upsertCatalog([makeBook('a')])
+      librarySync.resetForTests()
+
+      const outcome = await Promise.race([
+        librarySync.flushForTests().then(() => 'flushed'),
+        new Promise((resolve) => setTimeout(() => resolve('waited on the old write'), 200))
+      ])
+      expect(outcome).toBe('flushed')
+    } finally {
+      release()
+      write.mockRestore()
+      await librarySync.flushForTests()
+    }
   })
 })
 

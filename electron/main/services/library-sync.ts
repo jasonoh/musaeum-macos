@@ -349,6 +349,8 @@ export function flushPendingWrites(): Promise<void> {
 /** Test-only helpers. */
 export function resetForTests(): void {
   handledRoots.clear()
+  // A write a previous case left in flight must not be waited on, or raced, by the next
+  pending = Promise.resolve()
 }
 /** Alias of `flushPendingWrites`, kept for the tests that predate it. */
 export function flushForTests(): Promise<unknown> {
