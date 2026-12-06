@@ -170,12 +170,16 @@ export function BookDetail() {
           {[1, 2, 3, 4, 5].map((n) => (
             <button
               key={n}
+              disabled={!online || busy !== null}
               onClick={() =>
-                void window.Musaeum.library
-                  .updateBook(book.id, { rating: book.rating === n ? null : n })
-                  .then(load)
+                void run('rate', async () => {
+                  await window.Musaeum.library.updateBook(book.id, {
+                    rating: book.rating === n ? null : n
+                  })
+                  await load()
+                })
               }
-              className={`transition-colors ${
+              className={`transition-colors disabled:opacity-40 ${
                 book.rating && n <= book.rating
                   ? 'text-gold-400'
                   : 'text-ink-600 hover:text-gold-500/60'
@@ -204,12 +208,16 @@ export function BookDetail() {
           ))}
           <select
             value={book.readStatus}
+            disabled={!online || busy !== null}
             onChange={(e) =>
-              void window.Musaeum.library
-                .updateBook(book.id, { readStatus: e.target.value as ReadStatus })
-                .then(load)
+              void run('status', async () => {
+                await window.Musaeum.library.updateBook(book.id, {
+                  readStatus: e.target.value as ReadStatus
+                })
+                await load()
+              })
             }
-            className="rounded border border-ink-600 bg-ink-850 px-1.5 py-0.5 text-[11px] text-parchment-dim"
+            className="rounded border border-ink-600 bg-ink-850 px-1.5 py-0.5 text-[11px] text-parchment-dim disabled:opacity-40"
           >
             {READ_STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
