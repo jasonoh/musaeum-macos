@@ -56,6 +56,23 @@ describe('parseCssColor', () => {
     expect(parseCssColor('#14110d')).toEqual({ r: 20, g: 17, b: 13, a: 1 })
   })
 
+  it('reads padded, slash and dot-led forms, and refuses a trailing-dot alpha', () => {
+    expect(parseCssColor('rgb(  1 ,2,  3  )')).toEqual({ r: 1, g: 2, b: 3, a: 1 })
+    expect(parseCssColor('rgb(1 2 3 / .5)')).toEqual({ r: 1, g: 2, b: 3, a: 0.5 })
+    expect(parseCssColor('rgb(1 2 3 / 1)')).toEqual({ r: 1, g: 2, b: 3, a: 1 })
+    expect(parseCssColor('rgb(1 2 3 / 5.)')).toBeNull()
+    expect(parseCssColor('rgb(1 2 3 / .)')).toBeNull()
+    expect(parseCssColor('rgb(1 2)')).toBeNull()
+  })
+
+  it('rejects a long unterminated run of spaces in linear time (S8786)', () => {
+    const start = performance.now()
+    expect(parseCssColor('rgb(' + ' '.repeat(5000) + 'x')).toBeNull()
+    expect(parseCssColor('rgb(1 2 3 ' + '1'.repeat(5000) + 'x')).toBeNull()
+    // cubic was ~20 s at this size; linear is a millisecond or two
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('is null for transparent and for garbage', () => {
     expect(parseCssColor('transparent')).toBeNull()
     expect(parseCssColor('garbage')).toBeNull()
