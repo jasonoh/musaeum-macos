@@ -99,6 +99,25 @@ describe('flattenSsml', () => {
     ])
   })
 
+  it('keeps a `<` inside a quoted attribute value, and does not let a stray `<` swallow the next tag', () => {
+    expect(flattenSsml(wrap('<mark name="0"/>a <sub alias="x < y">z</sub> b'))[0]?.text).toBe(
+      'a z b'
+    )
+    // an unescaped `<` is dropped on its own; the mark after it is still a mark
+    expect(flattenSsml(wrap('<mark name="0"/>a < b <mark name="1"/>c'))).toEqual([
+      { mark: '0', text: 'a b', blockEnd: false },
+      { mark: '1', text: 'c', blockEnd: true }
+    ])
+  })
+
+  it('tokenizes a block of unterminated `<` in linear time (S8786)', () => {
+    const start = performance.now()
+    // no wrapper: a closing `>` anywhere after the run would let one match swallow it all
+    flattenSsml('<mark name="0"/>' + '<'.repeat(50_000))
+    // quadratic was ~2 s at this size; linear is a few ms
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('gives [] for null, undefined, empty, an image-only block and whitespace', () => {
     expect(flattenSsml(null)).toEqual([])
     expect(flattenSsml(undefined)).toEqual([])
