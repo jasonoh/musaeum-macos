@@ -25,7 +25,11 @@ export interface Rgba {
 export const CONTRAST_FLOOR = 3
 
 const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i
-const FUNC = /^rgba?\(\s*([^)]*?)\s*\)$/i
+// The body is not trimmed here: a lazy `[^)]*?` between two `\s*` is cubic on a long run of spaces
+// (S8786), and the split below already drops the empty edges
+const FUNC = /^rgba?\(([^)]*)\)$/i
+// A CSS alpha: `5`, `5.5`, `.5` (not `5.`). Written without an optional `\d*` before `\d+`, which overlap
+const ALPHA = /^(?:\d+(?:\.\d+)?|\.\d+)$/
 
 function channel(token: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(token)) return null
@@ -46,7 +50,7 @@ export function parseCssColor(value: string): Rgba | null {
   }
   const fn = FUNC.exec(text)
   if (!fn) return null
-  const parts = (fn[1] ?? '').split(/\s*[,/]\s*|\s+/).filter(Boolean)
+  const parts = (fn[1] ?? '').split(/[\s,/]+/).filter(Boolean)
   if (parts.length < 3 || parts.length > 4) return null
   const [pr = '', pg = '', pb = '', pa] = parts
   const r = channel(pr)
@@ -55,7 +59,7 @@ export function parseCssColor(value: string): Rgba | null {
   if (r === null || g === null || b === null) return null
   let a = 1
   if (pa !== undefined) {
-    if (!/^\d*\.?\d+$/.test(pa)) return null
+    if (!ALPHA.test(pa)) return null
     a = Math.min(1, Number(pa))
   }
   return { r, g, b, a }
