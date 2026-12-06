@@ -195,9 +195,13 @@ function rgbChannel(raw: string): number | null {
   return Number(raw)
 }
 
+// A CSS number without sign or exponent: `5`, `5.5`, `.5` (not `5.`). Not `^\d*\.?\d+$`: that
+// `\d*` overlaps the `\d+` and retries the run once per digit (S8786)
+const UNSIGNED_NUMBER = /^(?:\d+(?:\.\d+)?|\.\d+)$/
+
 /** One `color(srgb …)` channel: a 0..1 float, scaled to 0..255. */
 function srgbChannel(raw: string): number | null {
-  if (!/^\d*\.?\d+$/.test(raw)) return null
+  if (!UNSIGNED_NUMBER.test(raw)) return null
   const value = Number(raw)
   return Number.isFinite(value) ? value * 255 : null
 }
@@ -206,7 +210,7 @@ function srgbChannel(raw: string): number | null {
 function alphaOf(raw: string): number | null {
   const percent = /^(\d+(?:\.\d+)?)%$/.exec(raw)
   if (percent !== null) return Number(percent[1]) / 100
-  if (!/^\d*\.?\d+$/.test(raw)) return null
+  if (!UNSIGNED_NUMBER.test(raw)) return null
   const value = Number(raw)
   return Number.isFinite(value) ? value : null
 }
@@ -271,7 +275,9 @@ export function normalizeColor(raw: string): { hex: string; droppedAlpha: boolea
     return { hex: hexOf(channels as number[]), droppedAlpha: alpha < 1 }
   }
 
-  const srgb = /^color\(\s*srgb\s+(.*)\)$/i.exec(text)
+  // `(\S.*)`, not `(.*)`: after `\s+` a body that may itself start with spaces retries every split (S8786);
+  // a blank body had no components and was null, and now simply does not match
+  const srgb = /^color\(\s*srgb\s+(\S.*)\)$/i.exec(text)
   if (srgb !== null) {
     const parts = splitComponents(srgb[1]!)
     if (parts.length !== 3 && parts.length !== 4) return null
