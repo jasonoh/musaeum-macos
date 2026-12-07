@@ -4,8 +4,10 @@
     "reason": "Build-time only (node-gyp via @electron/rebuild, and electron-builder); never shipped in the app, and it extracts only Electron's own header tarball and our own build output. Every fix is in tar 8, which node-gyp 12 cannot use: an npm override to tar@^8.1.2 broke the better-sqlite3 rebuild (2026-12-04). Remove when node-gyp and app-builder-lib depend on tar 8.",
     "advisories": [
       "GHSA-25mm-r35j-6hgm",
+      "GHSA-343g-5v7x-x325",
       "GHSA-3wwj-8j6r-q339",
       "GHSA-4pf9-5fpx-xmr6",
+      "GHSA-5qxq-cgm8-6j7r",
       "GHSA-6wwr-g865-f46r",
       "GHSA-72fp-85cc-g945",
       "GHSA-7c32-79xj-j3jp",
