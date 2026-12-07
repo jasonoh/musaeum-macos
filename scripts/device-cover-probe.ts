@@ -104,18 +104,25 @@ async function probe(bookDir: string, mount: string): Promise<void> {
   console.log(`  took     ${elapsed} ms for the whole write`)
 }
 
-app.whenReady().then(async () => {
-  const bookDirs = process.argv.slice(2).filter((a) => !a.startsWith('-'))
-  const mount = mkdtempSync(join(tmpdir(), 'musaeum-probe-mount-'))
-  await fs.mkdir(thumbnailsDir(mount), { recursive: true })
+app
+  .whenReady()
+  .then(async () => {
+    const bookDirs = process.argv.slice(2).filter((a) => !a.startsWith('-'))
+    const mount = mkdtempSync(join(tmpdir(), 'musaeum-probe-mount-'))
+    await fs.mkdir(thumbnailsDir(mount), { recursive: true })
 
-  for (const dir of bookDirs) {
-    const source = sourceIn(await fs.readdir(dir).catch((): string[] => []))
-    if (source) await plantMarker(dir, source, mount)
-  }
-  for (const dir of bookDirs) await probe(dir, mount)
+    for (const dir of bookDirs) {
+      const source = sourceIn(await fs.readdir(dir).catch((): string[] => []))
+      if (source) await plantMarker(dir, source, mount)
+    }
+    for (const dir of bookDirs) await probe(dir, mount)
 
-  console.log('')
-  rmSync(mount, { recursive: true, force: true })
-  app.quit()
-})
+    console.log('')
+    rmSync(mount, { recursive: true, force: true })
+    app.quit()
+  })
+  .catch((err: unknown) => {
+    // A probe that throws must say so and exit non-zero, not hang as an unhandled rejection
+    console.error('probe failed:', err)
+    app.exit(1)
+  })
