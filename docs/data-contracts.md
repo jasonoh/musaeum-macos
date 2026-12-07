@@ -164,7 +164,7 @@ Deleting a book removes its folder, and the notes go with it. See `docs/superpow
 
 ## SQLite Schema
 
-Canonical DDL: `electron/main/schema/migrations/001_initial.sql`. Matches the original spec plus: FTS5 sync triggers (insert/update/delete), indices on `isbn_13` / series / author, `device_history.error` column, and a partial index on unresolved conflicts. Schema versioning via `PRAGMA user_version`; new migrations are appended to the `MIGRATIONS` array in `services/db.ts`. `device_history.book_id` lost its `REFERENCES books(id)` in migration 005 — history outlives the book it was sent for, and the constraint made a sent book undeletable (`docs/invariants/files-and-deletion.md`). Migration 006 dropped the never-used `collections` / `book_collections` tables — guarded to fail the migration rather than discard rows if either ever held any — and added `shelves` / `shelf_books` as a cache of `shelves.json`, with no foreign keys, because a member may name a book this machine's catalog does not hold yet and the rows are replaced wholesale on every write and on adoption (`docs/invariants/shelves.md`). Migration 009 added `shelf_books.position`, the member's index in its shelf's `books` array, written for every shelf by the same wholesale replace; a queue's order lives in the file and `position` is only its cached rendering, so positions may have gaps (a member whose book this catalog lacks is skipped) and order without counting (`shelf_position` sort, `docs/invariants/shelves.md` → *Queues*).
+Canonical DDL: `electron/main/schema/migrations/001_initial.sql`. Matches the original spec plus: FTS5 sync triggers (insert/update/delete), indices on `isbn_13` / series / author, `device_history.error` column, and a partial index on unresolved conflicts. Schema versioning via `PRAGMA user_version`; new migrations are appended to the `MIGRATIONS` array in `services/db.ts`. `device_history.book_id` lost its `REFERENCES books(id)` in migration 005 — history outlives the book it was sent for, and the constraint made a sent book undeletable (`docs/invariants/files-and-deletion.md`). Migration 006 dropped the never-used `collections` / `book_collections` tables — guarded to fail the migration rather than discard rows if either ever held any — and added `shelves` / `shelf_books` as a cache of `shelves.json`, with no foreign keys, because a member may name a book this machine's catalog does not hold yet and the rows are replaced wholesale on every write and on adoption (`docs/invariants/shelves.md`). Migration 009 added `shelf_books.position`, the member's index in its shelf's `books` array, written for every shelf by the same wholesale replace; a queue's order lives in the file and `position` is only its cached rendering, so positions may have gaps (a member whose book this catalog lacks is skipped) and order without counting (`shelf_position` sort, `docs/invariants/shelves.md` → *Queues*). Migration 010 added `book_device_identity`, the EXTH 113 of each file a send put on a device, recorded against the book so on-device presence still finds a copy after a retitle and an unplug; machine-local like `device_history`, never in `metadata.json` or `catalog.json`, with no foreign key, pruned by `deleteBook` and kept by `replaceAllBooks` (`docs/invariants/device-transfer.md`).
 
 ```sql
 CREATE TABLE books (
@@ -235,6 +235,15 @@ CREATE TABLE device_history (
   format_sent TEXT,
   error       TEXT
 );
+
+CREATE TABLE book_device_identity (
+  book_id     TEXT NOT NULL,       -- provenance only: no FK, and replaceAllBooks keeps the rows (migration 010)
+  uuid        TEXT NOT NULL,       -- EXTH 113 of the file sent, normalized (NUL/whitespace trimmed, lowercased), never empty
+  source      TEXT NOT NULL,       -- 'sent' today; no CHECK, so a later slice can add a value
+  recorded_at TEXT NOT NULL,
+  PRIMARY KEY (book_id, uuid)
+);
+CREATE INDEX idx_book_device_identity_uuid ON book_device_identity(uuid);
 
 CREATE TABLE metadata_conflicts (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
