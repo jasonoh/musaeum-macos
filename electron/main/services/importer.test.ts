@@ -1099,6 +1099,26 @@ describe('the import duplicate gate', () => {
       expect(await fs.readFile(join(dir, 'Dune.epub'), 'utf8')).toBe('untouched')
     })
 
+    it('recomputes the size from the folder rather than keeping the stored one', async () => {
+      // A stored size no folder could produce: what this case decides is that the
+      // value written is the disk's, not the row's (nor the row's plus the new file)
+      const dir = await seed({
+        ...makeBook('existing', 'Dune'),
+        formats: ['epub'],
+        fileSizeBytes: 999_999
+      })
+      await fs.writeFile(join(dir, 'Dune.epub'), 'epub bytes on the share')
+
+      const { settled, jobId } = await startImport('Dune.mobi')
+      resolveDuplicate(jobId, { action: 'add_format' })
+      await settled
+
+      const onDisk =
+        (await fs.stat(join(dir, 'Dune.epub'))).size + (await fs.stat(join(dir, 'Dune.mobi'))).size
+      expect(onDisk).toBe('epub bytes on the share'.length + 'ebook bytes'.length)
+      expect(getBook('existing')?.fileSizeBytes).toBe(onDisk)
+    })
+
     it('does not add a duplicate entry when the book already has that format', async () => {
       await seed({ ...makeBook('existing', 'Dune'), formats: ['epub'] })
       const { settled, jobId } = await startImport('Dune.epub')

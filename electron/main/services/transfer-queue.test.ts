@@ -230,6 +230,27 @@ describe('format choice', () => {
     expect(spy.mock.calls.map(([channel]) => channel)).toContain('libraryChanged')
   })
 
+  it('recomputes the size from the folder once the converted file is cached', async () => {
+    // A stored size no folder could produce, so the value written can only be the
+    // disk's: the epub plus the azw3 the conversion left beside it
+    updateBook('a', { fileSizeBytes: 999_999 })
+    // The convert case above writes the same bytes, so its call must not answer for this one
+    vi.mocked(librarySync.upsertCatalog).mockClear()
+    await put(`${STEM}.epub`, 'epub bytes')
+    vi.mocked(sidecar.call).mockImplementation(async (_method, params) => {
+      await fs.writeFile(String(params.output_path), 'converted azw3 bytes')
+      return {}
+    })
+
+    expect(await transfer()).toMatchObject({ status: 'done', format: 'azw3' })
+
+    const onDisk = 'epub bytes'.length + 'converted azw3 bytes'.length
+    expect(getBook('a')?.fileSizeBytes).toBe(onDisk)
+    expect(librarySync.upsertCatalog).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'a', fileSizeBytes: onDisk })
+    ])
+  })
+
   it('sends a PDF-only book as PDF, unconverted, when its reflow is refused', async () => {
     updateBook('a', { formats: ['pdf'] })
     await put(`${STEM}.pdf`, '%PDF-1.4 bytes')
