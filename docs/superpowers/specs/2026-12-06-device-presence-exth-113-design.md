@@ -1,7 +1,15 @@
 # Design: on-device presence by EXTH 113 — finding a retitled book after an unplug (kindle transfer, v1)
 
 **Date:** 2026-12-06
-**Status:** Draft for owner review. Nothing here is built. The owner's decision already taken: fix the retitle-plus-unplug gap by matching on EXTH 113, not by persisting the send filename. What this spec asks the owner to approve is _where the library-side 113 comes from_ and _one migration_ (see Open questions).
+**Status:** Approved for slice 1 by the owner, 2026-12-06. Nothing here is built yet.
+
+**Decisions (owner, 2026-12-06):**
+
+- **Q1, migration 010 and the `book_device_identity` table:** approved.
+- **Q2, where receipts live:** SQLite only, not `metadata.json`.
+- **Q3, slice 2 (books sent before this ships, e.g. the Nerd Reich):** yes, fix it. Slice 2 gets its own spec before it is built.
+- **Q4 (silent degradation on ambiguity), Q6 (defer a deterministic writer uuid) and Q7 (the slice's implementer edits the three docs):** the recommendations below stand; the owner did not overrule them.
+- **Q5, where and when the 113 is read — resolved by the orchestrator, not left open:** the send already reads the identity of `sourceFile` in `writeDeviceCover` (`device-covers.ts:211`), before `emit(done)`, from the file whose bytes were just copied and size-checked. Slice 1 takes the 113 from that **same read** (returned with the cover result, or read once and passed to both), so recording adds **no I/O** to the send and cannot delay `done`. At send time the source file is what the device holds, so the receipt is still the sent bytes' identity and stays fixed when the library file is later replaced (AC6, AC8 unchanged). Where §2 and §9 say "read from the copied file on the device", read "from the source file the copy was verified against, in the read the cover step already makes".
 **Scope:** the device-presence match rule gains one arm, keyed on the EXTH 113 a device file carries. The library-side value is a **receipt recorded at send time**, read from the very bytes that went onto the device. It deliberately does **not** scan the share, change `metadata.json`, change `catalog.json`, touch the sidecar, or add a renderer surface.
 **Depends on:** `docs/superpowers/specs/2026-09-17-device-presence-design.md` (the identity cache, `device_file_identity`) and `docs/superpowers/specs/2026-09-26-device-covers-design.md` (which already reads EXTH 113 off every device file).
 **Interacts with:** `electron/main/services/device-manager.ts` (`pathsCarryingBook`, the one match rule that presence, `deviceFileOwners` and removal all share), `electron/main/services/transfer-queue.ts` (the send's success point), `electron/main/services/db.ts` + a new migration.
