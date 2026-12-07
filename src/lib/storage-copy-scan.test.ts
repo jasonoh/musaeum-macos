@@ -170,4 +170,20 @@ describe('the storage copy lives in main, and names no server (D4, AC11–12)', 
     expect(BARE_NAS.test(uncommented(`'from the ${ACRONYM}.'`))).toBe(true)
     expect(SMB_URL.test(uncommented(`open -g '${SCHEME}//nas'`))).toBe(true)
   })
+
+  /**
+   * The two surfaces that hand-typed *"The library is offline — reconnect …"*
+   * until 2026-12-06, which a folder that had moved was also read. The walk above
+   * catches a composed sentence restated word for word; this catches the shape
+   * that slipped past it — a notice of the surface's own wording — by requiring
+   * each to render its composed field and to carry no remedy verb of its own.
+   */
+  it.each([
+    ['library/BookEditor.tsx', 'saveBlocked'],
+    ['library/SelectionPanel.tsx', 'actBlocked']
+  ])('%s renders the composed %s rather than its own sentence', (file, field) => {
+    const source = uncommented(readFileSync(join(ROOT, 'src/components', file), 'utf8'))
+    expect(source).toMatch(new RegExp(`copy\\.${field}\\b`))
+    expect(source).not.toMatch(/reconnect/i)
+  })
 })

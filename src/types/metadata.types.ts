@@ -256,10 +256,21 @@ export interface NASStatusCopy {
    * choose a folder / choose where it went / wait a moment).
    *
    * Named for the action rather than for "a blocked write": the tail is part of
-   * the sentence, so a surface editing metadata is not meant to read it. The
-   * siblings that still hand-type their own notice are a recorded follow-up.
+   * the sentence, so a surface editing metadata is not meant to read it — it
+   * reads `saveBlocked`, and the selection panel reads `actBlocked`.
    */
   deleteBlocked: string | null
+  /**
+   * What the metadata editor is told beside its disabled Save, or null when the
+   * library can take a write. `deleteBlocked`'s sibling, for the same reason and
+   * with the same verb per state; only the tail differs ("before saving").
+   */
+  saveBlocked: string | null
+  /**
+   * What the selection panel is told beneath its disabled actions, or null when
+   * the library can take a write. `deleteBlocked`'s sibling ("before acting").
+   */
+  actBlocked: string | null
 }
 
 export interface NASStatus {

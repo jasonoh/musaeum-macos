@@ -35,6 +35,10 @@ export function BookEditor() {
   const books = useLibraryStore((s) => s.books)
   const load = useLibraryStore((s) => s.load)
   const online = useNASStore((s) => s.status?.state === 'connected')
+  // The notice beside the disabled Save is the main process's sentence for this
+  // state (storage-copy.ts), so a folder that has moved is sent to the picker
+  // rather than told to reconnect it
+  const saveBlocked = useNASStore((s) => s.status?.copy.saveBlocked ?? null)
 
   const book = useMemo(() => books.find((b) => b.id === bookId) ?? null, [books, bookId])
   // Mounted under a per-book key, so this initializer re-runs for each book
@@ -294,10 +298,8 @@ export function BookEditor() {
         </div>
 
         <div className="shrink-0 border-t border-ink-800 px-5 py-3">
-          {!online && (
-            <p className="mb-2 text-[12px] text-danger-400">
-              The library is offline — reconnect before saving.
-            </p>
+          {!online && saveBlocked && (
+            <p className="mb-2 text-[12px] text-danger-400">{saveBlocked}</p>
           )}
           {error && <p className="mb-2 text-[12px] text-danger-400">{error}</p>}
           <div className="flex items-center justify-end gap-2">

@@ -58,8 +58,9 @@ const MESSAGES: Record<NASState, string | null> = {
  * and `disconnected` the two homes share a stem and part in the closing clause
  * ("to make changes" against "before deleting"), and `unconfigured` is worded
  * outright differently. Three sentences for three moments — recorded rather
- * than merged, with `SelectionPanel`'s and `BookEditor`'s hand-typed notices,
- * in `docs/invariants/nas-and-catalog.md` and `tasks.md`.
+ * than merged, in `docs/invariants/nas-and-catalog.md` and `tasks.md`. (`SelectionPanel`'s
+ * and `BookEditor`'s notices were the other two homes until 2026-12-06; they read
+ * `SAVE_BLOCKED` and `ACT_BLOCKED` below now.)
  *
  * The tail is the action on purpose: a surface that is not deleting something
  * is not meant to read these (that is the fork the owner settled 2026-09-24,
@@ -72,6 +73,32 @@ const DELETE_BLOCKED: Record<NASState, string | null> = {
   reconnecting: 'Reconnecting to the library — wait a moment before deleting.',
   disconnected: 'The library is offline — reconnect before deleting.',
   missing: 'The library folder is missing — choose where it went before deleting.'
+}
+
+/**
+ * `DELETE_BLOCKED`'s siblings: the metadata editor's notice beside its Save, and
+ * the selection panel's beneath its actions — until 2026-12-06 both hand-typed
+ * *"The library is offline — reconnect …"*, so a folder that had moved was told
+ * to reconnect it. Same verb per state as a delete gets, for the same reasons;
+ * only the tail names the surface's own action, which is the owner's 2026-09-24
+ * fork again (a sentence per action, never one action-neutral line).
+ */
+const SAVE_BLOCKED: Record<NASState, string | null> = {
+  connected: null,
+  unconfigured:
+    'No library folder configured — choose where Musaeum should keep your books before saving.',
+  reconnecting: 'Reconnecting to the library — wait a moment before saving.',
+  disconnected: 'The library is offline — reconnect before saving.',
+  missing: 'The library folder is missing — choose where it went before saving.'
+}
+
+const ACT_BLOCKED: Record<NASState, string | null> = {
+  connected: null,
+  unconfigured:
+    'No library folder configured — choose where Musaeum should keep your books before acting.',
+  reconnecting: 'Reconnecting to the library — wait a moment before acting.',
+  disconnected: 'The library is offline — reconnect before acting.',
+  missing: 'The library folder is missing — choose where it went before acting.'
 }
 
 /**
@@ -126,7 +153,9 @@ export function storageStatusCopy(
     message: retried(MESSAGES[effective], effective, nextRetryMs),
     label: LABELS[effective],
     recovery: RECOVERIES[effective],
-    deleteBlocked: retried(DELETE_BLOCKED[effective], effective, nextRetryMs)
+    deleteBlocked: retried(DELETE_BLOCKED[effective], effective, nextRetryMs),
+    saveBlocked: retried(SAVE_BLOCKED[effective], effective, nextRetryMs),
+    actBlocked: retried(ACT_BLOCKED[effective], effective, nextRetryMs)
   }
 }
 
