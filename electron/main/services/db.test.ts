@@ -10,12 +10,15 @@ import {
   deleteBook,
   findOtherByIsbn13,
   getBook,
+  getBookDeviceIdentities,
   getBooks,
   getDb,
   getUnresolvedConflictCount,
   insertBook,
   insertConflict,
   logDeviceTransfer,
+  normalizeDeviceUuid,
+  putBookDeviceIdentity,
   replaceAllBooks,
   searchBooks,
   setOwnedFields,
@@ -372,5 +375,72 @@ describe('migration 008 — the read-status clock', () => {
       read_status_at: null
     })
     d.close()
+  })
+})
+
+describe('book_device_identity — the send receipts (migration 010)', () => {
+  const columns = (): string[] =>
+    (getDb().prepare("PRAGMA table_info('book_device_identity')").all() as { name: string }[]).map(
+      (c) => c.name
+    )
+
+  it('exists on a fresh database', () => {
+    expect(columns()).toEqual(['book_id', 'uuid', 'source', 'recorded_at'])
+  })
+
+  it('is added to a database that stands at 009, and keeps what it held', () => {
+    getDb().exec('DROP TABLE book_device_identity')
+    getDb().pragma('user_version = 9')
+    insertBook(makeBook('a'))
+    closeDb()
+
+    expect(getDb().pragma('user_version', { simple: true })).toBe(10)
+    expect(columns()).toEqual(['book_id', 'uuid', 'source', 'recorded_at'])
+    expect(getBook('a')).not.toBeNull()
+  })
+
+  it('stores the value normalized: NUL padding and whitespace trimmed, lowercased', () => {
+    expect(putBookDeviceIdentity('a', ' 5F8E82E4-AAAA\u0000\u0000 ')).toBe(true)
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: '5f8e82e4-aaaa' }])
+    expect(normalizeDeviceUuid('AB\u0000')).toBe('ab')
+  })
+
+  it('refuses an empty identity, so an empty value can never match another empty one', () => {
+    for (const empty of [null, '', '   ', '\u0000\u0000']) {
+      expect(putBookDeviceIdentity('a', empty)).toBe(false)
+    }
+    expect(getBookDeviceIdentities()).toEqual([])
+  })
+
+  it('records the same pair once, and one book may hold several identities', () => {
+    putBookDeviceIdentity('a', 'u1')
+    putBookDeviceIdentity('a', 'U1')
+    putBookDeviceIdentity('a', 'u2')
+    expect(getBookDeviceIdentities().map((r) => r.uuid)).toEqual(['u1', 'u2'])
+  })
+
+  it('deleteBook removes that book’s receipts and no one else’s', () => {
+    insertBook(makeBook('a'))
+    insertBook(makeBook('b'))
+    putBookDeviceIdentity('a', 'u1')
+    putBookDeviceIdentity('b', 'u2')
+
+    deleteBook('a')
+
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'b', uuid: 'u2' }])
+  })
+
+  it('replaceAllBooks keeps every receipt, like device_history', () => {
+    insertBook(makeBook('a'))
+    putBookDeviceIdentity('a', 'u1')
+    putBookDeviceIdentity('gone', 'u2')
+
+    replaceAllBooks([makeBook('b')])
+
+    expect(
+      getBookDeviceIdentities()
+        .map((r) => r.uuid)
+        .sort()
+    ).toEqual(['u1', 'u2'])
   })
 })

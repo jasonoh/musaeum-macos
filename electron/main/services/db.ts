@@ -23,6 +23,7 @@ import migration006 from '../schema/migrations/006_shelves.sql?raw'
 import migration007 from '../schema/migrations/007_owned_fields.sql?raw'
 import migration008 from '../schema/migrations/008_read_status_at.sql?raw'
 import migration009 from '../schema/migrations/009_shelf_position.sql?raw'
+import migration010 from '../schema/migrations/010_book_device_identity.sql?raw'
 import { BUCKETS, initialBucket, type Bucket } from './initials'
 import { parseOwnedFields } from './owned-fields'
 
@@ -35,7 +36,8 @@ const MIGRATIONS: string[] = [
   migration006,
   migration007,
   migration008,
-  migration009
+  migration009,
+  migration010
 ]
 
 let db: Database.Database | null = null
@@ -828,13 +830,16 @@ export function touchReadStatusAt(id: string, at: string): void {
  * shelf membership is about the book and means nothing without it — with
  * one deliberate exception: `device_history` outlives the book, because it is
  * a log of what this machine sent rather than a child of the row (migration
- * 005; `replaceAllBooks` honors the same rule).
+ * 005; `replaceAllBooks` honors the same rule). The book's device-identity
+ * receipts go too: they only ever name this book, and nothing reads them once
+ * it is gone.
  */
 export function deleteBook(id: string): void {
   const d = getDb()
   d.transaction(() => {
     d.prepare('DELETE FROM shelf_books WHERE book_id = ?').run(id)
     d.prepare('DELETE FROM metadata_conflicts WHERE book_id = ?').run(id)
+    d.prepare('DELETE FROM book_device_identity WHERE book_id = ?').run(id)
     d.prepare('DELETE FROM books WHERE id = ?').run(id)
   })()
 }
@@ -1336,4 +1341,47 @@ export function logDeviceTransfer(
       'INSERT INTO device_history (book_id, device_id, device_name, sent_at, format_sent, error) VALUES (?,?,?,?,?,?)'
     )
     .run(bookId, deviceId, deviceName, new Date().toISOString(), format, error ?? null)
+}
+
+// --- Device identity receipts ---
+
+/**
+ * An EXTH 113 in the one form both sides of a comparison use: NUL padding and
+ * whitespace trimmed, lowercased. Values arrive NUL-padded to a four-byte
+ * boundary on some writers, so comparing raw would miss exactly those. Null for
+ * anything that normalizes to nothing — an empty identity must be
+ * unrepresentable, or `'' === ''` credits every uuid-less file to every book.
+ */
+export function normalizeDeviceUuid(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  // No regex: a trailing-whitespace pattern is the slow-regex shape (S5852), and
+  // a uuid holds no NUL anywhere but its padding
+  const trimmed = raw.replaceAll('\u0000', '').trim().toLowerCase()
+  return trimmed || null
+}
+
+/**
+ * Record the EXTH 113 of the file that was sent for a book. Returns false, and
+ * writes nothing, when the value is empty once normalized.
+ */
+export function putBookDeviceIdentity(bookId: string, uuid: string | null): boolean {
+  const normalized = normalizeDeviceUuid(uuid)
+  if (!normalized) return false
+  getDb()
+    .prepare(
+      `INSERT INTO book_device_identity (book_id, uuid, source, recorded_at)
+       VALUES (?,?,?,?)
+       ON CONFLICT(book_id, uuid) DO NOTHING`
+    )
+    .run(bookId, normalized, 'sent', new Date().toISOString())
+  return true
+}
+
+/** Every receipt, as `(bookId, uuid)` pairs — one read per presence computation. */
+export function getBookDeviceIdentities(): { bookId: string; uuid: string }[] {
+  const rows = getDb().prepare('SELECT book_id, uuid FROM book_device_identity').all() as {
+    book_id: string
+    uuid: string
+  }[]
+  return rows.map((r) => ({ bookId: r.book_id, uuid: r.uuid }))
 }

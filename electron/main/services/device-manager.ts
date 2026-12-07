@@ -484,6 +484,13 @@ interface DeviceLibrary {
   titleCounts: Map<string, number>
   /** titleKey → the device files whose own title normalizes to it. */
   files: Map<string, DeviceFile[]>
+  /**
+   * bookId → the device files the identity arm credits it with: those carrying
+   * an EXTH 113 the book holds a send receipt for, when the value is not a
+   * placeholder (its files do not disagree about their own title) and exactly
+   * one live library book holds a receipt for it.
+   */
+  receipts: Map<string, string[]>
 }
 
 /**
@@ -533,7 +540,60 @@ function deviceLibrary(deviceId: string, books: Book[], present: Set<string>): D
     const title = titleKey(book.title)
     titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1)
   }
-  return { titleCounts, files }
+  return { titleCounts, files, receipts: identityClaims(deviceId, books, present) }
+}
+
+/**
+ * The identity arm's inputs: which device files a book's send receipt may name.
+ *
+ * Both guards resolve doubt toward "absent", because removal runs through the
+ * same rule and a wrong positive deletes a file:
+ *
+ * - **One claimant.** A 113 that two live books hold receipts for (a file
+ *   imported twice, then both sent) credits neither. Counting *receipts* rather
+ *   than books with the same file means an unsent duplicate does not poison the
+ *   one that was sent.
+ * - **A real identity.** Device files sharing one 113 must not disagree about
+ *   their own title — otherwise the value is a placeholder a tool wrote into
+ *   many books. Files with no readable title are neutral; byte-identical
+ *   duplicates share a title and pass.
+ *
+ * Only files in the current scan count, and a file with no 113 never appears.
+ */
+function identityClaims(
+  deviceId: string,
+  books: Book[],
+  present: Set<string>
+): Map<string, string[]> {
+  const claimants = new Map<string, Set<string>>()
+  const live = new Set(books.map((b) => b.id))
+  for (const { bookId, uuid } of db.getBookDeviceIdentities()) {
+    if (!live.has(bookId)) continue
+    const set = claimants.get(uuid) ?? new Set<string>()
+    set.add(bookId)
+    claimants.set(uuid, set)
+  }
+  if (claimants.size === 0) return new Map()
+
+  const byUuid = new Map<string, { paths: string[]; titles: Set<string> }>()
+  for (const key of deviceIdentities.get(deviceId)?.values() ?? []) {
+    if (!present.has(key.path)) continue
+    const uuid = db.normalizeDeviceUuid(key.uuid)
+    if (!uuid || !claimants.has(uuid)) continue
+    const entry = byUuid.get(uuid) ?? { paths: [], titles: new Set<string>() }
+    entry.paths.push(key.path)
+    if (key.title) entry.titles.add(titleKey(key.title))
+    byUuid.set(uuid, entry)
+  }
+
+  const out = new Map<string, string[]>()
+  for (const [uuid, entry] of byUuid) {
+    const who = claimants.get(uuid)!
+    if (who.size !== 1 || entry.titles.size > 1) continue
+    const bookId = [...who][0]!
+    out.set(bookId, [...(out.get(bookId) ?? []), ...entry.paths])
+  }
+  return out
 }
 
 /**
@@ -552,7 +612,7 @@ function titleIsUnique(book: Book, device: DeviceLibrary): boolean {
 /**
  * The device files that carry this book — **the match rule, in one place**.
  *
- * Three arms, and the order they are gathered in is not a priority: a file is
+ * Four arms, and the order they are gathered in is not a priority: a file is
  * carrying the book if *any* of them says so, which is exactly what presence has
  * always answered. They are gathered here, as paths, for one reason: the
  * direction the cover pass needs is *"which book does this file carry"*, and a
@@ -560,6 +620,10 @@ function titleIsUnique(book: Book, device: DeviceLibrary): boolean {
  * repo's invariants exist to prevent. Inverting a function is not a second
  * function — the client pass reads this one through `deviceFileOwners`, and the
  * two answers cannot disagree.
+ *
+ * The fourth arm is the EXTH 113 receipt a send recorded (`book_device_identity`):
+ * it finds a copy whose name and embedded title a later retitle has left behind,
+ * across an unplug, where `pathsWeSent` (in memory, per connection) cannot.
  */
 function pathsCarryingBook(
   deviceId: string,
@@ -573,6 +637,7 @@ function pathsCarryingBook(
   }
   for (const path of filesCarryingBook(book, device)) paths.add(path)
   for (const path of pathsWeSent(deviceId, book.id, stems)) paths.add(path)
+  for (const path of device.receipts.get(book.id) ?? []) paths.add(path)
   return [...paths]
 }
 
