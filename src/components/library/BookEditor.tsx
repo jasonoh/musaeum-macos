@@ -293,7 +293,7 @@ export function BookEditor() {
           <p className="text-[11px] leading-relaxed text-parchment-faint">
             Edits are written straight to the book’s metadata.json and the catalog, and a metadata
             fetch will not overwrite them — release a field with the padlock to let Musaeum manage
-            it again. Renaming a book leaves its files under their original names.
+            it again. Changing the title renames the book’s files in the library to match.
           </p>
         </div>
 
