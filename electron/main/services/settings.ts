@@ -248,6 +248,7 @@ export function saveSettings(updates: Partial<EditableSettings>): void {
   for (const [field, value] of normalized) {
     if (value) validate(field, value)
   }
+  assertDistinctPorts(new Map(normalized))
 
   // Compared against the stored values so a no-op re-save doesn't bounce the
   // sidecar out from under a hydration that's in flight
@@ -297,6 +298,31 @@ export function saveSettings(updates: Partial<EditableSettings>): void {
  */
 function generateApiToken(): string {
   return randomBytes(32).toString('hex')
+}
+
+/**
+ * The phone API and the OPDS catalog each need a port of their own.
+ *
+ * Checked on the ports as they will stand *after* this save — a field the save
+ * leaves out keeps its stored value, and a blank one is its default — because a
+ * clash is a pair, not a value: either field can be the one that makes it. Only a
+ * save that touches a port is refused, so a clash already in the store (written
+ * before this check, or by hand) never blocks an unrelated save; it still shows
+ * as the later starter's `EADDRINUSE`, as it did before. Refused whatever the two
+ * binds are: a clash that only the binds keep apart would surface the day the
+ * owner blanks one of them, far from the save that set it up.
+ */
+function assertDistinctPorts(updates: Map<keyof EditableSettings, string>): void {
+  if (!updates.has('restApiPort') && !updates.has('opdsPort')) return
+  const after = (field: 'restApiPort' | 'opdsPort'): string | null =>
+    updates.has(field) ? updates.get(field) || null : getConfig(CONFIG_KEYS[field])
+  const rest = resolveRestApiPort(after('restApiPort'))
+  const opds = resolveOpdsPort(after('opdsPort'))
+  if (rest === opds) {
+    throw new Error(
+      `Port ${rest} is set for both the phone API and the OPDS catalog — each needs its own port`
+    )
+  }
 }
 
 function validate(field: keyof EditableSettings, value: string): void {
@@ -593,17 +619,19 @@ export interface ResolvedOpdsConfig {
 
 /** The values the OPDS server runs with: the real token, and a port re-checked against its range, as `resolveRestApiConfig` does. */
 export function resolveOpdsConfig(): ResolvedOpdsConfig {
-  const stored = getConfig(OPDS_CONFIG_KEYS.port)
-  const port = stored ? Number(stored) : NaN
   return {
     enabled: getConfig(OPDS_CONFIG_KEYS.enabled) === 'true',
-    port:
-      Number.isInteger(port) && port >= MIN_REST_API_PORT && port <= MAX_REST_API_PORT
-        ? port
-        : DEFAULT_OPDS_PORT,
+    port: resolveOpdsPort(getConfig(OPDS_CONFIG_KEYS.port)),
     bind: getConfig(OPDS_CONFIG_KEYS.bind)?.trim() ?? '',
     token: getConfig(OPDS_CONFIG_KEYS.token)?.trim() || null
   }
+}
+
+function resolveOpdsPort(stored: string | null): number {
+  const port = stored ? Number(stored) : NaN
+  return Number.isInteger(port) && port >= MIN_REST_API_PORT && port <= MAX_REST_API_PORT
+    ? port
+    : DEFAULT_OPDS_PORT
 }
 
 /** Compile-time proof that the row's OPDS state union and the socket's are the same set of members. */
