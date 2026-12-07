@@ -164,7 +164,7 @@ Deleting a book removes its folder, and the notes go with it. See `docs/superpow
 
 ## SQLite Schema
 
-Canonical DDL: `electron/main/schema/migrations/001_initial.sql`. Matches the original spec plus: FTS5 sync triggers (insert/update/delete), indices on `isbn_13` / series / author, `device_history.error` column, and a partial index on unresolved conflicts. Schema versioning via `PRAGMA user_version`; new migrations are appended to the `MIGRATIONS` array in `services/db.ts`. `device_history.book_id` lost its `REFERENCES books(id)` in migration 005 — history outlives the book it was sent for, and the constraint made a sent book undeletable (`docs/invariants/files-and-deletion.md`). Migration 006 dropped the never-used `collections` / `book_collections` tables — guarded to fail the migration rather than discard rows if either ever held any — and added `shelves` / `shelf_books` as a cache of `shelves.json`, with no foreign keys, because a member may name a book this machine's catalog does not hold yet and the rows are replaced wholesale on every write and on adoption (`docs/invariants/shelves.md`). Migration 009 added `shelf_books.position`, the member's index in its shelf's `books` array, written for every shelf by the same wholesale replace; a queue's order lives in the file and `position` is only its cached rendering, so positions may have gaps (a member whose book this catalog lacks is skipped) and order without counting (`shelf_position` sort, `docs/invariants/shelves.md` → *Queues*). Migration 010 added `book_device_identity`, the EXTH 113 of each file a send put on a device, recorded against the book so on-device presence still finds a copy after a retitle and an unplug; machine-local like `device_history`, never in `metadata.json` or `catalog.json`, with no foreign key, pruned by `deleteBook` and kept by `replaceAllBooks` (`docs/invariants/device-transfer.md`).
+Canonical DDL: `electron/main/schema/migrations/001_initial.sql`. Matches the original spec plus: FTS5 sync triggers (insert/update/delete), indices on `isbn_13` / series / author, `device_history.error` column, and a partial index on unresolved conflicts. Schema versioning via `PRAGMA user_version`; new migrations are appended to the `MIGRATIONS` array in `services/db.ts`. `device_history.book_id` lost its `REFERENCES books(id)` in migration 005 — history outlives the book it was sent for, and the constraint made a sent book undeletable (`docs/invariants/files-and-deletion.md`). Migration 006 dropped the never-used `collections` / `book_collections` tables — guarded to fail the migration rather than discard rows if either ever held any — and added `shelves` / `shelf_books` as a cache of `shelves.json`, with no foreign keys, because a member may name a book this machine's catalog does not hold yet and the rows are replaced wholesale on every write and on adoption (`docs/invariants/shelves.md`). Migration 009 added `shelf_books.position`, the member's index in its shelf's `books` array, written for every shelf by the same wholesale replace; a queue's order lives in the file and `position` is only its cached rendering, so positions may have gaps (a member whose book this catalog lacks is skipped) and order without counting (`shelf_position` sort, `docs/invariants/shelves.md` → *Queues*). Migration 010 added `book_device_identity`, the EXTH 113 of each file a send put on a device, recorded against the book so on-device presence still finds a copy after a retitle and an unplug; machine-local like `device_history`, never in `metadata.json` or `catalog.json`, with no foreign key, pruned by `deleteBook` and kept by `replaceAllBooks` (`docs/invariants/device-transfer.md`). Migration 011 added `device_backfill_examined`, the backfill pass's record of each (device file, library book) pair it has looked at and what it concluded, keyed so a later connect reads nothing from the share for a pair whose device file and book are unchanged; derived and machine-local, no foreign key, pruned by `deleteBook` and by the header pass's cache prune for files the device no longer holds, kept by `replaceAllBooks`. `book_device_identity.source` is `'sent'` or `'backfill'`; a `'sent'` write upgrades a `'backfill'` row and nothing lowers `'sent'`.
 
 ```sql
 CREATE TABLE books (
@@ -239,11 +239,22 @@ CREATE TABLE device_history (
 CREATE TABLE book_device_identity (
   book_id     TEXT NOT NULL,       -- provenance only: no FK, and replaceAllBooks keeps the rows (migration 010)
   uuid        TEXT NOT NULL,       -- EXTH 113 of the file sent, normalized (NUL/whitespace trimmed, lowercased), never empty
-  source      TEXT NOT NULL,       -- 'sent' today; no CHECK, so a later slice can add a value
+  source      TEXT NOT NULL,       -- 'sent' | 'backfill' (migration 011's pass); no CHECK; 'sent' always wins
   recorded_at TEXT NOT NULL,
   PRIMARY KEY (book_id, uuid)
 );
 CREATE INDEX idx_book_device_identity_uuid ON book_device_identity(uuid);
+
+CREATE TABLE device_backfill_examined (
+  path        TEXT NOT NULL,       -- the orphan's absolute device path
+  book_id     TEXT NOT NULL,       -- no FK; deleteBook prunes, replaceAllBooks keeps (migration 011)
+  size        INTEGER NOT NULL,    -- the device file's size and mtime when examined
+  mtime_ms    INTEGER NOT NULL,
+  book_stamp  TEXT NOT NULL,       -- '<file_size_bytes>|<sorted formats>' when examined; not the title
+  outcome     TEXT NOT NULL,       -- matched | mismatch | ambiguous | declined | noid | nofile
+  checked_at  TEXT NOT NULL,
+  PRIMARY KEY (path, book_id)
+);
 
 CREATE TABLE metadata_conflicts (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,

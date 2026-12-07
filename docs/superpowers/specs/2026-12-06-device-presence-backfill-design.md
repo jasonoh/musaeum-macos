@@ -1,7 +1,7 @@
 # Design: backfilling the EXTH 113 receipt for books sent before receipts existed (kindle transfer, v1 slice 2)
 
 **Date:** 2026-12-06
-**Status:** Draft for owner review. Slice 2 of `docs/superpowers/specs/2026-12-06-device-presence-exth-113-design.md` (slice 1: send-time receipts, migration 010). The owner's decision of 2026-12-06 ("yes, fix") authorises writing this spec, not building it. Nothing here is built.
+**Status:** Approved 2026-12-07: the owner answered all seven Open questions as recommended. Built in PR #69; the reading of the code below predates it, and PR #69's body records where the build departed from this text (a failed read leaves its group undecided; `resolveBookFile` returns null on a `readdir` failure rather than throwing). Originally: Draft for owner review. Slice 2 of `docs/superpowers/specs/2026-12-06-device-presence-exth-113-design.md` (slice 1: send-time receipts, migration 010). The owner's decision of 2026-12-06 ("yes, fix") authorises writing this spec, not building it. Nothing here is built.
 
 **Decisions this spec needs from the owner before it is built** (each has a recommendation in the Open questions at the end):
 
