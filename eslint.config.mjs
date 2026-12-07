@@ -50,6 +50,29 @@ export default tseslint.config(
     languageOptions: { globals: { console: 'readonly', process: 'readonly' } }
   },
   {
+    // A promise nobody awaits, catches or marks with `void` is a rejection that
+    // lands as an unhandled one, far from the line that dropped it. The rule needs
+    // types, so it is the one type-aware rule here, scoped to TypeScript: the
+    // project service reads the two tsconfigs, and the three files neither
+    // includes (two probe scripts and the vitest config) get the default project
+    // rather than a parse error. Measured at 0 findings in the tree when enabled
+    // (2026-12-06), apart from the probe script's own, fixed with it.
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: [
+            'scripts/device-cover-probe.ts',
+            'scripts/theme-resolver-probe.ts',
+            'vitest.config.ts'
+          ]
+        },
+        tsconfigRootDir: import.meta.dirname
+      }
+    },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' }
+  },
+  {
     rules: {
       // Matches the project convention: no `any` — define real interfaces
       '@typescript-eslint/no-explicit-any': 'error',
