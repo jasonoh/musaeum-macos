@@ -3,6 +3,7 @@ import { basename, dirname, join, relative, resolve } from 'path'
 import type { Book } from '@shared/book.types'
 import type { Device } from '@shared/device.types'
 import * as db from './db'
+import { runBackfill, type BackfillOrphan } from './device-backfill'
 import { fillDeviceCovers, type DeviceCoverOwner } from './device-covers'
 import { broadcast } from './events'
 import { isMobiFamily, readEmbeddedIdentity } from './mobi-header'
@@ -264,6 +265,9 @@ async function runKeyPass(deviceId: string): Promise<void> {
   // done, presence has been announced, and a device that leaves mid-write must
   // not hold the header pass open (D6).
   scheduleCoverPass(deviceId)
+  // Once per connection and likewise not awaited: it reads the share, which can
+  // be slow, and nothing here may wait on it (`scheduleBackfillPass`)
+  scheduleBackfillPass(deviceId)
 }
 
 /**
@@ -323,6 +327,9 @@ function pruneKeyCache(deviceId: string, candidates: string[]): void {
     .deviceFileIdentityPathsUnder(`${join(device.mountPath, 'documents')}/`)
     .filter((path) => !present.has(path))
   if (stale.length) db.deleteDeviceFileIdentities(stale)
+  // The backfill's examined pairs are about the same files and go with them,
+  // under the same empty-enumeration guard above
+  db.pruneBackfillExamined(`${join(device.mountPath, 'documents')}/`, present)
 }
 
 // --- The cover pass: the entries a device cannot draw for itself ---
@@ -398,6 +405,96 @@ async function runCoverPass(deviceId: string): Promise<void> {
     `[device] covers on ${device.name}: ${report.written} written, ${report.present} already there, ` +
       `${report.unnamed} unnameable, ${report.coverless} with no jacket, ${report.failed} failed`
   )
+}
+
+// --- The backfill pass: receipts for books sent before there were any ---
+
+/** deviceId → the backfill pass currently reading the share. */
+const backfillPasses = new Map<string, Promise<void>>()
+/** Devices whose backfill ran to the end this connection. Cleared with the device. */
+const backfillDone = new Set<string>()
+
+/**
+ * Give a book sent before receipts existed its EXTH 113 receipt
+ * (`device-backfill.ts`), once per connection, behind the header pass.
+ *
+ * Scheduled from the tail of `runKeyPass` — never from `scan()`, so the 5s poll
+ * cannot cost a share read — and gated by `backfillDone`, so a file-set change or
+ * a send later in the same connection does not run it again. A pass that finds
+ * the share offline does not mark the connection done, so the next `runKeyPass`
+ * tries again. Not queued behind itself: a second request while one is reading is
+ * dropped, and `backfillDone` is what decides whether a later one is needed.
+ *
+ * Non-fatal like its siblings (invariant 12): a failure costs a book its receipt,
+ * never a connect, a send, the header pass or the cover pass.
+ */
+function scheduleBackfillPass(deviceId: string): void {
+  if (backfillDone.has(deviceId) || backfillPasses.has(deviceId)) return
+  const pass = runBackfillPass(deviceId)
+    .catch((err: unknown) => {
+      console.error(`[device] backfill on ${deviceId} failed:`, err)
+    })
+    .finally(() => {
+      backfillPasses.delete(deviceId)
+    })
+  backfillPasses.set(deviceId, pass)
+}
+
+/**
+ * The device files no book owns: files the identity pass has read, in the current
+ * scan, carrying a 113 — minus every path `deviceFileOwners` attributes to a book.
+ * The complement of the one match rule, never a second rule.
+ */
+function orphanFiles(deviceId: string): BackfillOrphan[] {
+  const stems = deviceContents.get(deviceId)
+  if (!stems || stems.size === 0) return []
+  const present = new Set([...stems.values()].flat())
+  const owned = new Set(deviceFileOwners(deviceId).map((o) => o.path))
+
+  const orphans: BackfillOrphan[] = []
+  for (const record of deviceIdentities.get(deviceId)?.values() ?? []) {
+    if (!present.has(record.path) || owned.has(record.path)) continue
+    const uuid = db.normalizeDeviceUuid(record.uuid)
+    if (!uuid) continue
+    orphans.push({
+      path: record.path,
+      size: record.size,
+      mtimeMs: record.mtimeMs,
+      uuid,
+      author: record.author
+    })
+  }
+  return orphans
+}
+
+async function runBackfillPass(deviceId: string): Promise<void> {
+  const device = getDevice(deviceId)
+  if (!device) return
+
+  const report = await runBackfill({
+    deviceId,
+    orphans: orphanFiles(deviceId),
+    books: db.getBooks(),
+    authorKey,
+    isOnline: nas.isOnline,
+    isConnected: () => devices.has(deviceId)
+  })
+  if (!report.completed) return
+  // Marked only on an online, connected finish: offline is not an examination
+  if (devices.has(deviceId)) backfillDone.add(deviceId)
+
+  console.log(
+    `[device] backfill on ${device.name}: ${report.orphans} orphans, ${report.candidates} candidate books, ` +
+      `${report.read} read, ${report.receipts} receipts, ${report.cached} pairs already examined, ` +
+      `${report.deferred} deferred by the cap, ${report.failed} failed`
+  )
+
+  // A receipt moves presence and which files the library can name an entry for,
+  // so the renderer hears it and the cover pass runs once more (it coalesces)
+  if (report.receipts > 0) {
+    broadcast('deviceContentsChanged', deviceId)
+    scheduleCoverPass(deviceId)
+  }
 }
 
 /**
@@ -912,6 +1009,8 @@ async function scan(): Promise<void> {
         // A send receipt is about this connection: the files it names may well
         // be gone with it, and the next scan decides afresh
         sentFiles.delete(id)
+        // The backfill is once per connection, and this ends it
+        backfillDone.delete(id)
         broadcast('deviceDisconnected', id)
       }
     }

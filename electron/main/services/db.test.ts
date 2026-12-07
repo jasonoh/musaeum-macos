@@ -10,6 +10,8 @@ import {
   deleteBook,
   findOtherByIsbn13,
   getBook,
+  getBackfillCandidates,
+  getBackfillExamined,
   getBookDeviceIdentities,
   getBooks,
   getDb,
@@ -18,6 +20,8 @@ import {
   insertConflict,
   logDeviceTransfer,
   normalizeDeviceUuid,
+  pruneBackfillExamined,
+  putBackfillExamined,
   putBookDeviceIdentity,
   replaceAllBooks,
   searchBooks,
@@ -390,40 +394,41 @@ describe('book_device_identity — the send receipts (migration 010)', () => {
 
   it('is added to a database that stands at 009, and keeps what it held', () => {
     getDb().exec('DROP TABLE book_device_identity')
+    getDb().exec('DROP TABLE device_backfill_examined')
     getDb().pragma('user_version = 9')
     insertBook(makeBook('a'))
     closeDb()
 
-    expect(getDb().pragma('user_version', { simple: true })).toBe(10)
+    expect(getDb().pragma('user_version', { simple: true })).toBe(11)
     expect(columns()).toEqual(['book_id', 'uuid', 'source', 'recorded_at'])
     expect(getBook('a')).not.toBeNull()
   })
 
   it('stores the value normalized: NUL padding and whitespace trimmed, lowercased', () => {
-    expect(putBookDeviceIdentity('a', ' 5F8E82E4-AAAA\u0000\u0000 ')).toBe(true)
+    expect(putBookDeviceIdentity('a', ' 5F8E82E4-AAAA\u0000\u0000 ', 'sent')).toBe(true)
     expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: '5f8e82e4-aaaa' }])
     expect(normalizeDeviceUuid('AB\u0000')).toBe('ab')
   })
 
   it('refuses an empty identity, so an empty value can never match another empty one', () => {
     for (const empty of [null, '', '   ', '\u0000\u0000']) {
-      expect(putBookDeviceIdentity('a', empty)).toBe(false)
+      expect(putBookDeviceIdentity('a', empty, 'sent')).toBe(false)
     }
     expect(getBookDeviceIdentities()).toEqual([])
   })
 
   it('records the same pair once, and one book may hold several identities', () => {
-    putBookDeviceIdentity('a', 'u1')
-    putBookDeviceIdentity('a', 'U1')
-    putBookDeviceIdentity('a', 'u2')
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    putBookDeviceIdentity('a', 'U1', 'sent')
+    putBookDeviceIdentity('a', 'u2', 'sent')
     expect(getBookDeviceIdentities().map((r) => r.uuid)).toEqual(['u1', 'u2'])
   })
 
   it('deleteBook removes that book’s receipts and no one else’s', () => {
     insertBook(makeBook('a'))
     insertBook(makeBook('b'))
-    putBookDeviceIdentity('a', 'u1')
-    putBookDeviceIdentity('b', 'u2')
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    putBookDeviceIdentity('b', 'u2', 'sent')
 
     deleteBook('a')
 
@@ -432,8 +437,8 @@ describe('book_device_identity — the send receipts (migration 010)', () => {
 
   it('replaceAllBooks keeps every receipt, like device_history', () => {
     insertBook(makeBook('a'))
-    putBookDeviceIdentity('a', 'u1')
-    putBookDeviceIdentity('gone', 'u2')
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    putBookDeviceIdentity('gone', 'u2', 'sent')
 
     replaceAllBooks([makeBook('b')])
 
@@ -442,5 +447,159 @@ describe('book_device_identity — the send receipts (migration 010)', () => {
         .map((r) => r.uuid)
         .sort()
     ).toEqual(['u1', 'u2'])
+  })
+})
+
+describe('putBookDeviceIdentity — which source a receipt keeps (AC14)', () => {
+  const sourceOf = (bookId: string, uuid: string): string | undefined =>
+    (
+      getDb()
+        .prepare('SELECT source FROM book_device_identity WHERE book_id = ? AND uuid = ?')
+        .get(bookId, uuid) as { source: string } | undefined
+    )?.source
+
+  it('upgrades a backfill row to sent, leaving one row', () => {
+    putBookDeviceIdentity('a', 'u1', 'backfill')
+    expect(sourceOf('a', 'u1')).toBe('backfill')
+
+    putBookDeviceIdentity('a', 'u1', 'sent')
+
+    expect(sourceOf('a', 'u1')).toBe('sent')
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: 'u1' }])
+  })
+
+  it('never lowers a sent row, and never rewrites it', () => {
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    const before = getDb().prepare('SELECT * FROM book_device_identity').get()
+
+    putBookDeviceIdentity('a', 'u1', 'backfill')
+
+    expect(sourceOf('a', 'u1')).toBe('sent')
+    expect(getDb().prepare('SELECT * FROM book_device_identity').get()).toEqual(before)
+  })
+
+  it('leaves a sent row alone when it is sent again, so recorded_at keeps its first time', () => {
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    getDb()
+      .prepare("UPDATE book_device_identity SET recorded_at = '2020-01-01T00:00:00.000Z'")
+      .run()
+
+    putBookDeviceIdentity('a', 'u1', 'sent')
+
+    expect(
+      (
+        getDb().prepare('SELECT recorded_at FROM book_device_identity').get() as {
+          recorded_at: string
+        }
+      ).recorded_at
+    ).toBe('2020-01-01T00:00:00.000Z')
+  })
+
+  it('writes a backfill row when none exists', () => {
+    expect(putBookDeviceIdentity('a', 'U1', 'backfill')).toBe(true)
+    expect(sourceOf('a', 'u1')).toBe('backfill')
+  })
+})
+
+describe('device_backfill_examined — the pairs the backfill has looked at (migration 011, AC18)', () => {
+  const columns = (): string[] =>
+    (
+      getDb().prepare("PRAGMA table_info('device_backfill_examined')").all() as { name: string }[]
+    ).map((c) => c.name)
+  const COLUMNS = ['path', 'book_id', 'size', 'mtime_ms', 'book_stamp', 'outcome', 'checked_at']
+
+  const pair = (path: string, bookId: string): Parameters<typeof putBackfillExamined>[0][0] => ({
+    path,
+    bookId,
+    size: 10,
+    mtimeMs: 20,
+    bookStamp: '5|azw3',
+    outcome: 'mismatch'
+  })
+
+  it('exists on a fresh database', () => {
+    expect(columns()).toEqual(COLUMNS)
+  })
+
+  it('is added to a database that stands at 010, and keeps what it held', () => {
+    getDb().exec('DROP TABLE device_backfill_examined')
+    getDb().pragma('user_version = 10')
+    insertBook(makeBook('a'))
+    putBookDeviceIdentity('a', 'u1', 'sent')
+    closeDb()
+
+    expect(getDb().pragma('user_version', { simple: true })).toBe(11)
+    expect(columns()).toEqual(COLUMNS)
+    expect(getBook('a')).not.toBeNull()
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: 'u1' }])
+  })
+
+  it('round-trips a pair and replaces an older examination of it', () => {
+    putBackfillExamined([pair('/d/a.azw3', 'a')])
+    putBackfillExamined([{ ...pair('/d/a.azw3', 'a'), size: 99, outcome: 'matched' }])
+
+    expect(getBackfillExamined(['/d/a.azw3', '/d/none.azw3'])).toEqual([
+      { ...pair('/d/a.azw3', 'a'), size: 99, outcome: 'matched' }
+    ])
+  })
+
+  it('deleteBook removes that book’s pairs and no one else’s', () => {
+    insertBook(makeBook('a'))
+    insertBook(makeBook('b'))
+    putBackfillExamined([pair('/d/a.azw3', 'a'), pair('/d/a.azw3', 'b')])
+
+    deleteBook('a')
+
+    expect(getBackfillExamined(['/d/a.azw3']).map((r) => r.bookId)).toEqual(['b'])
+  })
+
+  it('replaceAllBooks keeps every pair, like device_history', () => {
+    insertBook(makeBook('a'))
+    putBackfillExamined([pair('/d/a.azw3', 'a'), pair('/d/a.azw3', 'gone')])
+
+    replaceAllBooks([makeBook('b')])
+
+    expect(
+      getBackfillExamined(['/d/a.azw3'])
+        .map((r) => r.bookId)
+        .sort()
+    ).toEqual(['a', 'gone'])
+  })
+
+  it('prunes the pairs of files the device no longer holds, under its own prefix only', () => {
+    putBackfillExamined([
+      pair('/Volumes/K/documents/keep.azw3', 'a'),
+      pair('/Volumes/K/documents/gone.azw3', 'a'),
+      pair('/Volumes/Other/documents/gone.azw3', 'a')
+    ])
+
+    pruneBackfillExamined('/Volumes/K/documents/', new Set(['/Volumes/K/documents/keep.azw3']))
+
+    expect(
+      getBackfillExamined([
+        '/Volumes/K/documents/keep.azw3',
+        '/Volumes/K/documents/gone.azw3',
+        '/Volumes/Other/documents/gone.azw3'
+      ]).map((r) => r.path)
+    ).toEqual(['/Volumes/K/documents/keep.azw3', '/Volumes/Other/documents/gone.azw3'])
+  })
+})
+
+describe('getBackfillCandidates — what device_history says was sent (AC4)', () => {
+  it('returns live books with a successful azw3/mobi send to exactly this device id', () => {
+    insertBook(makeBook('a'))
+    insertBook(makeBook('b'))
+    insertBook(makeBook('c'))
+    insertBook(makeBook('d'))
+    logDeviceTransfer('a', 'kindle:Kindle', 'Kindle', 'azw3')
+    logDeviceTransfer('a', 'kindle:Kindle', 'Kindle', 'mobi')
+    logDeviceTransfer('b', 'kindle:Kindle 2', 'Kindle 2', 'azw3')
+    logDeviceTransfer('c', 'kindle:Kindle', 'Kindle', 'azw3', 'copy failed')
+    logDeviceTransfer('d', 'kindle:Kindle', 'Kindle', 'pdf')
+    logDeviceTransfer('gone', 'kindle:Kindle', 'Kindle', 'azw3')
+
+    const found = getBackfillCandidates('kindle:Kindle')
+
+    expect(found.map((c) => [c.bookId, [...c.formats].sort()])).toEqual([['a', ['azw3', 'mobi']]])
   })
 })

@@ -168,7 +168,7 @@ async function runTransfer(job: TransferJob): Promise<void> {
     // that cannot be read yields nothing and fails nothing (invariant 12).
     const identity = await readEmbeddedIdentity(sourceFile).catch(() => null)
     try {
-      db.putBookDeviceIdentity(job.bookId, identity?.uuid ?? null)
+      db.putBookDeviceIdentity(job.bookId, identity?.uuid ?? null, 'sent')
     } catch (err) {
       console.warn(`[transfer] could not record the device identity for “${book.title}”:`, err)
     }

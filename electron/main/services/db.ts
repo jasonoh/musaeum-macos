@@ -24,6 +24,7 @@ import migration007 from '../schema/migrations/007_owned_fields.sql?raw'
 import migration008 from '../schema/migrations/008_read_status_at.sql?raw'
 import migration009 from '../schema/migrations/009_shelf_position.sql?raw'
 import migration010 from '../schema/migrations/010_book_device_identity.sql?raw'
+import migration011 from '../schema/migrations/011_device_backfill_examined.sql?raw'
 import { BUCKETS, initialBucket, type Bucket } from './initials'
 import { parseOwnedFields } from './owned-fields'
 
@@ -37,7 +38,8 @@ const MIGRATIONS: string[] = [
   migration007,
   migration008,
   migration009,
-  migration010
+  migration010,
+  migration011
 ]
 
 let db: Database.Database | null = null
@@ -831,8 +833,8 @@ export function touchReadStatusAt(id: string, at: string): void {
  * one deliberate exception: `device_history` outlives the book, because it is
  * a log of what this machine sent rather than a child of the row (migration
  * 005; `replaceAllBooks` honors the same rule). The book's device-identity
- * receipts go too: they only ever name this book, and nothing reads them once
- * it is gone.
+ * receipts go too, and so do the backfill's examined pairs: they only ever name
+ * this book, and nothing reads them once it is gone.
  */
 export function deleteBook(id: string): void {
   const d = getDb()
@@ -840,6 +842,7 @@ export function deleteBook(id: string): void {
     d.prepare('DELETE FROM shelf_books WHERE book_id = ?').run(id)
     d.prepare('DELETE FROM metadata_conflicts WHERE book_id = ?').run(id)
     d.prepare('DELETE FROM book_device_identity WHERE book_id = ?').run(id)
+    d.prepare('DELETE FROM device_backfill_examined WHERE book_id = ?').run(id)
     d.prepare('DELETE FROM books WHERE id = ?').run(id)
   })()
 }
@@ -1361,19 +1364,38 @@ export function normalizeDeviceUuid(raw: string | null | undefined): string | nu
 }
 
 /**
- * Record the EXTH 113 of the file that was sent for a book. Returns false, and
- * writes nothing, when the value is empty once normalized.
+ * How a receipt came to exist: `'sent'` is the 113 of the file this Mac copied
+ * onto the device; `'backfill'` is a book sent before receipts existed, found
+ * again by the backfill pass. The two are trusted identically by every reader —
+ * nothing may branch on this column but the upgrade rule below.
  */
-export function putBookDeviceIdentity(bookId: string, uuid: string | null): boolean {
+export type DeviceIdentitySource = 'sent' | 'backfill'
+
+/**
+ * Record the EXTH 113 of a file on a device for a book. Returns false, and
+ * writes nothing, when the value is empty once normalized.
+ *
+ * A `'sent'` receipt always wins: it raises an existing `'backfill'` row to
+ * `'sent'`, and a `'backfill'` write never lowers (or otherwise touches) a
+ * `'sent'` row. The row for a pair is therefore written once and only ever
+ * upgraded.
+ */
+export function putBookDeviceIdentity(
+  bookId: string,
+  uuid: string | null,
+  source: DeviceIdentitySource
+): boolean {
   const normalized = normalizeDeviceUuid(uuid)
   if (!normalized) return false
   getDb()
     .prepare(
       `INSERT INTO book_device_identity (book_id, uuid, source, recorded_at)
        VALUES (?,?,?,?)
-       ON CONFLICT(book_id, uuid) DO NOTHING`
+       ON CONFLICT(book_id, uuid) DO UPDATE SET
+         source = excluded.source, recorded_at = excluded.recorded_at
+       WHERE excluded.source = 'sent' AND book_device_identity.source <> 'sent'`
     )
-    .run(bookId, normalized, 'sent', new Date().toISOString())
+    .run(bookId, normalized, source, new Date().toISOString())
   return true
 }
 
@@ -1384,4 +1406,133 @@ export function getBookDeviceIdentities(): { bookId: string; uuid: string }[] {
     uuid: string
   }[]
   return rows.map((r) => ({ bookId: r.book_id, uuid: r.uuid }))
+}
+
+// --- The backfill: books sent before receipts existed ---
+
+/** A library book `device_history` says was sent to a device, and as which formats. */
+export interface BackfillCandidate {
+  bookId: string
+  /** The formats of the successful sends that carry an EXTH 113 — never `pdf`. */
+  formats: ('azw3' | 'mobi')[]
+  /** The most recent successful send, for ordering the capped read. */
+  lastSentAt: string
+}
+
+/**
+ * The live books `device_history` records a successful azw3/mobi send of, to
+ * exactly this device id. The id is `kindle:<volume name>`, so a renamed volume
+ * has no rows here and yields no candidates: the pass never guesses across ids.
+ * A failure row (`error` set) is not a send, and a `pdf` row has no EXTH 113.
+ * Rows outlive their book (migration 005), hence the join to a live one.
+ */
+export function getBackfillCandidates(deviceId: string): BackfillCandidate[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT h.book_id AS book_id, h.format_sent AS format, MAX(h.sent_at) AS sent_at
+         FROM device_history h
+         JOIN books b ON b.id = h.book_id
+        WHERE h.device_id = ? AND h.error IS NULL AND h.format_sent IN ('azw3','mobi')
+        GROUP BY h.book_id, h.format_sent`
+    )
+    .all(deviceId) as { book_id: string; format: 'azw3' | 'mobi'; sent_at: string | null }[]
+  const byBook = new Map<string, BackfillCandidate>()
+  for (const r of rows) {
+    const found = byBook.get(r.book_id)
+    const sentAt = r.sent_at ?? ''
+    if (!found) {
+      byBook.set(r.book_id, { bookId: r.book_id, formats: [r.format], lastSentAt: sentAt })
+      continue
+    }
+    found.formats.push(r.format)
+    if (sentAt > found.lastSentAt) found.lastSentAt = sentAt
+  }
+  return [...byBook.values()]
+}
+
+/** What the backfill concluded about one (device file, book) pair. */
+export type BackfillOutcome = 'matched' | 'mismatch' | 'ambiguous' | 'declined' | 'noid' | 'nofile'
+
+/** One examined pair, with the versions of both files it was examined at. */
+export interface BackfillExamined {
+  path: string
+  bookId: string
+  /** The device file's size and mtime when examined. */
+  size: number
+  mtimeMs: number
+  /** `'<file_size_bytes>|<sorted formats>'` of the book when examined. */
+  bookStamp: string
+  outcome: BackfillOutcome
+}
+
+/**
+ * Every examined pair for these device paths, at whatever version it was
+ * examined. The caller compares size, mtime and stamp before believing one.
+ */
+export function getBackfillExamined(paths: string[]): BackfillExamined[] {
+  if (!paths.length) return []
+  const d = getDb()
+  const statement = d.prepare(
+    'SELECT path, book_id, size, mtime_ms, book_stamp, outcome FROM device_backfill_examined WHERE path = ?'
+  )
+  const out: BackfillExamined[] = []
+  d.transaction(() => {
+    for (const path of paths) {
+      for (const r of statement.all(path) as {
+        path: string
+        book_id: string
+        size: number
+        mtime_ms: number
+        book_stamp: string
+        outcome: BackfillOutcome
+      }[]) {
+        out.push({
+          path: r.path,
+          bookId: r.book_id,
+          size: r.size,
+          mtimeMs: r.mtime_ms,
+          bookStamp: r.book_stamp,
+          outcome: r.outcome
+        })
+      }
+    }
+  })()
+  return out
+}
+
+/** Record examined pairs, replacing an older examination of the same pair. */
+export function putBackfillExamined(rows: BackfillExamined[]): void {
+  if (!rows.length) return
+  const d = getDb()
+  const statement = d.prepare(
+    `INSERT INTO device_backfill_examined (path, book_id, size, mtime_ms, book_stamp, outcome, checked_at)
+     VALUES (?,?,?,?,?,?,?)
+     ON CONFLICT(path, book_id) DO UPDATE SET
+       size = excluded.size, mtime_ms = excluded.mtime_ms, book_stamp = excluded.book_stamp,
+       outcome = excluded.outcome, checked_at = excluded.checked_at`
+  )
+  const at = new Date().toISOString()
+  d.transaction(() => {
+    for (const r of rows) {
+      statement.run(r.path, r.bookId, r.size, r.mtimeMs, r.bookStamp, r.outcome, at)
+    }
+  })()
+}
+
+/**
+ * Drop the examined pairs of device files that are no longer on the device —
+ * every row under `prefix` whose path is not in `present`. The caller owns the
+ * empty-enumeration guard (an empty list is also a volume mid-unmount).
+ */
+export function pruneBackfillExamined(prefix: string, present: Set<string>): void {
+  const d = getDb()
+  const paths = d
+    .prepare('SELECT DISTINCT path FROM device_backfill_examined WHERE path LIKE ? ESCAPE ?')
+    .all(`${prefix.replace(/[%_\\]/g, '\\$&')}%`, '\\') as { path: string }[]
+  const stale = paths.map((r) => r.path).filter((path) => !present.has(path))
+  if (!stale.length) return
+  const statement = d.prepare('DELETE FROM device_backfill_examined WHERE path = ?')
+  d.transaction(() => {
+    for (const path of stale) statement.run(path)
+  })()
 }
