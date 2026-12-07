@@ -65,8 +65,8 @@ Three keys — `ai_base_url`, `ai_model`, `ai_api_key` — with two rules of the
 **Known limits (O1).**
 
 - **`HEAD` answers 404 and `Range` is ignored.** A ranged `GET` gets a 200 with the whole body, never a 206, so a client that resumes an interrupted download restarts it. Both are checked against the real client in AC2.19.
-- **A login-time start can beat Tailscale.** With a blank `opds_bind`, a catalog that starts at login before Tailscale has brought its interface up fails with "no tailnet address" and does not retry until a Settings save or an app restart (the REST API behaves the same). Watch for it during the Palma walkthrough (AC2.19).
-- **Nothing stops `opds_port` equal to `rest_api_port`.** The defaults differ (8789 vs 8788); a clash gives the later starter a visible, non-fatal `EADDRINUSE` in its Settings status.
+- **A login-time start can beat Tailscale.** With a blank `opds_bind`, a catalog that starts at login before Tailscale has brought its interface up fails with "no tailnet address" and does not retry until a Settings save or an app restart (the REST API behaves the same). A login-time retry was proposed and declined by the owner on 2026-10-29 and again on 2026-12-06; it stays a known limit.
+- **`opds_port` and `rest_api_port` may not be equal — closed 2026-12-06.** `saveSettings` refuses a save that touches either port when the two would then resolve to the same port (blank is the default, 8789 and 8788; an omitted field keeps its stored value), before anything is written, whatever the binds are: a clash only the binds keep apart would surface the day one of them is blanked. A clash already in the store (written before the check, or by hand) does not block a save that touches neither port; it still shows as the later starter's non-fatal `EADDRINUSE` in its Settings status (`settings.test.ts` › _a port shared with the phone API_).
 
 **Known limits (O2).**
 

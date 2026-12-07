@@ -571,6 +571,50 @@ describe('the OPDS settings', () => {
     expect(getConfig(OPDS_CONFIG_KEYS.port)).toBe('8789')
   })
 
+  describe('a port shared with the phone API', () => {
+    const CLASH = /Port \d+ is set for both the phone API and the OPDS catalog/
+
+    it('refuses an OPDS port equal to the stored phone API port, and writes nothing', () => {
+      setConfig(REST_API_CONFIG_KEYS.port, '8799')
+      // The enable rides in the same save: a refused save leaves no token behind either
+      expect(() => saveSettings({ opdsPort: '8799', opdsEnabled: 'true' })).toThrow(CLASH)
+      expect(getConfig(OPDS_CONFIG_KEYS.port)).toBeNull()
+      expect(getConfig(OPDS_CONFIG_KEYS.enabled)).toBeNull()
+      expect(getConfig(OPDS_CONFIG_KEYS.token)).toBeNull()
+    })
+
+    it('refuses a phone API port equal to the OPDS default when OPDS is blank', () => {
+      expect(() => saveSettings({ restApiPort: String(DEFAULT_OPDS_PORT) })).toThrow(CLASH)
+      expect(getConfig(REST_API_CONFIG_KEYS.port)).toBeNull()
+    })
+
+    it('refuses blanking the OPDS port onto a phone API port that holds its default', () => {
+      setConfig(REST_API_CONFIG_KEYS.port, String(DEFAULT_OPDS_PORT))
+      setConfig(OPDS_CONFIG_KEYS.port, '8790')
+      expect(() => saveSettings({ opdsPort: '' })).toThrow(CLASH)
+      expect(getConfig(OPDS_CONFIG_KEYS.port)).toBe('8790')
+    })
+
+    it('refuses both set to one port in one save', () => {
+      expect(() => saveSettings({ restApiPort: '8800', opdsPort: '8800' })).toThrow(CLASH)
+    })
+
+    it('accepts a swap made in one save', () => {
+      setConfig(REST_API_CONFIG_KEYS.port, '8800')
+      setConfig(OPDS_CONFIG_KEYS.port, '8801')
+      saveSettings({ restApiPort: '8801', opdsPort: '8800' })
+      expect(getConfig(REST_API_CONFIG_KEYS.port)).toBe('8801')
+      expect(getConfig(OPDS_CONFIG_KEYS.port)).toBe('8800')
+    })
+
+    it('leaves a save that touches neither port alone, even over a clash already stored', () => {
+      setConfig(REST_API_CONFIG_KEYS.port, '8800')
+      setConfig(OPDS_CONFIG_KEYS.port, '8800')
+      saveSettings({ opdsEnabled: 'false' })
+      expect(getConfig(OPDS_CONFIG_KEYS.enabled)).toBe('false')
+    })
+  })
+
   it('refuses a bind that is not loopback or tailnet, naming OPDS and the tailnet CIDR', async () => {
     await expect(saveSettingsAndApply({ opdsBind: '0.0.0.0' })).rejects.toThrow(
       /Not a bind address.*OPDS.*100\.64\.0\.0\/10/
