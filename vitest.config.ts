@@ -18,10 +18,14 @@ export default defineConfig({
     }
   },
   test: {
+    // Node by default. A renderer test that renders opts into a DOM on its own
+    // first line (`// @vitest-environment jsdom`) and is named `*.test.tsx`, so
+    // the 130-odd suites that need no DOM do not pay for one.
     environment: 'node',
     pool: 'forks',
     include: [
       'src/**/*.test.ts',
+      'src/**/*.test.tsx',
       'electron/**/*.test.ts',
       'shared/**/*.test.ts',
       'test/**/*.test.ts'
@@ -39,7 +43,7 @@ export default defineConfig({
         'scripts/*-gate.ts',
         'scripts/changelog-release.ts'
       ],
-      exclude: ['**/*.test.ts']
+      exclude: ['**/*.test.ts', '**/*.test.tsx']
     }
   }
 })
