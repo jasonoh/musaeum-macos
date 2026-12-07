@@ -8,7 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TransferJob } from '@shared/device.types'
 import { makeBook } from '../../../test/helpers/book'
 import { mobiFile } from '../../../test/helpers/mobi'
-import { closeDb, getBook, insertBook, setConfig, updateBook } from './db'
+import {
+  closeDb,
+  getBook,
+  getBookDeviceIdentities,
+  getDb,
+  insertBook,
+  setConfig,
+  updateBook
+} from './db'
 import { setCoverEncoderForTests } from './device-covers'
 import * as deviceManager from './device-manager'
 import * as events from './events'
@@ -525,6 +533,116 @@ describe('the device cover entry', () => {
     expect(job.status).toBe('done')
     expect(await documents()).toEqual([`${TITLE}.azw3`])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('no cover entry'))
+  })
+})
+
+describe('the identity receipt', () => {
+  it('records the 113 of the file that was copied, read once, before the job is done (AC1)', async () => {
+    // Two formats, two identities: the receipt is the azw3's, the file sent
+    await put(`${STEM}.mobi`, mobiFile({ title: TITLE, uuid: OTHER_UUID, cdetype: 'EBOK' }))
+    await put(`${STEM}.azw3`, mobiFile({ title: TITLE, uuid: UUID, cdetype: 'EBOK' }))
+    const opened: string[] = []
+    Object.assign(fs, {
+      open: (p: PathLike, flags?: string | number) => {
+        opened.push(String(p))
+        return realFs.open(p, flags)
+      }
+    })
+    const seenAtDone: string[][] = []
+    vi.spyOn(events, 'broadcast').mockImplementation((channel, payload) => {
+      if (channel === 'transferProgress' && (payload as TransferJob).status === 'done') {
+        seenAtDone.push(getBookDeviceIdentities().map((r) => r.uuid))
+      }
+    })
+
+    const job = await transfer()
+
+    expect(job.status).toBe('done')
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: UUID }])
+    // Recorded before `done` is announced, not after
+    expect(seenAtDone).toEqual([[UUID]])
+    // One open to copy it, one to read its identity — the cover entry reuses that
+    // read instead of making a third
+    expect(opened.filter((p) => p === join(bookDir, `${STEM}.azw3`))).toHaveLength(2)
+  })
+
+  it('writes nothing for a PDF, or a file with no 113, and still lands the send (AC7)', async () => {
+    updateBook('a', { formats: ['pdf'] })
+    await put(`${STEM}.pdf`, '%PDF-1.4 bytes')
+    expect((await transfer()).status).toBe('done')
+    expect(getBookDeviceIdentities()).toEqual([])
+
+    await fs.rm(join(bookDir, `${STEM}.pdf`))
+    await put(`${STEM}.azw3`, mobiFile({ title: TITLE, cdetype: 'EBOK' }))
+    expect((await transfer()).status).toBe('done')
+    expect(getBookDeviceIdentities()).toEqual([])
+  })
+
+  it('records the copied reflow’s 113, which a later regeneration does not change (AC8)', async () => {
+    updateBook('a', { formats: ['pdf'] })
+    await put(`${STEM}.pdf`, '%PDF-1.4 bytes')
+    const derived = join(bookDir, 'derived')
+    await fs.mkdir(derived)
+    await fs.writeFile(join(derived, 'reflow.epub'), 'reflowed epub')
+    vi.mocked(reflow.ensure).mockResolvedValue(PRODUCED)
+    vi.mocked(sidecar.call).mockImplementation(async (_method, params) => {
+      await fs.writeFile(
+        (params as { output_path: string }).output_path,
+        mobiFile({ title: TITLE, uuid: UUID, cdetype: 'EBOK' })
+      )
+      return {}
+    })
+
+    const job = await transfer()
+    expect(job).toMatchObject({ status: 'done', format: 'azw3' })
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: UUID }])
+
+    // The library's reflow is regenerated and carries a new identity; the copy
+    // on the device does not, and the receipt is about the copy
+    await fs.writeFile(
+      join(derived, 'reflow.azw3'),
+      mobiFile({ title: TITLE, uuid: OTHER_UUID, cdetype: 'EBOK' })
+    )
+    expect(getBookDeviceIdentities()).toEqual([{ bookId: 'a', uuid: UUID }])
+  })
+
+  it('lands the send and records nothing when the header cannot be read (AC12)', async () => {
+    await put(`${STEM}.azw3`, mobiFile({ title: TITLE, uuid: UUID, cdetype: 'EBOK' }))
+    const source = join(bookDir, `${STEM}.azw3`)
+    let opens = 0
+    Object.assign(fs, {
+      open: (p: PathLike, flags?: string | number) => {
+        // The copy's own open succeeds; the header read after it does not
+        if (String(p) === source && ++opens > 1) {
+          return Promise.reject(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }))
+        }
+        return realFs.open(p, flags)
+      }
+    })
+
+    const job = await transfer()
+
+    expect(job).toMatchObject({ status: 'done', format: 'azw3' })
+    expect(job.error).toBeUndefined()
+    expect(await documents()).toEqual([`${TITLE}.azw3`])
+    expect(getBookDeviceIdentities()).toEqual([])
+    expect(await thumbnails()).toEqual([])
+    // The history row for the send is still written, as a success
+    expect(deviceManager.noteSentFile).toHaveBeenCalledWith(DEVICE_ID, 'a', `${TITLE}.azw3`)
+  })
+
+  it('lands the send when the receipt itself cannot be stored (AC12)', async () => {
+    await put(`${STEM}.azw3`, mobiFile({ title: TITLE, uuid: UUID, cdetype: 'EBOK' }))
+    getDb().exec('DROP TABLE book_device_identity')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    const job = await transfer()
+
+    expect(job.status).toBe('done')
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not record the device identity'),
+      expect.anything()
+    )
   })
 })
 

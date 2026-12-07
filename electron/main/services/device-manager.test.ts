@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, type PathLike, type Stats, type StatsFs } from 'fs'
+import { mkdtempSync, renameSync, rmSync, type PathLike, type Stats, type StatsFs } from 'fs'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import { mobiFile } from '../../../test/helpers/mobi'
-import { closeDb, getDeviceFileIdentities, insertBook } from './db'
+import { closeDb, getDeviceFileIdentities, insertBook, putBookDeviceIdentity } from './db'
 import { setCoverEncoderForTests } from './device-covers'
 import {
   deviceFileOwners,
@@ -1348,6 +1348,226 @@ describe('on-device presence', () => {
       expect(coversLines(log)).toEqual([expect.stringContaining('covers on Kindle Two')])
       expect(await entriesOn('Kindle')).toEqual([])
       expect(await entriesOn('Kindle Two')).toEqual([ENTRY_1])
+    })
+  })
+
+  /**
+   * The send receipt that survives an unplug: the EXTH 113 of the file a send
+   * put on the device, recorded against the book (`book_device_identity`).
+   *
+   * A device copy keeps the name and the embedded title it was sent with, so a
+   * retitle afterwards leaves it matching nothing — and `noteSentFile`, which
+   * bridges that, is in memory and dies with the connection. The fixtures are
+   * titles that cannot exist on a real device, real MOBI bytes, and a "restart"
+   * that really is the disconnect path: the volume leaves, `sentFiles` goes with
+   * it, and the database stays.
+   */
+  describe('by the identity a send recorded', () => {
+    const DEVICE = 'kindle:Kindle'
+    const OLD = 'Zxq Old Title'
+    // 9 characters, so the fixture's NUL padding to a 4-byte boundary is real
+    const U1 = 'ident-one'
+    const U2 = 'ident-two'
+
+    /** A copy on the device as a send left it: named and titled for the title it had then. */
+    async function sentCopy(
+      relPath: string,
+      uuid: string | undefined,
+      title: string = OLD
+    ): Promise<void> {
+      await putOnDevice('Kindle', relPath, mobiFile({ title, uuid, cdetype: 'EBOK' }))
+    }
+
+    /** Unplug and replug the same volume: the connection's state goes, the files and the database stay. */
+    async function restart(): Promise<void> {
+      const aside = mkdtempSync(join(tmpdir(), 'musaeum-aside-'))
+      renameSync(join(volumes, 'Kindle'), join(aside, 'Kindle'))
+      await poll()
+      expect(getConnectedDevices()).toEqual([])
+      renameSync(join(aside, 'Kindle'), join(volumes, 'Kindle'))
+      rmSync(aside, { recursive: true, force: true })
+      await poll()
+    }
+
+    it('finds a book retitled after its send, across a restart (AC1)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      noteSentFile(DEVICE, 'a', `${OLD}.azw3`)
+      putBookDeviceIdentity('a', U1)
+      await poll()
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+
+      await restart()
+
+      // The in-memory receipt is gone with the connection; the identity is not
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+    })
+
+    it('without a receipt, the same restart loses the book (the behaviour this closes)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      noteSentFile(DEVICE, 'a', `${OLD}.azw3`)
+      await poll()
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+
+      await restart()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+    })
+
+    it('reaches the cover pass and removal through the one match rule (AC2)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      expect(deviceFileOwners(DEVICE).map((o) => [o.path, o.bookId])).toEqual([
+        [devicePath(`${OLD}.azw3`), 'a']
+      ])
+
+      expect(await removeBookFromDevice('a', DEVICE)).toEqual({ removed: 1 })
+      expect(await existsOnDevice(`${OLD}.azw3`)).toBe(false)
+    })
+
+    it('credits neither of two books that both hold a receipt for one 113 (AC3)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      insertBook(makeBook('b', 'Zxq Other Title'))
+      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('b', U1)
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+      expect(deviceFileOwners(DEVICE)).toEqual([])
+      await expect(removeBookFromDevice('a', DEVICE)).rejects.toThrow(/is not on/)
+      await expect(removeBookFromDevice('b', DEVICE)).rejects.toThrow(/is not on/)
+      expect(await existsOnDevice(`${OLD}.azw3`)).toBe(true)
+    })
+
+    it('credits the one that was sent when its duplicate never was (AC4)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      insertBook(makeBook('b', 'Zxq Other Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+    })
+
+    it('does not treat a 113 shared by books with different titles as an identity (AC5)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      await sentCopy('Zxq Some Other Book.azw3', U1, 'Zxq Some Other Book')
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+      await expect(removeBookFromDevice('a', DEVICE)).rejects.toThrow(/is not on/)
+      expect(await existsOnDevice(`${OLD}.azw3`)).toBe(true)
+      expect(await existsOnDevice('Zxq Some Other Book.azw3')).toBe(true)
+    })
+
+    it('credits, and removal takes, byte-identical duplicates sharing one 113 (AC5)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      await sentCopy(`copies/${OLD}.mobi`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+      expect(await removeBookFromDevice('a', DEVICE)).toEqual({ removed: 2 })
+      expect(await existsOnDevice(`${OLD}.azw3`)).toBe(false)
+      expect(await existsOnDevice(`copies/${OLD}.mobi`)).toBe(false)
+    })
+
+    it('answers from the identity sent, not from whatever the library file carries now (AC6)', async () => {
+      // The library's file was replaced after the send: it carries U2 today, but
+      // what went onto the device — and what the receipt says — is U1
+      await sentCopy(`${OLD}.azw3`, U1)
+      await sentCopy('Zxq Another Copy.azw3', U2, 'Zxq Another Copy')
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+      expect(deviceFileOwners(DEVICE).map((o) => o.path)).toEqual([devicePath(`${OLD}.azw3`)])
+      expect(await removeBookFromDevice('a', DEVICE)).toEqual({ removed: 1 })
+      expect(await existsOnDevice('Zxq Another Copy.azw3')).toBe(true)
+    })
+
+    it('never credits a file that carries no 113, whatever a book’s receipt says (AC7)', async () => {
+      await sentCopy(`${OLD}.azw3`, undefined)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      // An empty receipt is unrepresentable, so it cannot be what matches this
+      putBookDeviceIdentity('a', '')
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+    })
+
+    it('matches a NUL-padded device value against the unpadded receipt (AC10)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      // The premise: the device value really is stored padded
+      const cached = getDeviceFileIdentities([devicePath(`${OLD}.azw3`)]).get(
+        devicePath(`${OLD}.azw3`)
+      )
+      expect(cached?.uuid).toBe('ident-one\u0000\u0000\u0000')
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+    })
+
+    it('stops crediting a file the device no longer holds (AC11)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+
+      rmSync(join(volumes, 'Kindle/documents', `${OLD}.azw3`))
+      await poll()
+
+      expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+    })
+
+    it('does not let a removal take a file the device lost before the header cache caught up (AC11)', async () => {
+      await sentCopy(`${OLD}.azw3`, U1)
+      insertBook(makeBook('a', 'Zxq New Title'))
+      putBookDeviceIdentity('a', U1)
+      await poll()
+
+      // Gone from the volume, and no poll has pruned the cached header yet: the
+      // removal's own rescan is what has to decide the file no longer exists
+      rmSync(join(volumes, 'Kindle/documents', `${OLD}.azw3`))
+
+      await expect(removeBookFromDevice('a', DEVICE)).rejects.toThrow(/is not on/)
+    })
+
+    it('adds no read of the device or the share to a connect where every file matched by name (AC9)', async () => {
+      await putOnDevice(
+        'Kindle',
+        'Zxq Plain Book.azw3',
+        mobiFile({ title: 'Zxq Plain Book', uuid: U1 })
+      )
+      await putOnDevice('Kindle', 'Zxq Second Book.azw3', mobiFile({ title: 'Zxq Second Book' }))
+      insertBook(makeBook('a', 'Zxq Plain Book'))
+      insertBook(makeBook('b', 'Zxq Second Book'))
+      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('c', 'ident-unplaced')
+
+      await poll()
+      // One header open per device file, as before this arm existed
+      expect(opens).toBe(2)
+      expect(getOnDeviceBookIds(DEVICE)).toEqual(['a', 'b'])
+
+      // …and asking again, three ways, opens nothing at all
+      deviceFileOwners(DEVICE)
+      getOnDeviceBookIds(DEVICE)
+      await removeBookFromDevice('b', DEVICE)
+      expect(opens).toBe(2)
     })
   })
 })

@@ -13,6 +13,7 @@ import { getDevice, noteSentFile, refreshDeviceContents } from './device-manager
 import { broadcast } from './events'
 import * as importer from './importer'
 import * as librarySync from './library-sync'
+import { readEmbeddedIdentity } from './mobi-header'
 import * as nas from './nas-manager'
 import * as reflow from './reflow'
 import { sanitizeTitle } from './sanitize'
@@ -159,6 +160,19 @@ async function runTransfer(job: TransferJob): Promise<void> {
     // nothing on the device says which book it was once the title moves on.
     noteSentFile(job.deviceId, job.bookId, deviceName)
 
+    // Read the identity inside the file that was copied — once. `sourceFile` is
+    // the file whose bytes were just copied and size-checked, so its EXTH 113 is
+    // the device copy's. It names the cover entry below and is recorded against
+    // the book, because a retitle can never reach the device's copy: the 113 is
+    // the one fact in it that still finds the book after an unplug. A header
+    // that cannot be read yields nothing and fails nothing (invariant 12).
+    const identity = await readEmbeddedIdentity(sourceFile).catch(() => null)
+    try {
+      db.putBookDeviceIdentity(job.bookId, identity?.uuid ?? null)
+    } catch (err) {
+      console.warn(`[transfer] could not record the device identity for “${book.title}”:`, err)
+    }
+
     // The device's own cover cache, which it no longer fills in for itself. The
     // entry is named from the identity inside *this* file — not the book, which
     // carries a different uuid per format — so it is written here, where the
@@ -168,7 +182,8 @@ async function runTransfer(job: TransferJob): Promise<void> {
     const cover = await writeDeviceCover({
       mountPath: device.mountPath,
       sourceFile,
-      coverPath: book.coverFullPath ? join(bookDir, book.coverFullPath) : null
+      coverPath: book.coverFullPath ? join(bookDir, book.coverFullPath) : null,
+      identity
     })
     // A PDF send and a book with no jacket are ordinary: they write no entry and
     // have nothing to say. A jacket that cannot be turned into one, or a device

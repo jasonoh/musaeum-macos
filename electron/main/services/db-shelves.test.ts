@@ -62,6 +62,7 @@ function rewindTo005(): void {
     );
     ALTER TABLE books DROP COLUMN owned_fields;
     ALTER TABLE books DROP COLUMN read_status_at;
+    DROP TABLE book_device_identity;
   `)
   d.pragma('user_version = 5')
 }
@@ -83,7 +84,7 @@ describe('migration 006 (bookshelves D2)', () => {
     closeDb()
 
     const d = getDb()
-    expect(d.pragma('user_version', { simple: true })).toBe(9)
+    expect(d.pragma('user_version', { simple: true })).toBe(10)
     const names = schemaNames(d)
     expect(names).toEqual(
       expect.arrayContaining(['shelves', 'shelf_books', 'idx_shelf_books_book'])
@@ -472,11 +473,13 @@ describe('the cache keeps a shelf kind and a member position (reading queue D2)'
     insertBook(makeBook('a'))
     replaceAllShelves(file([manualShelf('s1', 'Shelf', [['a', T(1)]])]))
     getDb().exec('ALTER TABLE shelf_books DROP COLUMN position')
+    // Replaying 010 over a database that already has its table would fail
+    getDb().exec('DROP TABLE book_device_identity')
     getDb().pragma('user_version = 8')
     closeDb()
 
     const d = getDb()
-    expect(d.pragma('user_version', { simple: true })).toBe(9)
+    expect(d.pragma('user_version', { simple: true })).toBe(10)
     expect(d.prepare('SELECT shelf_id, book_id, position FROM shelf_books').all()).toEqual([
       { shelf_id: 's1', book_id: 'a', position: 0 }
     ])

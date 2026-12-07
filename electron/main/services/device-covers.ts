@@ -1,7 +1,7 @@
 import { promises as fs } from 'fs'
 import { join } from 'path'
 import { nativeImage } from 'electron'
-import { readEmbeddedIdentity } from './mobi-header'
+import { readEmbeddedIdentity, type EmbeddedIdentity } from './mobi-header'
 
 /**
  * The Kindle's cover cache, written by the app.
@@ -163,6 +163,13 @@ export interface CoverWriteInput {
   sourceFile: string
   /** The book's jacket on the share, or null when the book has none. */
   coverPath: string | null
+  /**
+   * The identity already read out of `sourceFile`, when the caller has it — the
+   * send reads it once for both the cover entry's name and its receipt
+   * (`book_device_identity`), so a send opens the file one time. Omitted, the
+   * file is read here; `null` means the caller tried and could not.
+   */
+  identity?: EmbeddedIdentity | null
 }
 
 /** Why a send wrote nothing. Both are ordinary, and neither is an error. */
@@ -208,7 +215,10 @@ async function writeEntry(dir: string, name: string, bytes: Buffer): Promise<Cov
  * encoded, and a device that refuses the write.
  */
 export async function writeDeviceCover(input: CoverWriteInput): Promise<CoverWriteResult> {
-  const identity = await readEmbeddedIdentity(input.sourceFile).catch(() => null)
+  const identity =
+    input.identity !== undefined
+      ? input.identity
+      : await readEmbeddedIdentity(input.sourceFile).catch(() => null)
   if (!identity?.uuid || !identity.cdetype)
     return { ok: false, kind: 'skipped', reason: 'identity' }
   if (!input.coverPath) return { ok: false, kind: 'skipped', reason: 'cover' }
