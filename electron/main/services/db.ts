@@ -551,7 +551,7 @@ interface OrderBy {
  * unknown-field fallback `shelf_added` does.
  */
 function orderClause(
-  sort: BookSort = { field: 'title', direction: 'asc' },
+  sort: BookSort = { field: 'title', direction: 'asc' }, // NOSONAR S7737: BookSort's fields are both required, so no partial object can miss a merge
   tablePrefix = '',
   shelfId?: string
 ): OrderBy {

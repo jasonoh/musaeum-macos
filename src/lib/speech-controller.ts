@@ -523,7 +523,7 @@ export class SpeechController implements PlayerSource {
     try {
       for (;;) {
         let stepped: Promise<'moved' | 'failed'>
-        try {
+        try /* NOSONAR S4822: the try catches a synchronous throw from step(); a rejection is handled by .then's onRejected */ {
           stepped = step().then(
             () => 'moved' as const,
             () => 'failed' as const
