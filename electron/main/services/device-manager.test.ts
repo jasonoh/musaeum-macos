@@ -6,7 +6,16 @@ import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import { mobiFile } from '../../../test/helpers/mobi'
-import { closeDb, getDeviceFileIdentities, insertBook, putBookDeviceIdentity } from './db'
+import {
+  closeDb,
+  getBackfillExamined,
+  getDb,
+  getDeviceFileIdentities,
+  insertBook,
+  logDeviceTransfer,
+  putBackfillExamined,
+  putBookDeviceIdentity
+} from './db'
 import { setCoverEncoderForTests } from './device-covers'
 import {
   deviceFileOwners,
@@ -1393,7 +1402,7 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
       noteSentFile(DEVICE, 'a', `${OLD}.azw3`)
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
       expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
 
@@ -1418,7 +1427,7 @@ describe('on-device presence', () => {
     it('reaches the cover pass and removal through the one match rule (AC2)', async () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       expect(deviceFileOwners(DEVICE).map((o) => [o.path, o.bookId])).toEqual([
@@ -1433,8 +1442,8 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
       insertBook(makeBook('b', 'Zxq Other Title'))
-      putBookDeviceIdentity('a', U1)
-      putBookDeviceIdentity('b', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
+      putBookDeviceIdentity('b', U1, 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual([])
@@ -1448,7 +1457,7 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
       insertBook(makeBook('b', 'Zxq Other Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
@@ -1458,7 +1467,7 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       await sentCopy('Zxq Some Other Book.azw3', U1, 'Zxq Some Other Book')
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual([])
@@ -1471,7 +1480,7 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       await sentCopy(`copies/${OLD}.mobi`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
@@ -1486,7 +1495,7 @@ describe('on-device presence', () => {
       await sentCopy(`${OLD}.azw3`, U1)
       await sentCopy('Zxq Another Copy.azw3', U2, 'Zxq Another Copy')
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
@@ -1498,9 +1507,9 @@ describe('on-device presence', () => {
     it('never credits a file that carries no 113, whatever a book’s receipt says (AC7)', async () => {
       await sentCopy(`${OLD}.azw3`, undefined)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       // An empty receipt is unrepresentable, so it cannot be what matches this
-      putBookDeviceIdentity('a', '')
+      putBookDeviceIdentity('a', '', 'sent')
       await poll()
 
       expect(getOnDeviceBookIds(DEVICE)).toEqual([])
@@ -1509,7 +1518,7 @@ describe('on-device presence', () => {
     it('matches a NUL-padded device value against the unpadded receipt (AC10)', async () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       // The premise: the device value really is stored padded
@@ -1523,7 +1532,7 @@ describe('on-device presence', () => {
     it('stops crediting a file the device no longer holds (AC11)', async () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
       expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
 
@@ -1536,7 +1545,7 @@ describe('on-device presence', () => {
     it('does not let a removal take a file the device lost before the header cache caught up (AC11)', async () => {
       await sentCopy(`${OLD}.azw3`, U1)
       insertBook(makeBook('a', 'Zxq New Title'))
-      putBookDeviceIdentity('a', U1)
+      putBookDeviceIdentity('a', U1, 'sent')
       await poll()
 
       // Gone from the volume, and no poll has pruned the cached header yet: the
@@ -1555,8 +1564,8 @@ describe('on-device presence', () => {
       await putOnDevice('Kindle', 'Zxq Second Book.azw3', mobiFile({ title: 'Zxq Second Book' }))
       insertBook(makeBook('a', 'Zxq Plain Book'))
       insertBook(makeBook('b', 'Zxq Second Book'))
-      putBookDeviceIdentity('a', U1)
-      putBookDeviceIdentity('c', 'ident-unplaced')
+      putBookDeviceIdentity('a', U1, 'sent')
+      putBookDeviceIdentity('c', 'ident-unplaced', 'sent')
 
       await poll()
       // One header open per device file, as before this arm existed
@@ -1568,6 +1577,282 @@ describe('on-device presence', () => {
       getOnDeviceBookIds(DEVICE)
       await removeBookFromDevice('b', DEVICE)
       expect(opens).toBe(2)
+    })
+
+    describe('the backfill pass', () => {
+      const AUTH = 'Zxq Author'
+      // Full-length identities: a cover entry is named from the raw value, so a
+      // padded 9-character one would put NULs in the name this test spells out
+      const BIG1 = '5f8e82e4-671f-46b8-9d7c-808c2755dc8b'
+      const BIG2 = '1b3e27dc-8ba1-4c74-9920-838a02c3c444'
+      const ENTRY_BIG1 = 'thumbnail_5f8e82e4-671f-46b8-9d7c-808c2755dc8b_EBOK_portrait.jpg'
+
+      let share: string
+      let shareCalls: string[]
+      let log: { mock: { calls: unknown[][] } }
+
+      beforeEach(() => {
+        share = mkdtempSync(join(tmpdir(), 'musaeum-share-'))
+        shareCalls = []
+        vi.mocked(nas.getLibraryRoot).mockReturnValue(share)
+        const onShare = (p: unknown): boolean => String(p).startsWith(share)
+        const open = fs.open
+        const readdir = fs.readdir as unknown as (p: unknown, o?: unknown) => Promise<unknown>
+        const stat = fs.stat as unknown as (p: unknown, o?: unknown) => Promise<unknown>
+        vi.spyOn(fs, 'open').mockImplementation(((p: never, flags?: never) => {
+          if (onShare(p)) shareCalls.push(`open ${String(p)}`)
+          return open(p, flags)
+        }) as typeof fs.open)
+        vi.spyOn(fs, 'readdir').mockImplementation(((p: never, o?: never) => {
+          if (onShare(p)) shareCalls.push(`readdir ${String(p)}`)
+          return readdir(p, o)
+        }) as typeof fs.readdir)
+        vi.spyOn(fs, 'stat').mockImplementation(((p: never, o?: never) => {
+          if (onShare(p)) shareCalls.push(`stat ${String(p)}`)
+          return stat(p, o)
+        }) as typeof fs.stat)
+        log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+      })
+
+      afterEach(() => {
+        rmSync(share, { recursive: true, force: true })
+      })
+
+      /** A retitled book that was sent as azw3, with its library file carrying `uuid`. */
+      async function sentBook(id: string, title: string, uuid: string | null): Promise<void> {
+        insertBook({
+          ...makeBook(id, title),
+          author: AUTH,
+          formats: ['epub', 'azw3'],
+          fileSizeBytes: 1000,
+          coverFullPath: 'cover_full.jpg'
+        })
+        const dir = join(share, 'books', id)
+        await fs.mkdir(dir, { recursive: true })
+        await fs.writeFile(
+          join(dir, 'whatever it was renamed to.azw3'),
+          mobiFile({ title: OLD, author: AUTH, uuid: uuid ?? undefined, cdetype: 'EBOK' })
+        )
+        await fs.writeFile(join(dir, 'cover_full.jpg'), 'not an image — the codec is swapped')
+        logDeviceTransfer(id, DEVICE, 'Kindle', 'azw3')
+      }
+
+      /** A copy as the device holds it: the title and author it was sent with. */
+      async function deviceCopy(relPath: string, uuid: string, title: string = OLD): Promise<void> {
+        await putOnDevice(
+          'Kindle',
+          relPath,
+          mobiFile({ title, author: AUTH, uuid, cdetype: 'EBOK' })
+        )
+      }
+
+      const lines = (needle: string): string[] =>
+        log.mock.calls.map(([m]) => String(m)).filter((m) => m.includes(needle))
+      const backfills = (): string[] => lines('backfill on')
+
+      /** Let whatever is still running settle, for an assertion that nothing happened. */
+      async function quiet(): Promise<void> {
+        await new Promise((r) => setTimeout(r, 60))
+        await poll()
+      }
+
+      const sources = (): [string, string][] =>
+        (
+          getDb().prepare('SELECT book_id, source FROM book_device_identity').all() as {
+            book_id: string
+            source: string
+          }[]
+        ).map((r) => [r.book_id, r.source])
+
+      it('reads the retitled book’s stray copy as the book’s, and removal takes both (AC1, AC7)', async () => {
+        await sentBook('a', 'Zxq New Title', U1)
+        // The Nerd Reich's shape: two byte-identical copies, one under each title
+        await deviceCopy(`${OLD}.azw3`, U1)
+        await deviceCopy('Zxq New Title.azw3', U1)
+        // The share is away for the first connect
+        vi.mocked(nas.isOnline).mockReturnValue(false)
+
+        await poll()
+        await quiet()
+
+        // Before: present by the filename arm alone, and removal would take one file
+        expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+        expect(deviceFileOwners(DEVICE).map((o) => o.path)).toEqual([
+          devicePath('Zxq New Title.azw3')
+        ])
+        // An offline NAS reads nothing and records nothing, and the pass is not done
+        expect(shareCalls).toEqual([])
+        expect(backfills()).toEqual([])
+        expect(sources()).toEqual([])
+        expect(getBackfillExamined([devicePath(`${OLD}.azw3`)])).toEqual([])
+
+        // The share comes back; the next run of the header pass is what retries it
+        vi.mocked(nas.isOnline).mockReturnValue(true)
+        await putOnDevice('Kindle', 'Zxq Unrelated.pdf')
+        await poll()
+        await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+
+        expect(sources()).toEqual([['a', 'backfill']])
+        expect(
+          deviceFileOwners(DEVICE)
+            .map((o) => o.path)
+            .sort()
+        ).toEqual([devicePath('Zxq New Title.azw3'), devicePath(`${OLD}.azw3`)])
+        expect(await removeBookFromDevice('a', DEVICE)).toEqual({ removed: 2 })
+        expect(await existsOnDevice(`${OLD}.azw3`)).toBe(false)
+        expect(await existsOnDevice('Zxq New Title.azw3')).toBe(false)
+        expect(await existsOnDevice('Zxq Unrelated.pdf')).toBe(true)
+      })
+
+      it('turns a book that read absent into one that is present, with no send on record (AC2)', async () => {
+        await sentBook('a', 'Zxq New Title', U1)
+        await deviceCopy(`${OLD}.azw3`, U1)
+
+        await poll()
+        await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+
+        expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+        expect(sources()).toEqual([['a', 'backfill']])
+        // …and not through the in-memory receipt: it is the identity that finds it
+        // again after the connection ends
+        await restart()
+        expect(getOnDeviceBookIds(DEVICE)).toEqual(['a'])
+      })
+
+      it('leaves a file the match rule already credits alone, and reads nothing for it (AC10)', async () => {
+        await sentBook('a', 'Zxq New Title', U1)
+        // Named for A's title: the filename arm owns it, whatever it carries inside
+        await deviceCopy('Zxq New Title.azw3', U1)
+
+        await poll()
+        await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+
+        expect(shareCalls).toEqual([])
+        expect(backfills()[0]).toContain('0 orphans')
+        expect(sources()).toEqual([])
+      })
+
+      it('credits neither of a backfilled and a sent receipt on one 113 (AC12)', async () => {
+        await sentBook('a', 'Zxq New Title', null)
+        await sentBook('b', 'Zxq Other Title', null)
+        await deviceCopy(`${OLD}.azw3`, U1)
+        putBookDeviceIdentity('a', U1, 'backfill')
+        putBookDeviceIdentity('b', U1, 'sent')
+
+        await poll()
+        await quiet()
+
+        expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+        expect(deviceFileOwners(DEVICE)).toEqual([])
+        await expect(removeBookFromDevice('a', DEVICE)).rejects.toThrow(/is not on/)
+        await expect(removeBookFromDevice('b', DEVICE)).rejects.toThrow(/is not on/)
+        expect(await existsOnDevice(`${OLD}.azw3`)).toBe(true)
+      })
+
+      it('applies the placeholder guard to a backfilled 113 like any other (AC12)', async () => {
+        await sentBook('a', 'Zxq New Title', null)
+        await deviceCopy(`${OLD}.azw3`, U1)
+        await deviceCopy('Zxq Some Other Book.azw3', U1, 'Zxq Some Other Book')
+        putBookDeviceIdentity('a', U1, 'backfill')
+
+        await poll()
+        await quiet()
+
+        expect(getOnDeviceBookIds(DEVICE)).toEqual([])
+        await expect(removeBookFromDevice('a', DEVICE)).rejects.toThrow(/is not on/)
+        expect(await existsOnDevice(`${OLD}.azw3`)).toBe(true)
+      })
+
+      describe('when it runs (AC16)', () => {
+        it('is not run by the poll, and is run once per connection', async () => {
+          await sentBook('a', 'Zxq New Title', U1)
+          await deviceCopy(`${OLD}.azw3`, U1)
+          vi.mocked(nas.isOnline).mockReturnValue(false)
+          await poll()
+          await quiet()
+          vi.mocked(nas.isOnline).mockReturnValue(true)
+
+          // A poll that finds the same file set: the poll reads nothing, so the
+          // pass that was waiting for the share does not start from it
+          await poll()
+          await quiet()
+          expect(backfills()).toEqual([])
+          expect(shareCalls).toEqual([])
+
+          // A changed file set is what runs the header pass, and the pass behind it
+          await putOnDevice('Kindle', 'Zxq Unrelated.pdf')
+          await poll()
+          await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+
+          // …and a later change in the same connection does not run it again
+          await putOnDevice('Kindle', 'Zxq Another Unrelated.pdf')
+          await poll()
+          await quiet()
+          expect(backfills()).toHaveLength(1)
+
+          // A reconnect is a new connection
+          await restart()
+          await vi.waitFor(() => expect(backfills()).toHaveLength(2))
+        })
+      })
+
+      describe('the cover pass behind it (AC17)', () => {
+        it('names the newly attributed file’s entry in the same connect', async () => {
+          await sentBook('a', 'Zxq New Title', BIG1)
+          await deviceCopy(`${OLD}.azw3`, BIG1)
+          const entries = (): Promise<string[]> =>
+            realFs
+              .readdir(join(volumes, 'Kindle', 'system', 'thumbnails'))
+              .catch((): string[] => [])
+
+          await poll()
+          await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+
+          await vi.waitFor(async () => expect(await entries()).toEqual([ENTRY_BIG1]))
+        })
+
+        it('makes no extra cover pass when nothing was written', async () => {
+          // A is present by name (so the cover pass has an owner and logs), and
+          // the stray file carries a 113 the library file does not
+          await sentBook('a', 'Zxq New Title', BIG2)
+          await deviceCopy('Zxq New Title.azw3', BIG1)
+          await deviceCopy(`${OLD}.azw3`, BIG1)
+
+          await poll()
+          await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+          await quiet()
+
+          expect(sources()).toEqual([])
+          expect(lines('covers on')).toHaveLength(1)
+        })
+      })
+
+      it('forgets the examined pairs of files the device no longer holds (AC18)', async () => {
+        await sentBook('a', 'Zxq New Title', BIG2)
+        await deviceCopy('Zxq Keep.azw3', BIG1)
+        await deviceCopy('Zxq Gone.azw3', BIG1)
+        const keep = devicePath('Zxq Keep.azw3')
+        const gone = devicePath('Zxq Gone.azw3')
+        const pair = (path: string): Parameters<typeof putBackfillExamined>[0][0] => ({
+          path,
+          bookId: 'a',
+          size: 1,
+          mtimeMs: 1,
+          bookStamp: '1|azw3',
+          outcome: 'mismatch'
+        })
+        putBackfillExamined([pair(keep), pair(gone)])
+        await poll()
+        await vi.waitFor(() => expect(backfills()).toHaveLength(1))
+        expect(getBackfillExamined([keep, gone])).toHaveLength(2)
+
+        rmSync(join(volumes, 'Kindle/documents', 'Zxq Gone.azw3'))
+        await poll()
+        await quiet()
+
+        expect(getBackfillExamined([gone])).toEqual([])
+        expect(getBackfillExamined([keep]).map((r) => r.path)).toEqual([keep])
+      })
     })
   })
 })
