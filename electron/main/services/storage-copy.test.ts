@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NASState } from '@shared/metadata.types'
+import type { NASState, StorageKind } from '@shared/metadata.types'
 import { smbUrlDetail, storageKindLabel, storageStatusCopy, syncRootNote } from './storage-copy'
 
 /**
@@ -122,7 +122,9 @@ describe('a missing root described as a share', () => {
       message: 'Library offline — browsing from cache, editing disabled. Retrying in 5s.',
       label: 'Offline',
       recovery: 'retry',
-      deleteBlocked: 'The library is offline — reconnect before deleting. Retrying in 5s.'
+      deleteBlocked: 'The library is offline — reconnect before deleting. Retrying in 5s.',
+      saveBlocked: 'The library is offline — reconnect before saving. Retrying in 5s.',
+      actBlocked: 'The library is offline — reconnect before acting. Retrying in 5s.'
     })
   })
 })
@@ -249,6 +251,60 @@ describe('what a delete is told when it cannot run', () => {
 })
 
 /**
+ * The editor's and the selection panel's notices: `deleteBlocked`'s siblings.
+ *
+ * Until 2026-12-06 both surfaces hand-typed the offline sentence, so a folder
+ * that had moved was told to reconnect it. Each case below asserts the verb a
+ * state offers *and* the tail that names the surface's own action, since a
+ * sentence borrowed from the delete dialog would carry the right verb and the
+ * wrong action.
+ */
+describe.each([
+  ['saveBlocked', 'saving'],
+  ['actBlocked', 'acting']
+] as const)('what %s says when the library cannot take a write', (field, action) => {
+  const say = (state: NASState, kind: StorageKind | null, retryMs: number | null) =>
+    storageStatusCopy(state, kind, retryMs)[field]
+
+  it('says nothing when the library can take one', () => {
+    expect(say('connected', 'local', null)).toBeNull()
+  })
+
+  it('sends a folder that has moved to the picker, and never to a reconnect', () => {
+    const blocked = say('missing', 'local', null)
+    expect(blocked).toBe(`The library folder is missing — choose where it went before ${action}.`)
+    expect(blocked).not.toMatch(/reconnect|offline/i)
+  })
+
+  it('keeps "reconnect" for a dropped share, with its retry clause when one is armed', () => {
+    expect(say('disconnected', 'network', null)).toBe(
+      `The library is offline — reconnect before ${action}.`
+    )
+    expect(say('disconnected', 'network', 12_400)).toBe(
+      `The library is offline — reconnect before ${action}. Retrying in 13s.`
+    )
+  })
+
+  it('tells a mid-attempt user to wait, and a library with no folder to choose one', () => {
+    expect(say('reconnecting', 'network', 0)).toBe(
+      `Reconnecting to the library — wait a moment before ${action}.`
+    )
+    const unconfigured = say('unconfigured', null, null)
+    expect(unconfigured).toMatch(/choose where Musaeum should keep your books/)
+    expect(unconfigured).not.toMatch(/reconnect|offline/i)
+  })
+
+  it("names its own action, never the delete dialog's, in every blocked state", () => {
+    for (const state of STATES) {
+      const blocked = say(state, 'local', 5_000)
+      if (blocked === null) continue
+      expect(blocked, state).toMatch(new RegExp(`before ${action}\\.`))
+      expect(blocked, state).not.toBe(storageStatusCopy(state, 'local', 5_000).deleteBlocked)
+    }
+  })
+})
+
+/**
  * The sweep: **no state's copy names a server, from any angle.**
  *
  * Run over the whole matrix rather than over the states this slice happened to
@@ -270,7 +326,9 @@ describe('no state names a server', () => {
       copy.message ?? '',
       copy.label,
       copy.recovery ?? '',
-      copy.deleteBlocked ?? ''
+      copy.deleteBlocked ?? '',
+      copy.saveBlocked ?? '',
+      copy.actBlocked ?? ''
     ].join(' ')
     expect(words).not.toMatch(/NAS|smb|nas\/|server|share/i)
   })

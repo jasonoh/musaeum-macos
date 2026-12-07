@@ -330,7 +330,9 @@ describe('the composed copy', () => {
       recovery: 'locate',
       // Rides the same status the renderer already receives, so the dialogs can
       // render a per-state verb without reading `state` themselves (2026-09-24)
-      deleteBlocked: 'The library folder is missing — choose where it went before deleting.'
+      deleteBlocked: 'The library folder is missing — choose where it went before deleting.',
+      saveBlocked: 'The library folder is missing — choose where it went before saving.',
+      actBlocked: 'The library folder is missing — choose where it went before acting.'
     })
     // Reading 12, inverted: no sentence reaches a user carrying a server's name
     expect(status.copy.message).not.toMatch(/NAS|smb/i)
@@ -350,7 +352,9 @@ describe('the composed copy', () => {
       message: 'Library offline — browsing from cache, editing disabled. Retrying in 5s.',
       label: 'Offline',
       recovery: 'retry',
-      deleteBlocked: 'The library is offline — reconnect before deleting. Retrying in 5s.'
+      deleteBlocked: 'The library is offline — reconnect before deleting. Retrying in 5s.',
+      saveBlocked: 'The library is offline — reconnect before saving. Retrying in 5s.',
+      actBlocked: 'The library is offline — reconnect before acting. Retrying in 5s.'
     })
 
     nas.stopHealthChecks()

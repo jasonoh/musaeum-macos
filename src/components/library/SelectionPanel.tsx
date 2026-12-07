@@ -33,6 +33,9 @@ export function SelectionPanel() {
   const books = useLibraryStore((s) => s.books)
   const online = useNASStore((s) => s.status?.state === 'connected')
   const label = useNASStore((s) => s.status?.copy.label ?? undefined)
+  // The notice under the disabled actions: the main process's sentence for this
+  // state (storage-copy.ts), with the verb the state actually offers
+  const actBlocked = useNASStore((s) => s.status?.copy.actBlocked ?? null)
   const requestShelfPicker = useUIStore((s) => s.requestShelfPicker)
   // A queue's own actions: absent, not disabled, anywhere else
   const activeShelfId = useLibraryStore((s) => s.activeShelfId)
@@ -206,9 +209,7 @@ export function SelectionPanel() {
           <TrashIcon className="h-4 w-4" />
           Delete {count} books…
         </button>
-        {!online && (
-          <p className="text-[12px] text-danger-400">The library is offline — reconnect to act.</p>
-        )}
+        {!online && actBlocked && <p className="text-[12px] text-danger-400">{actBlocked}</p>}
       </div>
     </aside>
   )
