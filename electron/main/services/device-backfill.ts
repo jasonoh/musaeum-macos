@@ -89,7 +89,7 @@ export interface BackfillReport {
 
 /** The book half of an examined pair's key: its size and its formats as a set. */
 export function bookStamp(book: Book): string {
-  return `${book.fileSizeBytes ?? ''}|${[...book.formats].sort().join(',')}`
+  return `${book.fileSizeBytes ?? ''}|${[...book.formats].sort((a, b) => a.localeCompare(b)).join(',')}`
 }
 
 /** The real reader: the cached file found by extension, its header read for the 113. */
