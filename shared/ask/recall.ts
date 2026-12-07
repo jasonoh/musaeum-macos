@@ -242,7 +242,7 @@ export function parseProbe(reply: string | null | undefined): ParsedProbe {
         if (!next || KEY_LINE.test(next)) break
         if (opening.length >= MAX_OPENING_LINES) break
         opening.push(unwrap(next))
-        i = j
+        i = j // NOSONAR S2310: deliberate, the outer loop resumes after the lines this one consumed
       }
       continue
     }

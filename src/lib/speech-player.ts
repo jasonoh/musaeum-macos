@@ -421,7 +421,7 @@ export class SpeechPlayer {
     this.newBlockNext = unit.blockEnd
     const { voice, speed } = this.deps.spec()
     let audio: Promise<TtsAudio>
-    try {
+    try /* NOSONAR S4822: the try catches a synchronous throw from synthesize(); the rejection is handled by the .catch below */ {
       audio = this.deps.synthesize({ text: unit.text, voice, speed })
     } catch (e) {
       audio = Promise.reject(e)

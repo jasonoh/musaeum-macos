@@ -18,8 +18,10 @@ export async function exportToAppleBooks(bookId: string): Promise<void> {
   if (!exportFile) throw new Error('No EPUB or PDF available for this book')
 
   await new Promise<void>((resolve, reject) => {
-    execFile('/usr/bin/open', ['-a', 'Books', join(bookDir, exportFile)], (err) =>
-      err ? reject(err) : resolve()
+    execFile(
+      '/usr/bin/open',
+      ['-a', 'Books', join(bookDir, exportFile)],
+      (err) => (err ? reject(err) : resolve()) // NOSONAR S6671: err is execFile's ExecFileException, an Error, rejected only when non-null
     )
   })
 }
