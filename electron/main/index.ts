@@ -21,7 +21,7 @@ import { registerSettingsHandlers } from './ipc/settings'
 import { registerShelvesHandlers } from './ipc/shelves'
 import { registerThemeHandlers } from './ipc/theme'
 import { resolveBookFile, resolveCoverFile, resolveReflowFile } from './services/book-bytes'
-import { closeDb } from './services/db'
+import { sealDb } from './services/db'
 import { startDeviceDetection, stopDeviceDetection } from './services/device-manager'
 import { broadcast, setMainWindow, subscribe } from './services/events'
 import { bindToNAS, startWatcher, stopWatcher } from './services/file-watcher'
@@ -321,19 +321,22 @@ app.on('window-all-closed', () => {
 // flushes reading position to the NAS — bounded by its own timeout, so a
 // dead share can never wedge quit — and only the second pass (after that
 // settles) stops watchers/timers and closes the database. Ordering matters:
-// flushPendingBeforeQuit must run and settle before closeDb, or the flush's
-// writes reopen a "closed" database (getDb() silently re-migrates) that is
-// about to vanish anyway.
+// flushPendingBeforeQuit must run and settle before the database is sealed.
+// The watcher, device poll and health checks stop first (quiesce), so nothing
+// new starts inside the flush window; sealDb, not closeDb, so a flush that
+// outlives its timeout cannot reopen the database behind teardown.
 app.on(
   'before-quit',
   createBeforeQuitHandler({
-    flush: () => readingState.flushPendingBeforeQuit(),
-    teardown: () => {
+    quiesce: () => {
       stopWatcher()
       stopDeviceDetection()
       nas.stopHealthChecks()
+    },
+    flush: () => readingState.flushPendingBeforeQuit(),
+    teardown: () => {
       sidecar.stop()
-      closeDb()
+      sealDb()
     },
     quit: () => app.quit()
   })

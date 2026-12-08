@@ -43,8 +43,10 @@ const MIGRATIONS: string[] = [
 ]
 
 let db: Database.Database | null = null
+let sealed = false
 
 export function getDb(): Database.Database {
+  if (sealed) throw new Error('database sealed for quit')
   if (!db) {
     const path = join(app.getPath('userData'), 'musaeum.db')
     const opened = new Database(path)
@@ -69,6 +71,20 @@ export function getDb(): Database.Database {
 export function closeDb(): void {
   db?.close()
   db = null
+}
+
+/**
+ * Close the database for the rest of the process: quit's teardown. `closeDb`
+ * alone is not enough there, because `getDb()` opens (and re-migrates) a fresh
+ * connection whenever the handle is null — so a reading-position flush that
+ * outlived its 3s quit timeout reopened the database it was racing teardown
+ * to close. After this, such a late write throws into a promise nothing
+ * awaits any more (`flushPendingBeforeQuit`'s race has already settled), and
+ * the database stays closed.
+ */
+export function sealDb(): void {
+  closeDb()
+  sealed = true
 }
 
 /**
