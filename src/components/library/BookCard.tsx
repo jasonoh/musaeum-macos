@@ -152,6 +152,8 @@ export const BookCard = memo(function BookCard({ book }: { book: Book }) {
     >
       <button
         onClick={(e) => select(book.id, modifiersFrom(e))}
+        // Enter on this button opens the selected book (`useBookNavigation`)
+        data-opens-book
         // Read through `getState` rather than subscribing: nothing on the card
         // renders from the reader, and this one is memoized per book.
         //

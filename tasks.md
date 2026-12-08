@@ -197,7 +197,7 @@ Specs whose work has shipped. The build record is in each document's own _Built_
 **Open tails on landed work** — small, named, and deliberately unbuilt:
 
 - [ ] **The AI panel's third rung (L2, adjacent sections).** Its revival condition fired — the reported book measured `weak` _with_ its section text sent — but L2 answers the opposite question (text the reader has _not_ reached), so folding it into a defect fix would leave both unmeasured. Spec: `docs/superpowers/specs/2026-09-19-reader-ai-panel-design.md`.
-- [ ] **Enter to open** the selected book. Keyboard navigation shipped arrows, Home/End/PageUp/PageDown and Escape; Enter was deliberately left out of the reader slice and should call the same `reader.openBook` action the four existing entry points use.
+- [x] **Enter to open** the selected book — **fixed 2026-12-08 (`fix/enter-opens-book`).** `useBookNavigation`'s window handler calls the same `openBook` the four other entry points use, for the one selected book only (several selected open nothing), and only from the body or a grid card's own button (`data-opens-book`): every other control keeps its Enter, the card's Delete button included. `src/hooks/useBookNavigation.test.tsx` renders it against a real `BookCard`; rules in `docs/invariants/selection-and-keyboard.md`.
 
 ## Deliberately not done (named so they are not re-proposed)
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useLibraryStore } from '@/stores/library.store'
 import { useReaderStore } from '@/stores/reader.store'
-import { useUIStore } from '@/stores/ui.store'
+import { selectedBookId, useUIStore } from '@/stores/ui.store'
 
 /**
  * Keyboard selection and selection-follows-scroll for the library views.
@@ -40,6 +40,23 @@ function scrollTo(el: HTMLElement, top: number): void {
   el.scrollTop = top
 }
 
+/**
+ * Whether an Enter at this target is the library's, to open the selected book.
+ *
+ * Only two places hand Enter to the library: nothing focused (the window's
+ * body, where a click on a list row leaves focus), and a grid card's own
+ * button, marked `data-opens-book` — a click on a card focuses it, and Enter
+ * there must read the book rather than fire the button's native click (which
+ * only re-selects it). Every other control keeps its Enter, the card's own
+ * Delete button included, which is why this is a marker and not "inside a
+ * `[data-book-id]` card".
+ */
+function libraryOwnsEnter(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el?.tagName) return false
+  return el === el.ownerDocument.body || el.hasAttribute('data-opens-book')
+}
+
 /** Exported so the reader's own key handler bails on the same targets. */
 export function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
@@ -59,6 +76,7 @@ export function useBookNavigation({
   const books = useLibraryStore((s) => s.books)
   const cursorId = useUIStore((s) => s.selection.cursor)
   const selectionSize = useUIStore((s) => s.selection.ids.size)
+  const singleId = useUIStore(selectedBookId)
   const selectBook = useUIStore((s) => s.selectBook)
   const extendSelectionTo = useUIStore((s) => s.extendSelectionTo)
   const clearSelection = useUIStore((s) => s.clearSelection)
@@ -132,6 +150,19 @@ export function useBookNavigation({
         clearSelection()
         return
       }
+      if (e.key === 'Enter') {
+        // The selected book, through the same action as the four other ways
+        // in. With several selected there is no one book to read, so Enter
+        // does nothing rather than guess at the cursor.
+        if (!libraryOwnsEnter(e.target)) return
+        // Taken whether or not a book opens: on a focused card the key's
+        // default is the button's click, which re-selects that one card, so a
+        // passed-through Enter would collapse a multi-selection (measured live).
+        e.preventDefault()
+        const book = singleId ? books.find((b) => b.id === singleId) : undefined
+        if (book) useReaderStore.getState().openBook(book)
+        return
+      }
       if (!books.length) return
 
       const last = books.length - 1
@@ -191,6 +222,7 @@ export function useBookNavigation({
     books,
     index,
     selectionSize,
+    singleId,
     selectBook,
     extendSelectionTo,
     clearSelection,
