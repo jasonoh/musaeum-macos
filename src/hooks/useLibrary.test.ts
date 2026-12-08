@@ -13,12 +13,11 @@ import { describe, expect, it } from 'vitest'
  * `src/stores/library.store.test.ts`). What is painted is the running app's.
  */
 const SOURCE = readFileSync(join(process.cwd(), 'src', 'hooks', 'useLibrary.ts'), 'utf8')
-const APP = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8')
 
 describe('shelves:changed (AC23)', () => {
-  it('is subscribed exactly once, in the hook mounted at app root', () => {
+  // That App mounts this hook is decided by rendering App (`src/App.test.tsx`)
+  it('is subscribed in this hook', () => {
     expect(SOURCE).toMatch(/shelves\.onChanged\(/)
-    expect(APP).toMatch(/useLibrary\(\)/)
   })
 
   it('is inside the same subscription list as the other main-process events', () => {
