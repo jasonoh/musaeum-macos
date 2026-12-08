@@ -56,11 +56,6 @@ describe('every trash entry point (AC21)', () => {
     expect(dialog.slice(open, at)).toContain('data-autofocus')
   })
 
-  it('is mounted once, from the app root', () => {
-    // Mounted with no key and no guard, like RemoveFromDeviceDialog: it reads
-    // its target from the store and returns null without one. A second mount
-    // would be two dialogs for one ask.
-    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8')
-    expect(app.match(/<ShelfRemoveDialog \/>/g)?.length).toBe(1)
-  })
+  // That App mounts it once, unconditionally, is decided by rendering App
+  // (`src/App.test.tsx`)
 })

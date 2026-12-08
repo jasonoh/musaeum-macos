@@ -85,7 +85,6 @@ const MENU = join(process.cwd(), 'electron', 'main', 'services', 'menu.ts')
 const COMMANDS = join(process.cwd(), 'src', 'hooks', 'useMenuCommands.ts')
 const API_TYPES = join(process.cwd(), 'src', 'types', 'api.types.ts')
 const TOOLBAR = join(process.cwd(), 'src', 'components', 'layout', 'Toolbar.tsx')
-const APP = join(process.cwd(), 'src', 'App.tsx')
 const LIBRARY_IPC = join(process.cwd(), 'electron', 'main', 'ipc', 'library.ts')
 
 /** The submenu's own source, so an assertion about it can't be satisfied by an
@@ -149,9 +148,9 @@ describe('the Add Books control (AC17) — one menu, two on-ramps', () => {
 
   it('opens the wizard the app actually renders for that modal', () => {
     expect(toolbar).toMatch(/openModal\('migration'\)/)
-    // Read-only: the toolbar's second item is only real if this is how the
-    // wizard is mounted (design D4 — the same modal the empty view opens)
-    expect(readFileSync(APP, 'utf8')).toMatch(/modal === 'migration' && <MigrationWizard/)
+    // The toolbar's second item is only real if this is how the wizard is
+    // mounted (design D4 — the same modal the empty view opens); that half is
+    // decided by rendering App (`src/App.test.tsx`)
   })
 
   it('is its own control, with no store holding the menu open', () => {

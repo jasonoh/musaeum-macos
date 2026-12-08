@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThemeView } from '@shared/theme.types'
 import { tokensToCssVars } from '@/lib/theme/css'
 import { useThemeStore } from '@/stores/theme.store'
+import { useUIStore } from '@/stores/ui.store'
 import { TOKENS, themeView } from '../test/helpers/theme'
 import App from './App'
 
@@ -14,6 +15,12 @@ import App from './App'
  * root component calls the hook at all. Without the call, a theme picked after
  * launch never reaches the window — and before this file nothing in the suite
  * noticed its removal (typecheck catches only a call deleted without its import).
+ *
+ * The same holds for the other root mounts the suite relies on: `useLibrary` and
+ * `useBookDrag` (whose own cases test the hook, not that anything calls it), the
+ * one `ShelfRemoveDialog`, and the wizard the toolbar's "Migrate from Calibre…"
+ * opens. Those four stubs are spies so the second `describe` can count them;
+ * before it, source walks read `App.tsx` as text for the same claims.
  *
  * Every other child and hook of `App` is replaced by a factory that never loads
  * the real module, so nothing here depends on what they read from `window.Musaeum`
@@ -58,7 +65,18 @@ const STUBBED = [
 
 // `vi.mock` is hoisted above the imports and takes only literal paths, so the
 // list above cannot drive it; it is the record the drift case checks.
-const { none } = vi.hoisted(() => ({ none: (): null => null }))
+const { none, spies } = vi.hoisted(() => {
+  const none = (): null => null
+  return {
+    none,
+    spies: {
+      useLibrary: vi.fn(none),
+      useBookDrag: vi.fn(none),
+      ShelfRemoveDialog: vi.fn(none),
+      MigrationWizard: vi.fn(none)
+    }
+  }
+})
 vi.mock('@/components/layout/Sidebar', () => ({ Sidebar: none }))
 vi.mock('@/components/layout/Toolbar', () => ({ Toolbar: none }))
 vi.mock('@/components/layout/StatusBar', () => ({ StatusBar: none }))
@@ -76,19 +94,23 @@ vi.mock('@/components/library/RemoveBooksFromDeviceDialog', () => ({
   RemoveBooksFromDeviceDialog: none
 }))
 vi.mock('@/components/library/ShelfPicker', () => ({ ShelfPicker: none }))
-vi.mock('@/components/library/ShelfRemoveDialog', () => ({ ShelfRemoveDialog: none }))
+vi.mock('@/components/library/ShelfRemoveDialog', () => ({
+  ShelfRemoveDialog: spies.ShelfRemoveDialog
+}))
 vi.mock('@/components/library/SelectionPanel', () => ({ SelectionPanel: none }))
 vi.mock('@/components/metadata/ConflictQueue', () => ({ ConflictQueue: none }))
-vi.mock('@/components/migration/MigrationWizard', () => ({ MigrationWizard: none }))
+vi.mock('@/components/migration/MigrationWizard', () => ({
+  MigrationWizard: spies.MigrationWizard
+}))
 vi.mock('@/components/reader/ReaderView', () => ({ ReaderView: none }))
 vi.mock('@/components/settings/SettingsModal', () => ({ SettingsModal: none }))
 vi.mock('@/components/shared/NASStatusBanner', () => ({ NASStatusBanner: none }))
 vi.mock('@/components/shared/Toasts', () => ({ Toasts: none }))
 vi.mock('@/hooks/useAi', () => ({ useAi: none }))
-vi.mock('@/hooks/useBookDrag', () => ({ useBookDrag: none }))
+vi.mock('@/hooks/useBookDrag', () => ({ useBookDrag: spies.useBookDrag }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: none }))
 vi.mock('@/hooks/useDragDrop', () => ({ useDragDrop: none }))
-vi.mock('@/hooks/useLibrary', () => ({ useLibrary: none }))
+vi.mock('@/hooks/useLibrary', () => ({ useLibrary: spies.useLibrary }))
 vi.mock('@/hooks/useMenuCommands', () => ({ useMenuCommands: none }))
 vi.mock('@/hooks/useNASStatus', () => ({ useNASStatus: none }))
 vi.mock('@/hooks/usePythonEnv', () => ({ usePythonEnv: none }))
@@ -105,6 +127,8 @@ beforeEach(() => {
   broadcast = null
   unsubscribe.mockClear()
   themeChanged.mockClear()
+  for (const spy of Object.values(spies)) spy.mockClear()
+  useUIStore.setState({ modal: null })
   document.documentElement.removeAttribute('style')
   useThemeStore.setState({ view: null })
   vi.stubGlobal('Musaeum', { on: { themeChanged } })
@@ -145,5 +169,36 @@ describe('App mounts useTheme', () => {
     expect(imported.filter(([path]) => path !== '@/hooks/useTheme')).toEqual(
       STUBBED.map(([path, name]) => [path, name])
     )
+  })
+})
+
+describe('App mounts the root hooks and dialogs the rest of the suite assumes', () => {
+  // One render of App is one call of each: a second call site would be a second
+  // subscription (useLibrary's `shelves:changed` reload applied twice) or a
+  // second window listener; none would be a hook whose own cases still pass
+  it('calls useLibrary and useBookDrag once per render', () => {
+    render(<App />)
+    expect(spies.useLibrary).toHaveBeenCalledTimes(1)
+    expect(spies.useBookDrag).toHaveBeenCalledTimes(1)
+  })
+
+  // Mounted with no key and no guard: it reads its target from the store and
+  // returns null without one, so a second mount would be two dialogs for one ask
+  it('renders one ShelfRemoveDialog, unconditionally', () => {
+    render(<App />)
+    expect(spies.ShelfRemoveDialog).toHaveBeenCalledTimes(1)
+  })
+
+  // The toolbar's second Add Books item opens `modal: 'migration'`
+  // (`add-books.test.ts`); it is only real if that is how the wizard is mounted
+  it('renders the migration wizard for the migration modal, and only then', () => {
+    render(<App />)
+    expect(spies.MigrationWizard).not.toHaveBeenCalled()
+
+    act(() => useUIStore.getState().openModal('settings'))
+    expect(spies.MigrationWizard).not.toHaveBeenCalled()
+
+    act(() => useUIStore.getState().openModal('migration'))
+    expect(spies.MigrationWizard).toHaveBeenCalled()
   })
 })

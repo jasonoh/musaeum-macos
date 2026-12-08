@@ -9,11 +9,11 @@ import { describe, expect, it } from 'vitest'
  * window listener cannot be fired at a real window. What is asserted is the
  * shape the mechanism needs — the clear is on the **window**, because the
  * source element cannot be trusted to be alive at the end (both views are
- * virtualized), and the hook is mounted exactly once. The slot's own behavior
- * is `src/lib/book-drag.test.ts`; the live half is the CDP probe.
+ * virtualized). That App mounts the hook exactly once is `src/App.test.tsx`'s;
+ * the slot's own behavior is `src/lib/book-drag.test.ts`; the live half is the
+ * CDP probe.
  */
 const SOURCE = readFileSync(join(process.cwd(), 'src', 'hooks', 'useBookDrag.ts'), 'utf8')
-const APP = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8')
 
 describe('useBookDrag clears the payload on the window', () => {
   it('listens for both ends of a drag, and cleans both up', () => {
@@ -28,8 +28,5 @@ describe('useBookDrag clears the payload on the window', () => {
     expect(SOURCE).toMatch(/clearDragPayload\(\)/)
   })
 
-  it('is mounted once, in App, beside the other window drag listener', () => {
-    expect(APP.match(/useBookDrag\(\)/g)).toHaveLength(1)
-    expect(APP).toMatch(/useDragDrop\(\)\s*\n\s*useBookDrag\(\)/)
-  })
+  // That App mounts it once is decided by rendering App (`src/App.test.tsx`)
 })
