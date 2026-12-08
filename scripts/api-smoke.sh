@@ -764,25 +764,45 @@ REFLOW_ID="$(jq -r '[.books[] | select(.reflow.available)][0].id // empty' "$LIB
 if [ -z "$REFLOW_ID" ]; then
   note 'no reflow-eligible book in the first 100; the pass is not exercised'
 else
-  # A bounded poll: 202 means "working, ask again after Retry-After". A 600 s
-  # ceiling, and a 202 still standing at the deadline is a failure, not a pass.
+  # A bounded poll. Two answers mean "ask again after Retry-After": a 202 (a pass
+  # is running) and a 503 busy (the byte budget is spent, rest-api.md). A 503
+  # library offline is not one of them: it ends the poll and fails below. Each
+  # wait is capped at 10 s and at the time left, so a large Retry-After cannot
+  # carry the poll past its 600 s ceiling, and an answer still pending at the
+  # deadline is a failure, not a pass.
   deadline=$((SECONDS + 600))
   started=$SECONDS
   status=000
+  pending=0
+  phase_checked=0
   sequence=""
   while [ "$SECONDS" -lt "$deadline" ]; do
     status=$(request "/api/books/$REFLOW_ID/file?format=reflow")
     sequence="$sequence $status"
-    [ "$status" = 202 ] || break
-    # Once, on the first 202: the poll can run for many iterations
-    [ "$sequence" != " 202" ] || check 'a 202 body names a phase' 'string' "$(jq -r '.phase | type' "$BODY")"
+    pending=0
+    if [ "$status" = 202 ]; then
+      pending=1
+      # Once, on the first 202: the poll can run for many iterations
+      if [ "$phase_checked" = 0 ]; then
+        check 'a 202 body names a phase' 'string' "$(jq -r '.phase | type' "$BODY")"
+        phase_checked=1
+      fi
+    elif [ "$status" = 503 ] && [ "$(jq -r '.error? // empty' "$BODY" 2>/dev/null)" = busy ]; then
+      pending=1
+      sequence="$sequence(busy)"
+    fi
+    [ "$pending" = 1 ] || break
+    left=$((deadline - SECONDS))
+    [ "$left" -gt 0 ] || break
     wait_s="$(as_number "$(header retry-after)")"
     [ "$wait_s" -gt 0 ] || wait_s=2
+    [ "$wait_s" -le 10 ] || wait_s=10
+    [ "$wait_s" -le "$left" ] || wait_s=$left
     sleep "$wait_s"
   done
   note "reflow poll: statuses$sequence, $((SECONDS - started)) s"
-  if [ "$status" = 202 ]; then
-    fail 'the reflow answers within 600 s' 'still 202 at the deadline'
+  if [ "$pending" = 1 ]; then
+    fail 'the reflow answers within 600 s' "still $status at the deadline"
   elif [ "$status" = 422 ]; then
     # A legitimate answer for some PDFs, not a failure of the route
     check 'a refused book says why' 'string' "$(jq -r '.reason | type' "$BODY")"
