@@ -214,6 +214,33 @@ function docPayloads(): Map<string, unknown> {
   return found
 }
 
+/** The ask route's request example (`json request=ask`), parsed afresh on every call. */
+function askExample(): Record<string, unknown> {
+  const block = DOC.match(/```json request=ask\n([\s\S]*?)\n```/)
+  if (!block) throw new Error('docs/rest-api.md has no `json request=ask` block')
+  return JSON.parse(block[1]!) as Record<string, unknown>
+}
+
+/**
+ * The members the ask route's request table names, dotted and sorted: the first
+ * table after the request example whose header cell is `Member`, one backticked
+ * name per row.
+ */
+function askTableMembers(): string[] {
+  const after = DOC.slice(DOC.indexOf('```json request=ask'))
+  const table = after.match(/\n\| Member +\|[^\n]*\n\| -+ \|[^\n]*\n((?:\|[^\n]*\n)+)/)
+  if (!table) throw new Error('docs/rest-api.md has no member table after the ask request example')
+  return table[1]!
+    .trimEnd()
+    .split('\n')
+    .map((row) => {
+      const name = row.match(/^\| `([^`]+)` +\|/)
+      if (!name) throw new Error(`a member row without a backticked name: ${row.slice(0, 60)}`)
+      return name[1]!
+    })
+    .sort()
+}
+
 /** Every object key in a value, dotted — the field list, however nested. */
 function keyPaths(value: unknown, prefix = ''): string[] {
   if (Array.isArray(value)) {
@@ -544,6 +571,33 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
     const block = DOC.match(/```json request=ask\n([\s\S]*?)\n```/)
     expect(block).not.toBeNull()
     expect(parseAskRequest(JSON.parse(block![1]!)).ok).toBe(true)
+  })
+
+  it("the request table names every member the document's example carries, and only those", () => {
+    expect(askTableMembers()).toEqual(keyPaths(askExample()).sort())
+  })
+
+  it('every member the request table names is one the parser reads', () => {
+    // The parser ignores members it does not know (so the contract can grow
+    // without a version bump), which is exactly why "the example parses" cannot
+    // see a member the document promises and the parser drops. An object is the
+    // wrong type for every member, so a member the parser reads refuses it.
+    const unread = askTableMembers().filter((member) => {
+      const body = askExample()
+      const path = member.split('.')
+      let target = body
+      for (const key of path.slice(0, -1)) target = target[key] as Record<string, unknown>
+      target[path.at(-1)!] = { notA: 'value' }
+      return parseAskRequest(body).ok
+    })
+    expect(unread).toEqual([])
+  })
+
+  it('the parser reads no member the request table does not name', () => {
+    const parsed = parseAskRequest(askExample())
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(keyPaths(parsed.request).sort()).toEqual(askTableMembers())
   })
 
   it('carries the ai member on health with the same field list whether or not it is available', () => {
