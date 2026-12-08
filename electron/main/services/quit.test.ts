@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBeforeQuitHandler } from './quit'
 
+/** Enough microtask turns for the handler's chain to reach `quit()`. */
+async function settle() {
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+}
+
 function makeEvent() {
   return { preventDefault: vi.fn() }
 }
@@ -10,6 +15,7 @@ describe('createBeforeQuitHandler', () => {
     const teardown = vi.fn()
     const quit = vi.fn()
     const handler = createBeforeQuitHandler({
+      quiesce: vi.fn(),
       flush: () => new Promise(() => undefined), // never resolves in this test
       teardown,
       quit
@@ -27,15 +33,14 @@ describe('createBeforeQuitHandler', () => {
     const teardown = vi.fn()
     const quit = vi.fn()
     const handler = createBeforeQuitHandler({
+      quiesce: vi.fn(),
       flush: () => Promise.resolve(),
       teardown,
       quit
     })
 
     handler(makeEvent())
-    // flush() resolves on a microtask; let it settle
-    await Promise.resolve()
-    await Promise.resolve()
+    await settle()
 
     expect(quit).toHaveBeenCalledTimes(1)
     expect(teardown).not.toHaveBeenCalled()
@@ -45,11 +50,12 @@ describe('createBeforeQuitHandler', () => {
     const flush = vi.fn(() => new Promise<void>(() => undefined))
     const quit = vi.fn()
     const teardown = vi.fn()
-    const handler = createBeforeQuitHandler({ flush, teardown, quit })
+    const handler = createBeforeQuitHandler({ flush, quiesce: vi.fn(), teardown, quit })
 
     handler(makeEvent())
     const second = makeEvent()
     handler(second)
+    await settle()
 
     expect(flush).toHaveBeenCalledTimes(1)
     expect(second.preventDefault).toHaveBeenCalledTimes(1)
@@ -61,14 +67,14 @@ describe('createBeforeQuitHandler', () => {
     const teardown = vi.fn()
     const quit = vi.fn()
     const handler = createBeforeQuitHandler({
+      quiesce: vi.fn(),
       flush: () => Promise.resolve(),
       teardown,
       quit
     })
 
     handler(makeEvent())
-    await Promise.resolve()
-    await Promise.resolve()
+    await settle()
     expect(quit).toHaveBeenCalledTimes(1)
 
     // Electron re-fires before-quit because quit() was called from inside
@@ -86,6 +92,7 @@ describe('createBeforeQuitHandler', () => {
     const teardown = vi.fn()
     let quitCalls = 0
     const handler = createBeforeQuitHandler({
+      quiesce: vi.fn(),
       flush: () => Promise.resolve(),
       teardown,
       // A pathological quit() that (unrealistically) re-invokes the handler
@@ -97,8 +104,7 @@ describe('createBeforeQuitHandler', () => {
     })
 
     handler(makeEvent())
-    await Promise.resolve()
-    await Promise.resolve()
+    await settle()
 
     // The guard flips to true before quit() is invoked, so even a
     // self-re-entrant quit() only ever reaches the teardown branch.
@@ -112,18 +118,62 @@ describe('createBeforeQuitHandler', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const handler = createBeforeQuitHandler({
+        quiesce: vi.fn(),
         flush: () => Promise.reject(new Error('NAS write failed')),
         teardown,
         quit
       })
 
       handler(makeEvent())
-      await Promise.resolve()
-      await Promise.resolve()
-      await Promise.resolve()
+      await settle()
 
       expect(quit).toHaveBeenCalledTimes(1)
       expect(errorSpy).toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('stops new work before the flush starts, and only once', async () => {
+    const order: string[] = []
+    const handler = createBeforeQuitHandler({
+      quiesce: () => order.push('quiesce'),
+      flush: async () => {
+        order.push('flush')
+      },
+      teardown: () => order.push('teardown'),
+      quit: () => order.push('quit')
+    })
+
+    handler(makeEvent())
+    handler(makeEvent()) // a second ⌘Q inside the window
+    await settle()
+
+    expect(order).toEqual(['quiesce', 'flush', 'quit'])
+  })
+
+  /**
+   * `flushing` is already true when `flush` is called. A synchronous throw
+   * that escaped the handler left it true with `flushed` still false, so
+   * every later ⌘Q took the early return and the app could never quit.
+   */
+  it('still quits when flush throws synchronously', async () => {
+    const quit = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const handler = createBeforeQuitHandler({
+        quiesce: vi.fn(),
+        flush: () => {
+          throw new Error('sync boom')
+        },
+        teardown: vi.fn(),
+        quit
+      })
+
+      expect(() => handler(makeEvent())).not.toThrow()
+      await settle()
+
+      expect(quit).toHaveBeenCalledTimes(1)
     } finally {
       errorSpy.mockRestore()
     }

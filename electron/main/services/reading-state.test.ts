@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import { readCatalog, writeCatalog } from './catalog'
-import { closeDb, getBook, insertBook, updateBook } from './db'
+import { closeDb, getBook, insertBook, setReadingState, updateBook } from './db'
 import * as librarySync from './library-sync'
 import * as nas from './nas-manager'
 import {
@@ -281,6 +281,63 @@ describe('flushPending', () => {
     await flushPending()
 
     expect(getBook('b-latest')?.readingState?.updatedAt).toBe(new Date(12_000).toISOString())
+  })
+
+  /**
+   * Adoption reconciles a newer position from the other machine into SQLite
+   * without touching the parked queue. Replaying the stale parked report over
+   * it put this machine's older page back, under its own older stamp.
+   */
+  it('skips a parked report that a newer position in SQLite has superseded', async () => {
+    await seed('b-adopted')
+    await saveProgress(
+      { bookId: 'b-adopted', position: 'p-ours', percent: 0.1, final: false },
+      1_000
+    )
+    const theirs = new Date(50_000).toISOString()
+    setReadingState('b-adopted', { position: 'p-theirs', percent: 0.4, updatedAt: theirs })
+
+    await flushPending()
+
+    expect(getBook('b-adopted')?.readingState).toMatchObject({
+      position: 'p-theirs',
+      updatedAt: theirs
+    })
+  })
+
+  /**
+   * A reader's last report can arrive while the quit flush is awaiting a
+   * write. The flush used to snapshot the queue once, so a report that parked
+   * after the snapshot was never written to the NAS.
+   */
+  it('writes a report that parked while the flush was running', async () => {
+    await seed('b-first')
+    await saveProgress({ bookId: 'b-first', position: 'p1', percent: 0.1, final: false }, 1_000)
+    const late = await seed('b-late')
+    await saveProgress({ bookId: 'b-late', position: 'p0', percent: 0.05, final: true }, 1_000)
+
+    const flushing = flushPending() // suspended in b-first's metadata.json write
+    // Inside the 30s throttle, so this parks synchronously rather than writing
+    await saveProgress({ bookId: 'b-late', position: 'p-late', percent: 0.2, final: false }, 2_000)
+    await flushing
+
+    expect((await readJson(late)).reading_state.position).toBe('p-late')
+  })
+
+  /**
+   * The replay is a final report, and a final report clears the book's parked
+   * entry once its write lands. A newer report for the same book that parked
+   * during that write is not the replay's to clear.
+   */
+  it("keeps a newer report that parked during its own book's replay", async () => {
+    const dir = await seed('b-same')
+    await saveProgress({ bookId: 'b-same', position: 'p1', percent: 0.1, final: false }, 1_000)
+
+    const flushing = flushPending() // suspended in b-same's own replay write
+    await saveProgress({ bookId: 'b-same', position: 'p2', percent: 0.2, final: false }, 2_000)
+    await flushing
+
+    expect((await readJson(dir)).reading_state.position).toBe('p2')
   })
 
   it('waits for the catalog write, not just metadata.json', async () => {

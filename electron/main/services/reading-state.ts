@@ -134,7 +134,11 @@ export async function saveProgress(
 
   if (report.final) {
     librarySync.updateCatalogFields([updated], READING_FIELDS)
-    pending.delete(report.bookId)
+    // Only what this report covers: a newer report may have parked while the
+    // write above was awaited (the flush's replay of an older one, say), and
+    // deleting it would strand that position with no flush left to see it.
+    const parked = pending.get(report.bookId)
+    if (parked && parked.at <= now) pending.delete(report.bookId)
   } else {
     pending.set(report.bookId, { report, at: now })
   }
@@ -152,9 +156,24 @@ export async function saveProgress(
  * rejects, so a dead share still costs at most that one bound.
  */
 export async function flushPending(): Promise<void> {
+  // Two rounds: the second takes what parked during the first one's awaits (a
+  // reader's last report racing quit), which would otherwise be stranded. Not
+  // a loop until empty: offline, every replay parks itself again.
+  for (let round = 0; round < 2 && pending.size > 0; round++) {
+    await replayParked()
+  }
+  await librarySync.flushPendingWrites()
+}
+
+async function replayParked(): Promise<void> {
   const parked = [...pending.values()]
   pending.clear()
   for (const { report, at } of parked) {
+    // Superseded: SQLite already holds a newer position (adoption brought one
+    // from the other machine, or a newer report landed during an earlier
+    // await). Replaying would put the older one back, newer stamp lost.
+    const current = db.getBook(report.bookId)?.readingState
+    if (current && Date.parse(current.updatedAt) > at) continue
     // `advanceStatus: false` — a replayed report is not news about the status.
     // Its status implication was already applied when it first arrived (every
     // report runs `nextReadStatus`, whatever the write tier: the branch above
@@ -167,7 +186,6 @@ export async function flushPending(): Promise<void> {
     // a parked position outrank a newer one from another machine.
     await saveProgress({ ...report, final: true }, at, false)
   }
-  await librarySync.flushPendingWrites()
 }
 
 /**
