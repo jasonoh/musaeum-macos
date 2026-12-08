@@ -1,5 +1,7 @@
 # eBook Library Manager — Full Requirements Document
 
+> **Historical (annotated 2026-12-08).** This is the original product spec, kept as the record of _why_ the pieces are shaped the way they are. It is not maintained: the architecture lives in `docs/architecture.md`, the data contracts in `docs/data-contracts.md`, and the decisions since in `CLAUDE.md` and `docs/invariants/`. Where this document disagrees with those, they win.
+
 ## Document Metadata
 ```
 Project:  Musaeum (working title)
