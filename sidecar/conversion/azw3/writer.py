@@ -95,7 +95,9 @@ def fit_image(data: bytes, media_type: str) -> tuple[bytes, str | None]:
     while True:
         out = io.BytesIO()
         image.save(out, "JPEG", quality=85)
-        if out.tell() <= MAX_IMAGE_BYTES or min(image.size) < 64:
+        # The long side decides when to give up: a wide strip's short side starts under 64, and
+        # stopping on it returned a JPEG several times the cap.
+        if out.tell() <= MAX_IMAGE_BYTES or max(image.size) < 64:
             return out.getvalue(), "image/jpeg"
         image = image.resize((max(1, int(image.width * 0.8)), max(1, int(image.height * 0.8))))
 

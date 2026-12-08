@@ -113,6 +113,12 @@ def test_css_is_ascii_and_embedded_fonts_are_dropped_with_a_warning():
     assert warnings == ["s.css: dropped @font-face rules (embedded fonts are out of scope)"]
 
 
+def test_a_stylesheet_with_a_bom_keeps_its_first_rule():
+    # Read as text, the BOM became `\FEFF ` glued to the first selector, and the device dropped that rule.
+    flow, _ = css_flow("s.css", b"\xef\xbb\xbfp { text-indent: 2em }\nh1 { x: 1 }")
+    assert flow == b"p { text-indent: 2em }\nh1 { x: 1 }"
+
+
 # --- final review: malformed publisher markup must keep its text, and links/anchors must stay honest
 
 
