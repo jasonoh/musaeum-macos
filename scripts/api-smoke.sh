@@ -226,8 +226,10 @@ check 'the payload counts the cache' 'number' "$(jq -r '.books | type' "$BODY")"
 check 'the payload names the library state' 'one-of-two' \
   "$(jq -r 'if (.library == "online" or .library == "offline") then "one-of-two" else .library end' "$BODY")"
 check 'the payload carries the ai member' 'boolean' "$(jq -r '.ai.available | type' "$BODY")"
-check 'the ai member never carries a key' 'no-key' \
-  "$(jq -r 'if (.ai | has("apiKey") or has("hasKey")) then "leaked-key" else "no-key" end' "$BODY")"
+# "Never the key" is checked as an allowlist, not as a list of forbidden names: a
+# key leaked under any name is a sixth member, and a sixth member fails here.
+check 'the ai member carries its five documented members and nothing else (never a key)' \
+  'available,host,isLocal,model,reason' "$(jq -r '.ai | keys | join(",")' "$BODY")"
 # Kept for the ask section below: a preview is answered 200 with a model set and
 # 503 without one, and the two branches are different checks.
 AI_AVAILABLE="$(jq -r '.ai.available' "$BODY")"
