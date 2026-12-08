@@ -1,5 +1,6 @@
 """The parts of an EPUB the KF8 writer needs: reading order, members, cover, TOC and guide."""
 
+import codecs
 import posixpath
 import re
 import zipfile
@@ -108,12 +109,48 @@ def read_epub(path: str) -> Epub:
     return Epub(extract_epub_metadata(path), spine, files, media_types, cover, toc, guide, warnings)
 
 
+def decode_text(data: bytes) -> str:
+    """Text from bytes, for markup and stylesheets alike. A BOM or an XML declaration is authoritative; otherwise valid UTF-8 is UTF-8.
+
+    A `<meta charset>` is only a hint, and publishers get it wrong (a file declaring
+    iso-8859-1 over UTF-8 bytes is common), so it is used only for bytes that are not
+    valid UTF-8, with Windows-1252 as the last resort.
+    """
+    if data.startswith(codecs.BOM_UTF8):
+        return data[3:].decode("utf-8", "replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", "replace")
+    head = data[:1024].decode("ascii", "replace")
+    declared = re.search(r"""<\?xml[^>]*encoding=["']([\w.:-]+)""", head)
+    if declared:
+        try:
+            return data.decode(declared.group(1), "replace")
+        except LookupError:
+            pass
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    meta = re.search(r"""<meta[^>]*charset=["']?([\w.:-]+)""", head, re.IGNORECASE)
+    try:
+        return data.decode(meta.group(1) if meta else "cp1252", "replace")
+    except LookupError:
+        return data.decode("cp1252", "replace")
+
+
+def markup_text(data: bytes) -> str:
+    """A markup file as text for a parser: decoded, with no BOM and no XML declaration (lxml refuses a str that keeps one)."""
+    return re.sub(r"^\s*<\?xml[^>]*\?>", "", decode_text(data).lstrip("\ufeff"))
+
+
 def _nav_toc(items: dict[str, tuple[str, str, str]], files: dict[str, bytes], warnings: list[str]) -> list[TocEntry]:
     nav_path = next((p for p, _, props in items.values() if "nav" in props.split() and p in files), None)
     if nav_path is None:
         return []
     try:
-        doc = lxml.html.document_fromstring(files[nav_path])
+        # Decoded first: handed bytes with no XML declaration, lxml's HTML parser reads them as
+        # Latin-1, and every non-ASCII title came out mojibake.
+        doc = lxml.html.document_fromstring(markup_text(files[nav_path]))
         nav = next((n for n in doc.iter("nav") if n.get("epub:type") == "toc"), None)
         ol = nav.find(".//ol") if nav is not None else None
         return _nav_list(ol, nav_path) if ol is not None else []

@@ -171,6 +171,14 @@ def test_images_over_128_kib_or_of_other_types_become_smaller_jpegs():
     assert fit_image(small, "image/jpeg") == (small, "image/jpeg")
 
 
+def test_a_wide_strip_is_shrunk_under_the_cap_too():
+    # Its short side starts under 64 px, and the shrink loop used to give up on that.
+    strip = io.BytesIO()
+    Image.effect_noise((12_000, 60), 100).convert("RGB").save(strip, "PNG")
+    data, mime = fit_image(strip.getvalue(), "image/png")
+    assert mime == "image/jpeg" and len(data) <= MAX_IMAGE_BYTES
+
+
 def test_write_leaves_the_file_and_no_temp(book, tmp_path):
     target = tmp_path / "out.azw3"
     conversion = write_azw3(str(book), str(target))

@@ -7,7 +7,6 @@ measured in a kindlegen file — so a text record cut at exactly 4,096 bytes can
 never split a character (spec, *Device experiments*).
 """
 
-import codecs
 import html
 import re
 from dataclasses import dataclass, field
@@ -18,7 +17,7 @@ from urllib.parse import urlparse
 import lxml.html
 from lxml import etree
 
-from .epub import resolve
+from .epub import decode_text, markup_text, resolve
 
 BASE32 = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
 XHTML_NS = "http://www.w3.org/1999/xhtml"
@@ -88,35 +87,6 @@ class Aids:
         return value
 
 
-def _decode(data: bytes) -> str:
-    """Text from bytes. A BOM or an XML declaration is authoritative; otherwise valid UTF-8 is UTF-8.
-
-    A `<meta charset>` is only a hint, and publishers get it wrong (a file declaring
-    iso-8859-1 over UTF-8 bytes is common), so it is used only for bytes that are not
-    valid UTF-8, with Windows-1252 as the last resort.
-    """
-    if data.startswith(codecs.BOM_UTF8):
-        return data[3:].decode("utf-8", "replace")
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return data.decode("utf-16", "replace")
-    head = data[:1024].decode("ascii", "replace")
-    declared = re.search(r"""<\?xml[^>]*encoding=["']([\w.:-]+)""", head)
-    if declared:
-        try:
-            return data.decode(declared.group(1), "replace")
-        except LookupError:
-            pass
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        pass
-    meta = re.search(r"""<meta[^>]*charset=["']?([\w.:-]+)""", head, re.IGNORECASE)
-    try:
-        return data.decode(meta.group(1) if meta else "cp1252", "replace")
-    except LookupError:
-        return data.decode("cp1252", "replace")
-
-
 def _normalize(root: etree._Element) -> None:
     """Plain tag names; no namespaced attributes (epub:type and friends); no `aid` of the source's own."""
     for el in root.iter():
@@ -140,7 +110,7 @@ def _normalize(root: etree._Element) -> None:
 
 def _parse(data: bytes, warnings: list[str], path: str) -> etree._Element:
     """Strict XML when the file is well-formed; otherwise a real HTML parse, never a lossy recovery."""
-    text = re.sub(r"^\s*<\?xml[^>]*\?>", "", _decode(data).lstrip("\ufeff"))
+    text = markup_text(data)
     # The whitespace before `>` belongs to the first class; only a subset needs its own trailing `\s*`
     # (a `\s*` after an optional group overlaps `[^>\[]*` and backtracks quadratically on `<!DOCTYPE` + spaces).
     text = re.sub(r"<!DOCTYPE[^>\[]*(?:\[[^\]]*\]\s*)?>", "", text, flags=re.IGNORECASE)
@@ -276,7 +246,9 @@ def build_part(path: str, data: bytes, aids: Aids, resolver: Resolver) -> Part:
 
 def css_flow(path: str, data: bytes) -> tuple[bytes, list[str]]:
     """A stylesheet as an ASCII flow. Embedded fonts are out of scope (spec D4) and dropped."""
-    text = data.decode("utf-8", "replace")
+    # Decoded, not `utf-8`-with-replace: a BOM read as text became `\FEFF ` glued to the first
+    # selector, and the device dropped that rule.
+    text = decode_text(data)
     warnings = []
     without_fonts = re.sub(r"@font-face\s*\{[^}]*\}", "", text, flags=re.IGNORECASE)
     if without_fonts != text:

@@ -49,6 +49,16 @@ def test_an_epub3_nav_is_preferred_and_unlinked_headings_keep_their_children(tmp
     assert [(e.title, [c.title for c in e.children]) for e in epub.toc] == [("From & nav", ["Deep"])]
 
 
+def test_a_nav_without_an_xml_declaration_is_read_as_utf8(tmp_path):
+    # lxml's HTML parser takes undeclared bytes for Latin-1, and the titles came out mojibake.
+    path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))], toc=[("From NCX", "c1.xhtml", [])])
+    nav = xhtml('<nav epub:type="toc"><ol><li><a href="c1.xhtml">Café — Ünïcode</a></li></ol></nav>')
+    with zipfile.ZipFile(path, "a") as z:
+        z.writestr("OEBPS/nav.xhtml", nav.split("\n", 1)[1].encode("utf-8"))  # without its declaration
+    rewrite_opf(path, '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>')
+    assert [e.title for e in read_epub(str(path)).toc] == ["Café — Ünïcode"]
+
+
 def test_a_missing_member_is_a_warning_and_an_empty_spine_is_an_error(tmp_path):
     path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))])
     rewrite_opf(path, '<item id="gone" href="gone.jpg" media-type="image/jpeg"/>')
