@@ -1,13 +1,31 @@
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, utimesSync } from 'fs'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ImportResult } from '@shared/book.types'
 import * as importer from './importer'
-import { importAndRemove } from './file-watcher'
+import { importAndRemove, startWatcher, stopWatcher } from './file-watcher'
 
 vi.mock('./importer', () => ({ addFiles: vi.fn() }))
+
+/** chokidar, reduced to the handlers `startWatcher` registers. */
+const { handlers } = vi.hoisted(() => ({
+  handlers: new Map<string, (path: string) => void>()
+}))
+vi.mock('chokidar', () => ({
+  watch: () => ({
+    on(event: string, fn: (path: string) => void) {
+      handlers.set(event, fn)
+      return this
+    },
+    close: () => Promise.resolve()
+  })
+}))
+vi.mock('./nas-manager', () => ({
+  getLibraryRoot: () => '/library',
+  isOnline: () => true
+}))
 
 /**
  * The inbox's success path is an `rm`, so the whole job of this suite is the
@@ -73,5 +91,50 @@ describe('importAndRemove', () => {
     vi.mocked(importer.addFiles).mockResolvedValueOnce([])
     await importAndRemove(file)
     expect(await exists()).toBe(true)
+  })
+
+  describe('a refusal, across re-arms of the watcher', () => {
+    const refusal = () =>
+      result({
+        error: 'Already in the library as "Dune"',
+        duplicate: {
+          existingBookId: 'b',
+          existingTitle: 'Dune',
+          existingAuthor: 'Frank Herbert',
+          matchType: 'title_author'
+        }
+      })
+
+    it('does not import an unchanged file this session already refused', async () => {
+      vi.mocked(importer.addFiles).mockResolvedValue(refusal())
+      await importAndRemove(file)
+      await importAndRemove(file)
+      expect(importer.addFiles).toHaveBeenCalledTimes(1)
+    })
+
+    it('imports it again once the file has changed', async () => {
+      vi.mocked(importer.addFiles).mockResolvedValue(refusal())
+      await importAndRemove(file)
+      utimesSync(file, new Date(), new Date(Date.now() + 60_000))
+      await importAndRemove(file)
+      expect(importer.addFiles).toHaveBeenCalledTimes(2)
+    })
+
+    it('imports it again once it has left the folder and come back', async () => {
+      vi.mocked(importer.addFiles).mockResolvedValue(refusal())
+      startWatcher()
+      await importAndRemove(file)
+      handlers.get('unlink')?.(file)
+      await importAndRemove(file)
+      expect(importer.addFiles).toHaveBeenCalledTimes(2)
+      stopWatcher()
+    })
+
+    it('retries a failure that was not a duplicate', async () => {
+      vi.mocked(importer.addFiles).mockResolvedValue(result({ error: 'could not read' }))
+      await importAndRemove(file)
+      await importAndRemove(file)
+      expect(importer.addFiles).toHaveBeenCalledTimes(2)
+    })
   })
 })
