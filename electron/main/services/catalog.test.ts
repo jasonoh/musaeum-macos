@@ -389,7 +389,7 @@ describe('rebuildFromBookDirs', () => {
     await writeBookDir('uuid-2', makeMetadataJson('uuid-2'))
     await writeBookDir('uuid-broken', '{not json')
     const seen: number[] = []
-    const books = await rebuildFromBookDirs(root, (p) => seen.push(p.completed))
+    const { books } = await rebuildFromBookDirs(root, (p) => seen.push(p.completed))
     expect(books.map((b) => b.id).sort()).toEqual(['uuid-1', 'uuid-2'])
     expect(seen).toEqual([1, 2, 3])
     const cat = await readCatalog(root)
@@ -397,7 +397,7 @@ describe('rebuildFromBookDirs', () => {
   })
 
   it('returns an empty catalog for a root with no books dir', async () => {
-    const books = await rebuildFromBookDirs(root)
+    const { books } = await rebuildFromBookDirs(root)
     expect(books).toEqual([])
     expect((await readCatalog(root))?.books).toEqual([])
   })
@@ -410,7 +410,7 @@ describe('rebuildFromBookDirs', () => {
   it('dedupes two folders whose metadata.json share one id, keeping the later folder', async () => {
     await writeBookDir('uuid-aaa', makeMetadataJson('shared-id', 'First'))
     await writeBookDir('uuid-bbb', { ...makeMetadataJson('shared-id', 'Second') })
-    const books = await rebuildFromBookDirs(root)
+    const { books } = await rebuildFromBookDirs(root)
     expect(books.map((b) => b.id)).toEqual(['shared-id'])
     expect(books[0]!.title).toBe('Second')
     const cat = await readCatalog(root)
@@ -428,7 +428,7 @@ describe('rebuildFromBookDirs', () => {
     await writeBookDir('uuid-3', makeMetadataJson('uuid-3'))
 
     let ticks = 0
-    const books = await rebuildFromBookDirs(
+    const { books } = await rebuildFromBookDirs(
       root,
       () => ticks++,
       () => ticks >= 1
@@ -445,7 +445,7 @@ describe('rebuildFromBookDirs', () => {
     await writeBookDir('uuid-2', makeMetadataJson('uuid-2'))
 
     let ticks = 0
-    const books = await rebuildFromBookDirs(
+    const { books } = await rebuildFromBookDirs(
       root,
       () => ticks++,
       () => ticks >= 2
@@ -458,7 +458,7 @@ describe('rebuildFromBookDirs', () => {
 
   it('leaves an existing catalog byte-identical when canceled', async () => {
     await writeBookDir('uuid-1', makeMetadataJson('uuid-1'))
-    const first = await rebuildFromBookDirs(root)
+    const { books: first } = await rebuildFromBookDirs(root)
     expect(first.map((b) => b.id)).toEqual(['uuid-1'])
     const raw = await fs.readFile(join(root, 'catalog.json'), 'utf8')
 
@@ -528,7 +528,7 @@ describe('writeMetadataJson atomicity', () => {
     await fs.mkdir(nextScratchPath(dir))
     await expect(writeMetadataJson(dir, makeBook('atomic-3', 'Interrupted'))).rejects.toThrow()
 
-    const books = await rebuildFromBookDirs(root)
+    const { books } = await rebuildFromBookDirs(root)
     expect(books.map((b) => b.id)).toEqual(['atomic-3'])
     expect(books[0]!.title).toBe('Survivor')
   })

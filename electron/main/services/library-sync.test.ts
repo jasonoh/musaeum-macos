@@ -42,6 +42,15 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
+/**
+ * A folder under books/ for each id: a Refresh lists books/ and drops a catalog
+ * entry whose folder is gone, so a case that writes a catalog and means the book
+ * to stay has to give it somewhere to live.
+ */
+async function bookFolders(...ids: string[]): Promise<void> {
+  for (const id of ids) await fs.mkdir(join(root, 'books', id), { recursive: true })
+}
+
 describe('a book’s notes are not the catalog’s business (annotations D1, AC9)', () => {
   it('leaves annotations.json byte-identical through an adoption and a rebuild', async () => {
     const dir = join(root, 'books', 'a')
@@ -599,8 +608,9 @@ describe('applyCatalog', () => {
 describe('refreshLibrary', () => {
   it('reloads the cache from the catalog', async () => {
     await writeCatalog(root, [makeBook('a')])
+    await bookFolders('a')
     const result = await librarySync.refreshLibrary()
-    expect(result).toEqual({ books: 1, canceled: false })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
     expect(getBooks().map((b) => b.id)).toEqual(['a'])
   })
 
@@ -612,7 +622,7 @@ describe('refreshLibrary', () => {
       JSON.stringify({ id: 'uuid-9', title: 'Walked' })
     )
     const result = await librarySync.refreshLibrary()
-    expect(result).toEqual({ books: 1, canceled: false })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
     expect(getBooks()[0]?.title).toBe('Walked')
     expect((await readCatalog(root))?.books.length).toBe(1)
   })
@@ -629,6 +639,7 @@ describe('refreshLibrary', () => {
       updatedAt: '2026-08-13T10:00:00Z'
     }
     await writeCatalog(root, [incoming])
+    await bookFolders('rs-refresh-newer')
 
     await librarySync.refreshLibrary()
     await librarySync.flushForTests()
@@ -657,7 +668,7 @@ describe('rebuildCatalog', () => {
     const result = await librarySync.rebuildCatalog()
     await librarySync.flushForTests()
 
-    expect(result).toEqual({ books: 1, canceled: false })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
     expect(getBook('rs-rebuild-newer')?.readingState).toEqual(local.readingState)
   })
 
@@ -680,7 +691,7 @@ describe('rebuildCatalog', () => {
     })
     const result = await librarySync.rebuildCatalog().finally(unsubscribe)
 
-    expect(result).toEqual({ books: 0, canceled: true })
+    expect(result).toEqual({ books: 0, canceled: true, gone: 0, unreadable: 0 })
     expect(getBooks().length).toBe(rowsBefore)
     expect(await fs.readFile(join(root, 'catalog.json'), 'utf8')).toBe(rawBefore)
   })
@@ -697,8 +708,135 @@ describe('rebuildCatalog', () => {
     // could tell the two apart, so this case pins the reset instead.
     librarySync.cancelRefresh()
 
-    expect(await librarySync.rebuildCatalog()).toEqual({ books: 1, canceled: false })
+    expect(await librarySync.rebuildCatalog()).toEqual({
+      books: 1,
+      canceled: false,
+      gone: 0,
+      unreadable: 0
+    })
     expect(getBook('ok-1')?.title).toBe('Ok')
+  })
+})
+
+/**
+ * The two library actions used to disagree about a row whose folder had gone:
+ * Refresh kept it, still claiming its formats and size; Rebuild dropped it and
+ * said nothing. They now agree, and they tell a folder that is gone from one
+ * that cannot be read (docs/invariants/nas-and-catalog.md).
+ */
+describe('a folder that is gone, and one that cannot be read', () => {
+  async function writeBook(id: string, title: string): Promise<void> {
+    await bookFolders(id)
+    await fs.writeFile(
+      join(root, 'books', id, 'metadata.json'),
+      JSON.stringify({ id, title, formats: ['pdf'] }),
+      'utf8'
+    )
+  }
+
+  it('Refresh drops a catalog entry whose folder is gone, counts it, and takes it out of catalog.json', async () => {
+    await writeCatalog(root, [makeBook('here'), makeBook('gone')])
+    await bookFolders('here')
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(await librarySync.refreshLibrary()).toEqual({
+        books: 1,
+        canceled: false,
+        gone: 1,
+        unreadable: 0
+      })
+      await librarySync.flushForTests()
+      expect(getBooks().map((b) => b.id)).toEqual(['here'])
+      expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['here'])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('Refresh drops nothing when books/ cannot be listed, and counts every entry unreadable', async () => {
+    await writeCatalog(root, [makeBook('a'), makeBook('b')])
+    rmSync(join(root, 'books'), { recursive: true, force: true })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(await librarySync.refreshLibrary()).toEqual({
+        books: 2,
+        canceled: false,
+        gone: 0,
+        unreadable: 2
+      })
+      await librarySync.flushForTests()
+      expect(
+        getBooks()
+          .map((b) => b.id)
+          .sort()
+      ).toEqual(['a', 'b'])
+      expect((await readCatalog(root))?.books.length).toBe(2)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('Rebuild counts a row this machine held whose folder is gone, and does not write it back', async () => {
+    await writeBook('here', 'Here')
+    insertBook(makeBook('here', 'Here'))
+    insertBook(makeBook('gone', 'Gone'))
+
+    expect(await librarySync.rebuildCatalog()).toEqual({
+      books: 1,
+      canceled: false,
+      gone: 1,
+      unreadable: 0
+    })
+    expect(getBooks().map((b) => b.id)).toEqual(['here'])
+    expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['here'])
+  })
+
+  it('Rebuild keeps the row for a folder whose metadata.json cannot be read, exactly as it was', async () => {
+    await writeBook('here', 'Here')
+    await bookFolders('torn')
+    await fs.writeFile(join(root, 'books', 'torn', 'metadata.json'), '{not json', 'utf8')
+    const held = {
+      ...makeBook('torn', 'Held Title'),
+      formats: ['epub' as const],
+      fileSizeBytes: 4096
+    }
+    insertBook(makeBook('here', 'Here'))
+    insertBook(held)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(await librarySync.rebuildCatalog()).toEqual({
+        books: 2,
+        canceled: false,
+        gone: 0,
+        unreadable: 1
+      })
+    } finally {
+      vi.restoreAllMocks()
+    }
+    const kept = getBook('torn')
+    expect(kept?.title).toBe('Held Title')
+    expect(kept?.formats).toEqual(['epub'])
+    expect(kept?.fileSizeBytes).toBe(4096)
+    expect((await readCatalog(root))?.books.map((b) => b.id).sort()).toEqual(['here', 'torn'])
+  })
+
+  it('Rebuild counts a folder with no metadata.json as gone, not unreadable', async () => {
+    await writeBook('here', 'Here')
+    await bookFolders('emptied')
+    insertBook(makeBook('here', 'Here'))
+    insertBook(makeBook('emptied', 'Emptied'))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(await librarySync.rebuildCatalog()).toEqual({
+        books: 1,
+        canceled: false,
+        gone: 1,
+        unreadable: 0
+      })
+    } finally {
+      vi.restoreAllMocks()
+    }
+    expect(getBook('emptied')).toBeNull()
   })
 })
 
@@ -791,6 +929,7 @@ describe('shelf adoption beside the catalog’s (bookshelves D4)', () => {
     expect(shelves.list()[0]!.count).toBe(1)
 
     await writeCatalog(root, [makeBook('a'), makeBook('b')])
+    await bookFolders('a', 'b')
     await librarySync.refreshLibrary()
     expect(shelves.list()[0]!.count).toBe(2)
   })
@@ -811,6 +950,7 @@ describe('shelf adoption beside the catalog’s (bookshelves D4)', () => {
     await writeShelvesFile(root, shelvesFile(['a']))
     await librarySync.syncOnConnect()
     await fs.writeFile(shelvesPath(root), 'not json{', 'utf8')
+    await bookFolders('a')
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
     await librarySync.refreshLibrary()
