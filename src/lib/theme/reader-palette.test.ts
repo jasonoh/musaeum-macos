@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { ThemeTokens } from '@shared/theme.types'
-import { rootVars } from '../../../test/helpers/root-css'
+import { MUSAEUM_DEFAULT_TOKENS } from '@shared/theme-defaults'
 import {
   INK_PALETTE,
   PAPER_PALETTE,
@@ -19,75 +19,25 @@ import {
  * which is the reason the palette is a pure function of a token set: everything
  * this slice claims about a themed page is a comparison between two values.
  *
- * **The default theme is read from `src/index.css`, not imported.** AC5.2's
- * subject is the theme a user is running when nothing is configured, and the
- * literal it lives in is `MUSAEUM_DEFAULT_TOKENS` — which this file cannot
- * import: `tsconfig.web.json` lists `src/**` and `test/**` only, and a `src`
- * test importing `electron/main/services/theme/store` is a `TS6307` ("not listed
- * within the file list of project") plus thirteen `TS2307`s for the inlined
- * corpus, i.e. `npm run typecheck` fails. So it takes the route the AC table's
- * second clause names — *equals what `:root` carries* — with the shared
- * parse in `test/helpers/root-css.ts`. The other half of the chain already
- * exists: `electron/main/services/theme/store.test.ts` pins
- * `MUSAEUM_DEFAULT_TOKENS` against this same `:root` block, channel by channel.
+ * **The default theme is `MUSAEUM_DEFAULT_TOKENS` itself**, the object main
+ * applies when nothing is configured, imported from `src/types/theme-defaults.ts`.
+ * AC5.2 used to be decided against a copy parsed out of `src/index.css`'s
+ * `:root`, because the constant lived in `electron/main` and a `src` test cannot
+ * import from there (spec A48); it moved to `src/types` (triage item 44e), so
+ * the criterion now has one link. `theme/store.test.ts`'s D1 still pins the
+ * constant to `:root`, channel by channel.
  */
-
-/** '13 11 9' → '#0d0b09', the inverse of `hexToChannels`. */
-function hexFromChannels(channels: string): string {
-  return (
-    '#' +
-    channels
-      .split(/\s+/)
-      .map((n) => Number(n).toString(16).padStart(2, '0'))
-      .join('')
-  )
-}
-
-/** `:root`, as a token set — so the default is not restated here as literals. */
-function tokensFromRoot(vars: Record<string, string>): ThemeTokens {
-  const inkAt = (step: string): string => hexFromChannels(vars[`--ink-${step}`]!)
-  return {
-    ink: {
-      '950': inkAt('950'),
-      '900': inkAt('900'),
-      '850': inkAt('850'),
-      '800': inkAt('800'),
-      '700': inkAt('700'),
-      '600': inkAt('600'),
-      '500': inkAt('500')
-    },
-    parchment: {
-      parchment: hexFromChannels(vars['--parchment']!),
-      parchment_dim: hexFromChannels(vars['--parchment-dim']!),
-      parchment_faint: hexFromChannels(vars['--parchment-faint']!)
-    },
-    gold: {
-      '300': hexFromChannels(vars['--gold-300']!),
-      '400': hexFromChannels(vars['--gold-400']!),
-      '500': hexFromChannels(vars['--gold-500']!),
-      '600': hexFromChannels(vars['--gold-600']!)
-    },
-    on_acc: hexFromChannels(vars['--on-accent']!),
-    scrim: hexFromChannels(vars['--scrim']!),
-    // The engine's strength for a dark canvas — the bridge `css.ts` scales the
-    // three authored alphas with (A24), not one of the alphas themselves.
-    shadow: 0.55,
-    dark: true
-  }
-}
-
-const DEFAULT_TOKENS = tokensFromRoot(rootVars())
 
 /**
  * A light palette, so "the reader follows the app theme" is decided against
  * something that differs from the default in every one of the four colors.
  */
 const LIGHT_TOKENS: ThemeTokens = {
-  ink: { ...DEFAULT_TOKENS.ink, '900': '#fdf6e3' },
+  ink: { ...MUSAEUM_DEFAULT_TOKENS.ink, '900': '#fdf6e3' },
   parchment: { parchment: '#073642', parchment_dim: '#586e75', parchment_faint: '#839496' },
-  gold: { ...DEFAULT_TOKENS.gold, '400': '#b58900' },
-  on_acc: DEFAULT_TOKENS.on_acc,
-  scrim: DEFAULT_TOKENS.scrim,
+  gold: { ...MUSAEUM_DEFAULT_TOKENS.gold, '400': '#b58900' },
+  on_acc: MUSAEUM_DEFAULT_TOKENS.on_acc,
+  scrim: MUSAEUM_DEFAULT_TOKENS.scrim,
   shadow: 0.16,
   dark: false
 }
@@ -106,7 +56,7 @@ describe('readerPalette', () => {
     // Spelled out as literals as well as compared to the row, so a mutation that
     // moved the mapping (to `ink-950`, say) fails on the first assertion rather
     // than on a comparison that could be satisfied by changing both sides.
-    expect(readerPalette(DEFAULT_TOKENS)).toEqual({
+    expect(readerPalette(MUSAEUM_DEFAULT_TOKENS)).toEqual({
       bg: '#14110d',
       fg: '#e9e1d2',
       dim: '#b3a78f',
@@ -117,7 +67,7 @@ describe('readerPalette', () => {
       speech: '#d4a24e',
       scheme: 'dark'
     })
-    expect(readerPalette(DEFAULT_TOKENS)).toEqual(INK_PALETTE)
+    expect(readerPalette(MUSAEUM_DEFAULT_TOKENS)).toEqual(INK_PALETTE)
   })
 
   it('maps the page to ink-900 / parchment / parchment_dim / gold-400', () => {
@@ -137,7 +87,7 @@ describe('readerPalette', () => {
   })
 
   it('takes the book’s color-scheme from the tokens, not from a pref (D2)', () => {
-    expect(readerPalette(DEFAULT_TOKENS).scheme).toBe('dark')
+    expect(readerPalette(MUSAEUM_DEFAULT_TOKENS).scheme).toBe('dark')
     expect(readerPalette(LIGHT_TOKENS).scheme).toBe('light')
   })
 
@@ -162,7 +112,7 @@ describe('readerPalette', () => {
    * against itself.
    */
   it('carries the annotation role on both authored rows and on the derived one (AC12)', () => {
-    for (const palette of [readerPalette(DEFAULT_TOKENS), INK_PALETTE, PAPER_PALETTE]) {
+    for (const palette of [readerPalette(MUSAEUM_DEFAULT_TOKENS), INK_PALETTE, PAPER_PALETTE]) {
       expect(palette.annotation, JSON.stringify(palette)).toMatch(/^#[0-9a-f]{6}$/)
     }
     // Derived, not authored: it follows a light theme's link color, so a themed
@@ -179,10 +129,10 @@ describe('readerPalette', () => {
    * one, a literal the module's guard accepts, and derived from the link color.
    */
   it('carries the speech role on both authored rows and on the derived one (AC19)', () => {
-    for (const palette of [readerPalette(DEFAULT_TOKENS), INK_PALETTE, PAPER_PALETTE]) {
+    for (const palette of [readerPalette(MUSAEUM_DEFAULT_TOKENS), INK_PALETTE, PAPER_PALETTE]) {
       expect(palette.speech, JSON.stringify(palette)).toMatch(/^#[0-9a-f]{6}$/)
     }
-    for (const tokens of [DEFAULT_TOKENS, LIGHT_TOKENS]) {
+    for (const tokens of [MUSAEUM_DEFAULT_TOKENS, LIGHT_TOKENS]) {
       const palette = readerPalette(tokens)
       expect(palette.speech).toBe(palette.link)
     }
@@ -223,9 +173,9 @@ describe('readerPalette', () => {
     /** A built-in theme's derived page, from its `ink-900` / `gold-400` pair. */
     const derived = (ink900: string, gold400: string): ReturnType<typeof readerPalette> =>
       readerPalette({
-        ...DEFAULT_TOKENS,
-        ink: { ...DEFAULT_TOKENS.ink, '900': ink900 },
-        gold: { ...DEFAULT_TOKENS.gold, '400': gold400 }
+        ...MUSAEUM_DEFAULT_TOKENS,
+        ink: { ...MUSAEUM_DEFAULT_TOKENS.ink, '900': ink900 },
+        gold: { ...MUSAEUM_DEFAULT_TOKENS.gold, '400': gold400 }
       })
 
     // The other half of this proof is the standing sweep in
@@ -240,7 +190,7 @@ describe('readerPalette', () => {
     const rows: [string, ReturnType<typeof readerPalette>][] = [
       ['ink', INK_PALETTE],
       ['paper', PAPER_PALETTE],
-      ['default theme', readerPalette(DEFAULT_TOKENS)],
+      ['default theme', readerPalette(MUSAEUM_DEFAULT_TOKENS)],
       ['solarized-dark', derived('#0a333e', '#c95225')],
       ['catppuccin-latte', derived('#eaecf1', '#d6643b')]
     ]
@@ -362,10 +312,10 @@ describe('readerPageCss', () => {
   })
 
   it('is byte-identical for the default theme and the authored ink row (AC5.2)', () => {
-    expect(readerPageCss(PREFS, resolveReaderPalette('auto', DEFAULT_TOKENS))).toBe(
+    expect(readerPageCss(PREFS, resolveReaderPalette('auto', MUSAEUM_DEFAULT_TOKENS))).toBe(
       readerPageCss(PREFS, INK_PALETTE)
     )
-    expect(readerPageCss(PREFS, resolveReaderPalette('auto', DEFAULT_TOKENS))).toContain(
+    expect(readerPageCss(PREFS, resolveReaderPalette('auto', MUSAEUM_DEFAULT_TOKENS))).toContain(
       '::selection { background: #d4a24e44; }'
     )
   })

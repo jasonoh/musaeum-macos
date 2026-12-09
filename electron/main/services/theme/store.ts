@@ -10,6 +10,7 @@ import type {
   ThemeTokens,
   ThemeView
 } from '@shared/theme.types'
+import { MUSAEUM_DEFAULT_TOKENS } from '@shared/theme-defaults'
 // The engine's front door, so the version constant, the parser dispatch and the
 // derivation are the same ones a provider file goes through — no second path to
 // keep in step, and `loadThemeFile` is reused by the ladder's re-derive arm.
@@ -103,45 +104,9 @@ export async function openThemeFolder(): Promise<void> {
   if (problem) throw new Error(problem)
 }
 
-/**
- * The built-in default, as tokens: `src/index.css`'s `:root` restated.
- *
- * An explicit constant rather than an absence, so the default goes through the
- * same apply path as any other theme — `windowBackgroundColor` of it is
- * `#0d0b09`, and no literal of that color is left in `electron/main/index.ts`.
- * `theme/store.test.ts` pins it against `:root` itself, so the duplicate cannot
- * drift. `status` is absent on purpose: slice 7a owns `:root`'s status values.
- */
-export const MUSAEUM_DEFAULT_TOKENS: ThemeTokens = {
-  ink: {
-    '950': '#0d0b09',
-    '900': '#14110d',
-    '850': '#191511',
-    '800': '#201b15',
-    '700': '#2b241c',
-    '600': '#3b3226',
-    '500': '#4f4433'
-  },
-  parchment: {
-    parchment: '#e9e1d2',
-    parchment_dim: '#b3a78f',
-    parchment_faint: '#7d7260'
-  },
-  gold: {
-    '300': '#e8c987',
-    '400': '#d4a24e',
-    '500': '#c08f3a',
-    '600': '#9c7028'
-  },
-  // Byte-equal to ink-950 by design, as the veils are pixel-identical until
-  // they migrate.
-  on_acc: '#0d0b09',
-  scrim: '#0d0b09',
-  // The engine's own shadow strength for a dark canvas (`derive.ts`), not one of
-  // `:root`'s three authored alphas — those belong to slice 5.
-  shadow: 0.55,
-  dark: true
-}
+// The built-in default lives in `src/types/theme-defaults.ts` so the renderer's
+// tests can import the same object; it is re-exported here for main's callers.
+export { MUSAEUM_DEFAULT_TOKENS }
 
 /**
  * The vendored corpus, one static `?raw` import per file, keyed by the file's
