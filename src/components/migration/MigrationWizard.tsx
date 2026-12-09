@@ -58,8 +58,8 @@ export function MigrationWizard() {
     setError(null)
     try {
       const { jobId } = await window.Musaeum.migration.startMigration({
+        // No target here: main uses the folder its own dialog answered
         calibrePath: scan.calibrePath,
-        targetLibraryRoot: targetRoot,
         hydrate
       })
       setStep('running')

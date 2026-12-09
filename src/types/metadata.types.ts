@@ -309,10 +309,14 @@ export interface MigrationScan {
   estimatedSizeBytes: number
 }
 
+/**
+ * What the renderer may say about a migration. **Not where it goes:** the
+ * target is the folder main's own dialog returned (`migration:chooseTargetFolder`),
+ * remembered in main, so a path from the renderer never reaches the filesystem
+ * or the sidecar's writes.
+ */
 export interface MigrationOptions {
   calibrePath: string
-  /** Where the new library is written; must differ from the Calibre path. */
-  targetLibraryRoot: string
   hydrate: boolean
 }
 

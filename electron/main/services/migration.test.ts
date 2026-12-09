@@ -8,7 +8,14 @@ import { makeBook } from '../../../test/helpers/book'
 import * as bookFiles from './book-files'
 import { readCatalog } from './catalog'
 import { closeDb, getBook, getBooks, insertBook } from './db'
-import { confirmCutover, getMigrationProgress, startMigration, startPdfTopUp } from './migration'
+import {
+  confirmCutover,
+  getMigrationProgress,
+  getMigrationTarget,
+  setMigrationTarget,
+  startMigration,
+  startPdfTopUp
+} from './migration'
 import * as nas from './nas-manager'
 import * as sidecar from './sidecar'
 
@@ -103,11 +110,8 @@ describe('the migration', () => {
   let target: string
   const migrate = async (): Promise<string> => {
     vi.mocked(sidecar.call).mockResolvedValue({ books: [{ id: 'm-1', title: 'The Migrated' }] })
-    const { jobId } = startMigration({
-      calibrePath: '/calibre',
-      targetLibraryRoot: target,
-      hydrate: false
-    })
+    setMigrationTarget(target)
+    const { jobId } = startMigration({ calibrePath: '/calibre', hydrate: false })
     await vi.waitFor(() => expect(getMigrationProgress(jobId)?.phase).not.toBe('scanning'))
     await vi.waitFor(() => expect(['done', 'error']).toContain(getMigrationProgress(jobId)?.phase))
     return jobId
@@ -115,6 +119,7 @@ describe('the migration', () => {
 
   beforeEach(() => {
     target = mkdtempSync(join(tmpdir(), 'musaeum-target-'))
+    setMigrationTarget(null)
   })
   afterEach(() => {
     rmSync(target, { recursive: true, force: true })
@@ -123,10 +128,24 @@ describe('the migration', () => {
   it('refuses a target whose books folder already holds books, before anything runs', async () => {
     await fs.mkdir(join(target, 'books', 'an-earlier-copy'), { recursive: true })
 
-    expect(() =>
-      startMigration({ calibrePath: '/calibre', targetLibraryRoot: target, hydrate: false })
-    ).toThrow('That folder already holds books')
+    setMigrationTarget(target)
+    expect(() => startMigration({ calibrePath: '/calibre', hydrate: false })).toThrow(
+      'That folder already holds books'
+    )
     expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('will not start before a folder has been chosen in main', () => {
+    expect(() => startMigration({ calibrePath: '/calibre', hydrate: false })).toThrow(
+      'Choose a folder for the new library first'
+    )
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('uses up the chosen folder when it starts, so a retry chooses again', async () => {
+    await migrate()
+
+    expect(getMigrationTarget()).toBeNull()
   })
 
   it('takes a target whose books folder holds only dotfiles', async () => {

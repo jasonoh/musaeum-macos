@@ -401,12 +401,12 @@ interface MusaeumAPI {
   }
   migration: {
     scanCalibreLibrary(path: string): Promise<MigrationScan>
-    startMigration(options: MigrationOptions): Promise<MigrationJob>
+    startMigration(options: MigrationOptions): Promise<MigrationJob> // { calibrePath, hydrate }
     getMigrationProgress(jobId: string): Promise<MigrationProgress | null>
     startPdfTopUp(calibrePath: string): Promise<MigrationJob>  // re-runnable PDF attach/import
     confirmCutover(): Promise<void>
     chooseCalibrePath(): Promise<string | null>  // native folder picker
-    chooseTargetFolder(): Promise<string | null> // folder picker; never switches the library
+    chooseTargetFolder(): Promise<string | null> // picker; main keeps it as the target
   }
   theme: {                                      // slice 3
     get(): Promise<ThemeView>                   // { active, defaultId, stale }
