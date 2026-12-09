@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ImportProgress } from '@shared/book.types'
 import type { ShelfSummary } from '@shared/shelf.types'
 import { useLibraryStore } from '@/stores/library.store'
 import { useShelvesStore } from '@/stores/shelves.store'
-import { useLibrary } from './useLibrary'
+import { CARD_LINGER_MS, NOTED_CARD_LINGER_MS, useLibrary } from './useLibrary'
 
 /**
  * The one hook that subscribes to main-process events, rendered for its
@@ -42,6 +43,13 @@ const loadShelves = vi.fn(
     })
 )
 
+/** The `importProgress` listener the hook registered, so a case can play main's event. */
+let importProgress: ((p: ImportProgress) => void) | null
+const onImportProgress = (cb: (p: ImportProgress) => void) => {
+  importProgress = cb
+  return () => undefined
+}
+
 /** Every other `on.*` the hook subscribes to: registered, never fired here. */
 const quiet = () => () => undefined
 
@@ -67,6 +75,7 @@ async function changeShelves() {
 
 beforeEach(() => {
   shelvesChanged = null
+  importProgress = null
   releaseShelves.mockClear()
   onChanged.mockClear()
   for (const spy of [load, loadShelves, reconcileScope, invalidate]) spy.mockClear()
@@ -80,7 +89,7 @@ beforeEach(() => {
       conflictQueueUpdated: quiet,
       catalogRebuildProgress: quiet,
       bulkHydrateProgress: quiet,
-      importProgress: quiet
+      importProgress: onImportProgress
     }
   })
 })
@@ -139,5 +148,70 @@ describe('shelves:changed (AC23)', () => {
     useLibraryStore.setState({ activeShelfId: null })
     await changeShelves()
     expect(load).not.toHaveBeenCalled()
+  })
+})
+
+describe('a finished import card (importProgress)', () => {
+  const job = (extra: Partial<ImportProgress>): ImportProgress => ({
+    jobId: 'job-1',
+    fileName: 'not-an-epub.epub',
+    bookId: 'book-1',
+    step: 'done',
+    ...extra
+  })
+  const cardIsUp = () => 'job-1' in useLibraryStore.getState().importJobs
+
+  /** Play one finished event, then report whether the card is up just before and after each window. */
+  async function lingerOf(progress: ImportProgress): Promise<'short' | 'long'> {
+    await mount()
+    vi.useFakeTimers()
+    act(() => {
+      importProgress!(progress)
+    })
+    act(() => {
+      vi.advanceTimersByTime(CARD_LINGER_MS - 1)
+    })
+    expect(cardIsUp()).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    if (!cardIsUp()) return 'short'
+    act(() => {
+      vi.advanceTimersByTime(NOTED_CARD_LINGER_MS - CARD_LINGER_MS - 1)
+    })
+    expect(cardIsUp()).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(cardIsUp()).toBe(false)
+    return 'long'
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('stays up longer when the file’s metadata could not be read', async () => {
+    expect(await lingerOf(job({ metadataUnreadable: true }))).toBe('long')
+  })
+
+  it('stays up longer when hydration found a possible duplicate', async () => {
+    const duplicate = {
+      existingBookId: 'other',
+      existingTitle: 'Dune',
+      existingAuthor: null,
+      matchType: 'isbn' as const
+    }
+    expect(await lingerOf(job({ duplicate }))).toBe('long')
+  })
+
+  it('clears a card with no note at the usual time', async () => {
+    expect(await lingerOf(job({}))).toBe('short')
+  })
+
+  it('clears a failed card at the usual time, flag or not — the note is not shown on it', async () => {
+    expect(await lingerOf(job({ step: 'error', error: 'boom', metadataUnreadable: true }))).toBe(
+      'short'
+    )
   })
 })

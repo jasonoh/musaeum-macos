@@ -4,6 +4,10 @@ import { useShelvesStore } from '@/stores/shelves.store'
 import { useUIStore } from '@/stores/ui.store'
 import { describeBulkHydrate } from '@/lib/metadata-feedback'
 
+/** How long a finished import card stays up, and one that carries a note. */
+export const CARD_LINGER_MS = 5_000
+export const NOTED_CARD_LINGER_MS = 15_000
+
 /** Wire the library store to main-process events. Mount once at app root. */
 export function useLibrary(): void {
   const load = useLibraryStore((s) => s.load)
@@ -76,8 +80,16 @@ export function useLibrary(): void {
       window.Musaeum.on.importProgress((progress) => {
         upsertImportJob(progress)
         if (progress.step === 'done' || progress.step === 'error' || progress.step === 'skipped') {
-          // Let finished cards linger briefly, then clear them
-          setTimeout(() => removeImportJob(progress.jobId), 5_000)
+          // Let finished cards linger briefly, then clear them — longer when a
+          // finished card carries a note (`ImportOverlay`'s unreadable-metadata
+          // or duplicate note), so a drop of several files does not take the
+          // note away before it is read. Notes show on a `done` card only.
+          const noted =
+            progress.step === 'done' && Boolean(progress.metadataUnreadable || progress.duplicate)
+          setTimeout(
+            () => removeImportJob(progress.jobId),
+            noted ? NOTED_CARD_LINGER_MS : CARD_LINGER_MS
+          )
         }
       })
     ]
