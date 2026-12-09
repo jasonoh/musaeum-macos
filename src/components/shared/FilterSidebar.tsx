@@ -91,10 +91,7 @@ export function FilterSidebar() {
           Filters
         </span>
         {hasActive && (
-          <button
-            onClick={clearFilters}
-            className="text-[11px] text-gold-400 hover:text-gold-300"
-          >
+          <button onClick={clearFilters} className="text-[11px] text-gold-400 hover:text-gold-300">
             Clear
           </button>
         )}
@@ -111,7 +108,12 @@ export function FilterSidebar() {
           </button>
         </div>
       )}
-      <FacetGroup label="Format" kind="formats" items={facets.formats} format={(v) => v.toUpperCase()} />
+      <FacetGroup
+        label="Format"
+        kind="formats"
+        items={facets.formats}
+        format={(v) => v.toUpperCase()}
+      />
       <FacetGroup
         label="Status"
         kind="readStatus"

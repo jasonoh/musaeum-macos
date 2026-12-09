@@ -51,9 +51,13 @@ for (const size of [16, 32, 128, 256, 512]) {
     [2, `icon_${size}x${size}@2x.png`]
   ]) {
     const px = size * scale
-    execFileSync('/usr/bin/sips', ['-z', String(px), String(px), src, '--out', join(iconset, name)], {
-      stdio: 'ignore'
-    })
+    execFileSync(
+      '/usr/bin/sips',
+      ['-z', String(px), String(px), src, '--out', join(iconset, name)],
+      {
+        stdio: 'ignore'
+      }
+    )
   }
 }
 

@@ -26,7 +26,9 @@ export function ReaderToc({ onNavigate }: { onNavigate: (href: string) => void }
                   onNavigate(item.href)
                   toggleToc()
                 }}
-                style={{ paddingLeft: `${1.25 + Math.min(item.depth ?? 0, MAX_DEPTH) * INDENT_REM}rem` }}
+                style={{
+                  paddingLeft: `${1.25 + Math.min(item.depth ?? 0, MAX_DEPTH) * INDENT_REM}rem`
+                }}
                 className={`w-full py-1.5 pr-4 text-left text-[13px] leading-5 transition-colors hover:bg-ink-900 hover:text-gold-300 ${
                   (item.depth ?? 0) === 0 ? 'text-parchment-dim' : 'text-parchment-faint'
                 }`}

@@ -8,9 +8,7 @@ export function registerDeviceHandlers(): void {
   handle('devices:sendToDevice', (bookId: string, deviceId: string) =>
     transferQueue.sendToDevice(bookId, deviceId)
   )
-  handle('devices:getTransferProgress', (jobId: string) =>
-    transferQueue.getTransferProgress(jobId)
-  )
+  handle('devices:getTransferProgress', (jobId: string) => transferQueue.getTransferProgress(jobId))
   handle('devices:exportToAppleBooks', (bookId: string) => appleBooks.exportToAppleBooks(bookId))
   handle('devices:getOnDeviceBookIds', (deviceId: string) =>
     deviceManager.getOnDeviceBookIds(deviceId)

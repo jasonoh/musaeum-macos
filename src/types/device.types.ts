@@ -12,12 +12,7 @@ export interface Device {
   freeBytes: number | null
 }
 
-export type TransferStatus =
-  | 'queued'
-  | 'converting'
-  | 'copying'
-  | 'done'
-  | 'error'
+export type TransferStatus = 'queued' | 'converting' | 'copying' | 'done' | 'error'
 
 export interface TransferJob {
   jobId: string

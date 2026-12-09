@@ -1,5 +1,11 @@
 import { useDeviceStore } from '@/stores/device.store'
-import { CheckIcon, CloseIcon, RefreshIcon, SpinnerIcon, WarningIcon } from '@/components/shared/icons'
+import {
+  CheckIcon,
+  CloseIcon,
+  RefreshIcon,
+  SpinnerIcon,
+  WarningIcon
+} from '@/components/shared/icons'
 
 const STATUS_LABEL: Record<string, string> = {
   queued: 'Queued',
