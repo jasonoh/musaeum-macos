@@ -6,7 +6,7 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 
 ### Added
 
-- **Groundwork for testing a Google Books key — no button yet.** The app can now try a key with one live request to Google before you save it, and say what Google made of it: accepted, not a valid key (in Google's own words), refused for another reason such as the Books API not being enabled or a quota, or no answer at all. With no key it says what most days bring: the shared quota is used up, and a key of your own avoids it. The key travels in a request header, never in a URL, and testing it saves nothing. The Settings button that uses this comes next.
+- **Test a Google Books key before you save it.** Settings has a **Test key** button under the Google Books key: it tries the key in the field with one live request to Google and says what Google made of it. That is one of: accepted; not a valid key, in red and in Google's own words; refused for another reason such as the Books API not being enabled or a quota, in amber, because that is not the key's fault; or no answer at all. With the field blank it tests the key the app would use, and with no key at all it says what most days bring: the shared quota is used up, and a key of your own avoids it. The key travels in a request header, never in a URL, and testing saves nothing. When a save has to wait for the metadata engine to finish its current work, the dialog says so.
 
 ### Fixed
 
