@@ -1,3 +1,4 @@
+import { resolve } from 'path'
 import type { Book, CatalogSyncOutcome } from '@shared/book.types'
 import * as catalog from './catalog'
 import * as db from './db'
@@ -15,6 +16,40 @@ import * as shelves from './shelves'
 // Roots already applied (or deliberately skipped) this session — reconnects
 // must not re-apply and clobber books added since the first sync
 const handledRoots = new Set<string>()
+// Roots the user answered "Not Now" for this session: never applied
+// automatically, even when the cache is another library's and a handled root
+// would otherwise be synced again (see `syncOnConnect`)
+const skippedRoots = new Set<string>()
+
+/**
+ * The `app_config` key naming the root the local cache mirrors
+ * (`docs/invariants/nas-and-catalog.md`). Stamped by every adoption and by the
+ * bootstrap; read by every write that falls back to the cache. Without it a
+ * switch to a folder with no catalog wrote the previous library's books into
+ * that folder's new `catalog.json` (the bootstrap, a per-book fallback, or a
+ * bulk operation's full write), and the view went on showing them.
+ */
+export const CACHE_ROOT_KEY = 'cache_root'
+
+/**
+ * Whether the local cache describes `root`. Unset is trusted: every cache
+ * written before the tag existed is the one library its machine has had, and
+ * the first adoption or bootstrap stamps it. Compared through `resolve`, so the
+ * same folder spelled with a trailing slash is the same root.
+ */
+function cacheMirrors(root: string): boolean {
+  const tagged = db.getConfig(CACHE_ROOT_KEY)
+  return tagged === null || resolve(tagged) === resolve(root)
+}
+
+function stampCacheRoot(root: string): void {
+  db.setConfig(CACHE_ROOT_KEY, resolve(root))
+}
+
+/** The local cache as a source for `root`'s catalog: nothing when it mirrors another root. */
+function cacheFor(root: string): Book[] {
+  return cacheMirrors(root) ? db.getBooks() : []
+}
 
 // Tracks in-flight fire-and-forget writes so shutdown (and tests) can await
 // them — see `flushPendingWrites`.
@@ -36,7 +71,7 @@ export function upsertCatalog(books: Book[]): void {
   if (!root || !nas.isOnline() || books.length === 0) return
   track(
     catalog
-      .upsertIntoCatalog(root, books, () => db.getBooks())
+      .upsertIntoCatalog(root, books, () => cacheFor(root))
       .catch((err) => console.error('[catalog] upsert failed:', err))
   )
 }
@@ -52,7 +87,7 @@ export function updateCatalogFields(books: Book[], fields: readonly (keyof Book)
   if (!root || !nas.isOnline() || books.length === 0) return
   track(
     catalog
-      .updateFieldsInCatalog(root, books, fields, () => db.getBooks())
+      .updateFieldsInCatalog(root, books, fields, () => cacheFor(root))
       .catch((err) => console.error('[catalog] field update failed:', err))
   )
 }
@@ -62,14 +97,25 @@ export function removeBookFromCatalog(bookId: string): void {
   if (!root || !nas.isOnline()) return
   track(
     catalog
-      .removeFromCatalog(root, bookId, () => db.getBooks())
+      .removeFromCatalog(root, bookId, () => cacheFor(root))
       .catch((err) => console.error('[catalog] remove failed:', err))
   )
 }
 
-/** One batched write from the local cache — call at the end of bulk operations. */
+/**
+ * One batched write from the local cache — call at the end of bulk operations.
+ * Refused when the cache mirrors another root (after a "Not Now" on a library
+ * that has a catalog, the cache is still the previous library's), because the
+ * write would replace this root's catalog with that library's books.
+ */
 export function writeFullCatalog(root: string | null = nas.getLibraryRoot()): void {
   if (!root) return
+  if (!cacheMirrors(root)) {
+    console.warn(
+      `[catalog] full write skipped: the local cache mirrors another library, not ${root}`
+    )
+    return
+  }
   track(
     catalog
       .replaceCatalog(root, db.getBooks())
@@ -77,9 +123,23 @@ export function writeFullCatalog(root: string | null = nas.getLibraryRoot()): vo
   )
 }
 
+/**
+ * Replace `root`'s catalog with `books` rather than with the cache. For a write
+ * whose books are known and the cache is not the source: the migration's
+ * target, which is not the current root while it runs.
+ */
+export function writeCatalogOf(root: string, books: Book[]): void {
+  track(
+    catalog
+      .replaceCatalog(root, books)
+      .catch((err) => console.error('[catalog] full write failed:', err))
+  )
+}
+
 /** Hold off the automatic on-connect apply for this root (user chose "Not Now"). */
 export function skipRoot(root: string): void {
   handledRoots.add(root)
+  skippedRoots.add(root)
 }
 
 /**
@@ -205,7 +265,7 @@ function preserveLocalOwnedFields(incoming: Book[]): Book[] {
 export async function applyCatalog(root: string): Promise<number> {
   const cat = await catalog.readCatalog(root)
   if (!cat) throw new Error('No readable catalog.json at the library root')
-  adopt(cat.books)
+  adopt(cat.books, root)
   handledRoots.add(root)
   await shelves.adopt(root)
   return cat.books.length
@@ -226,8 +286,9 @@ export async function applyCatalog(root: string): Promise<number> {
  * symptom as deleting one, through the other door — reported 2026-09-20 for the
  * delete path, and this is its sibling.
  */
-function adopt(books: Book[]): void {
+function adopt(books: Book[], root: string): void {
   db.replaceAllBooks(preserveLocalOwnedFields(preserveLocalReadingState(books)))
+  stampCacheRoot(root)
   broadcast('libraryChanged')
   broadcast('conflictQueueUpdated', db.getUnresolvedConflictCount())
 }
@@ -235,19 +296,32 @@ function adopt(books: Book[]): void {
 /**
  * Once per session per root, when the library connects: adopt the catalog if
  * one exists; otherwise bootstrap it from a non-empty local cache (first
- * launch of a pre-catalog library).
+ * launch of a pre-catalog library) when that cache mirrors this root, and
+ * adopt an empty library when it mirrors another.
  */
 export async function syncOnConnect(): Promise<void> {
   const root = nas.getLibraryRoot()
-  if (!root || !nas.isOnline() || handledRoots.has(root)) return
+  if (!root || !nas.isOnline() || skippedRoots.has(root)) return
+  // Handled means "already synced this session, so a reconnect must not
+  // re-apply over books added since". That only holds while the cache is this
+  // library's: back on a folder after visiting another, the cache is the other
+  // one's, and syncing again is what the switch needs
+  if (handledRoots.has(root) && cacheMirrors(root)) return
   handledRoots.add(root)
   try {
     const result = await catalog.readCatalogDetailed(root)
     if (result.state === 'ok') {
-      adopt(result.file.books)
-    } else if (result.state === 'missing' && db.getBooks().length > 0) {
+      adopt(result.file.books, root)
+    } else if (result.state === 'missing' && !cacheMirrors(root)) {
+      // A folder with no catalog, and a cache that is another library's: this
+      // library is empty. Adopted as empty, the same swap a library with a
+      // catalog gets, so the view stops showing the other library's books and
+      // nothing of them is written here
+      adopt([], root)
+    } else if (result.state === 'missing') {
       // Pre-catalog library on this machine: bootstrap the catalog from cache
-      await catalog.replaceCatalog(root, db.getBooks())
+      if (db.getBooks().length > 0) await catalog.replaceCatalog(root, db.getBooks())
+      stampCacheRoot(root)
     } else if (result.state === 'invalid') {
       // Never bootstrap over a catalog that exists but can't be read — this
       // machine's cache may be stale; recovery is the manual rebuild action
@@ -296,7 +370,7 @@ export async function refreshLibrary(): Promise<CatalogSyncOutcome> {
     const books = result.file.books
     const kept = present ? books.filter((b) => present.has(catalog.bookDirName(b))) : books
     const gone = books.filter((b) => !kept.includes(b))
-    adopt(kept)
+    adopt(kept, root)
     handledRoots.add(root)
     if (gone.length > 0) {
       console.warn(`[catalog] refresh: ${gone.length} book folder(s) are gone — dropped`)
@@ -305,7 +379,7 @@ export async function refreshLibrary(): Promise<CatalogSyncOutcome> {
           .removeManyFromCatalog(
             root,
             gone.map((b) => b.id),
-            () => db.getBooks()
+            () => cacheFor(root)
           )
           .catch((err) => console.error('[catalog] removing gone books failed:', err))
       )
@@ -352,13 +426,13 @@ export async function rebuildCatalog(): Promise<CatalogSyncOutcome> {
     root,
     (p) => broadcast('catalogRebuildProgress', p),
     () => rebuildCanceled,
-    db.getBooks()
+    cacheFor(root)
   )
   // `walked.books` is [] both when the user stopped the walk and when the library
   // has no books — the flag is the only thing that tells them apart, and the walk
   // wrote nothing in the canceled case (catalog.ts)
   if (rebuildCanceled) return { books: 0, canceled: true, gone: 0, unreadable: 0 }
-  adopt(walked.books)
+  adopt(walked.books, root)
   handledRoots.add(root)
   // Bare `false`: the early return above holds whenever the flag is set, so
   // reading it here would be the same value by a longer route
@@ -386,6 +460,7 @@ export function flushPendingWrites(): Promise<void> {
 /** Test-only helpers. */
 export function resetForTests(): void {
   handledRoots.clear()
+  skippedRoots.clear()
   // A write a previous case left in flight must not be waited on, or raced, by the next
   pending = Promise.resolve()
 }

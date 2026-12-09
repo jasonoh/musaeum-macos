@@ -152,8 +152,15 @@ export function startMigration(options: MigrationOptions): MigrationJob {
         // Migrating thousands of books takes hours
         1000 * 60 * 60 * 12
       )
-      insertMigratedBooks(result.books)
-      librarySync.writeFullCatalog(options.targetLibraryRoot)
+      const migrated = insertMigratedBooks(result.books)
+      // The target's catalog is the books this migration put there, read back
+      // from the cache so each entry is what the full write used to produce, but
+      // not the whole cache: that may be another library's, and the target is
+      // not the current root until the cutover (`docs/invariants/nas-and-catalog.md`)
+      librarySync.writeCatalogOf(
+        options.targetLibraryRoot,
+        db.getBooks().filter((b) => migrated.has(b.id))
+      )
       pendingCutoverRoot = options.targetLibraryRoot
       progress.phase = 'done'
       broadcast('libraryChanged')
@@ -289,8 +296,10 @@ export function startPdfTopUp(calibrePath: string): MigrationJob {
   return { jobId }
 }
 
-function insertMigratedBooks(records: MigratedBookRecord[]): void {
+/** Insert the sidecar's records into the cache; returns the ids that went in. */
+function insertMigratedBooks(records: MigratedBookRecord[]): Set<string> {
   const now = new Date().toISOString()
+  const inserted = new Set<string>()
   // One transaction for the whole library — 7000+ rows were one commit each.
   // A failing insert is a single statement, which SQLite rolls back on its
   // own; the catch below keeps it from escaping, so one bad record is logged
@@ -330,11 +339,13 @@ function insertMigratedBooks(records: MigratedBookRecord[]): void {
       }
       try {
         db.insertBook(book)
+        inserted.add(book.id)
       } catch (err) {
         console.error(`[migration] failed to insert ${r.title}:`, err)
       }
     }
   })()
+  return inserted
 }
 
 /** Point the app at the migrated library. Explicit, user-confirmed. */
