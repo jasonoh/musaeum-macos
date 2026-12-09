@@ -1,2 +1,9 @@
 electron/main/services/theme/builtin/
 test/fixtures/theme/
+# Vendored, never edited (CLAUDE.md invariant 11)
+vendor/
+# The owner's own trees, not this repo's code
+.claude/
+.obsidian/
+# Written by the release stamping step; a format pass would be undone each release
+CHANGELOG.md
