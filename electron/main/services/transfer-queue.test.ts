@@ -83,7 +83,7 @@ const TITLE = 'Leviathan Wakes'
 /** The name on the NAS is deliberately not the title — see the copy tests. */
 const STEM = 'leviathan-wakes-2011'
 
-const realFs = { open: fs.open, stat: fs.stat }
+const realFs = { open: fs.open, stat: fs.stat, mkdir: fs.mkdir }
 
 /** What the injected codec returns — the entry must carry it byte for byte. */
 const COVER_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02, 0x03])
@@ -359,7 +359,111 @@ describe('format choice', () => {
 
     const job = await transfer()
 
-    expect(job).toMatchObject({ status: 'error', error: 'No source file available for conversion' })
+    expect(job).toMatchObject({
+      status: 'error',
+      error: "This book's folder has no EPUB, AZW3, MOBI or PDF — nothing a Kindle can read."
+    })
+  })
+})
+
+describe('what a failed send says (triage item 48)', () => {
+  /** An errno-shaped error, as Node's fs raises them. */
+  function errno(code: string, extra: { path?: string; syscall?: string }): NodeJS.ErrnoException {
+    return Object.assign(new Error(`${code}: raw errno text`), { code, ...extra })
+  }
+
+  /** Make creating the device's `documents/` folder fail as `err`. */
+  function failDocumentsFolder(err: NodeJS.ErrnoException): void {
+    Object.assign(fs, {
+      mkdir: async (p: PathLike, ...rest: unknown[]) => {
+        if (String(p).startsWith(mount)) throw err
+        return (realFs.mkdir as (...a: unknown[]) => Promise<unknown>)(p, ...rest)
+      }
+    })
+  }
+
+  it('names the conversion step and keeps the sidecar’s reason, without its prefix', async () => {
+    await put(`${STEM}.epub`, 'epub bytes')
+    vi.mocked(sidecar.call).mockRejectedValue(
+      new Error('conversion failed: File is not a zip file')
+    )
+
+    const job = await transfer()
+
+    expect(job.error).toBe('Could not convert the book for the Kindle: File is not a zip file.')
+  })
+
+  it('reads a conversion that ran out of time the same way, whichever timer fired', async () => {
+    await put(`${STEM}.epub`, 'epub bytes')
+    vi.mocked(sidecar.call).mockRejectedValue(
+      new Error('Sidecar call convert_format timed out after 300000ms')
+    )
+
+    const job = await transfer()
+
+    expect(job.error).toBe(
+      'Could not convert the book for the Kindle: it took longer than 5 minutes.'
+    )
+  })
+
+  it('says the device is full', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    failDocumentsFolder(errno('ENOSPC', { path: join(mount, 'documents'), syscall: 'mkdir' }))
+
+    const job = await transfer()
+
+    expect(job.error).toBe('Kindle is full — free some space on it, then send again.')
+  })
+
+  it('says the device refused the write', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    failDocumentsFolder(errno('EROFS', { path: join(mount, 'documents'), syscall: 'mkdir' }))
+
+    const job = await transfer()
+
+    expect(job.error).toBe(
+      'Kindle refused the write (EROFS) — eject it, reconnect it, then send again.'
+    )
+  })
+
+  it('blames the device for a write that fails with no path', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    failDocumentsFolder(errno('EIO', { syscall: 'write' }))
+
+    const job = await transfer()
+
+    expect(job.error).toBe(
+      'Kindle stopped answering during the copy (EIO) — reconnect it, then send again.'
+    )
+  })
+
+  it('blames the library when the book’s own file has gone', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    const source = join(bookDir, `${STEM}.azw3`)
+    Object.assign(fs, {
+      open: async () => {
+        throw errno('ENOENT', { path: source, syscall: 'open' })
+      }
+    })
+
+    const job = await transfer()
+
+    expect(job.error).toBe(
+      "The book's file is gone from the library folder — refresh the library, then send again."
+    )
+  })
+
+  it('names the device that was unplugged before the send started', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    const connected = vi.mocked(deviceManager.getDevice).getMockImplementation()
+    // Connected when the send is queued, gone by the time it runs
+    vi.mocked(deviceManager.getDevice).mockImplementationOnce(connected!).mockReturnValue(null)
+
+    const job = await transfer()
+
+    expect(job.error).toBe(
+      'Kindle was disconnected before the send started — reconnect it, then send again.'
+    )
   })
 })
 
