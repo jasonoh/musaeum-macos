@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import {
   CATALOG_VERSION,
@@ -286,6 +286,93 @@ describe('upsertIntoCatalog', () => {
     await Promise.all(ids.map((id) => upsertIntoCatalog(root, [makeBook(id)], () => [])))
     const cat = await readCatalog(root)
     expect(cat?.books.map((b) => b.id).sort()).toEqual([...ids].sort())
+  })
+})
+
+/**
+ * Coalescing (triage item 38): an upsert joins the newest queued mutation when
+ * that is an upsert for the same root that has not started. Each case holds the
+ * queue with a write in front, so the upserts behind it are queued together, as
+ * they are during a multi-file drop over SMB.
+ */
+describe('upsertIntoCatalog coalescing', () => {
+  const ids = async (where = root): Promise<string[]> =>
+    ((await readCatalog(where))?.books ?? []).map((b) => b.id).sort()
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('writes the upserts queued behind a write in one write', async () => {
+    await writeCatalog(root, [])
+    const rename = vi.spyOn(fs, 'rename')
+    const front = replaceCatalog(root, [makeBook('x')])
+    const behind = ['a', 'b', 'c'].map((id) => upsertIntoCatalog(root, [makeBook(id)], () => []))
+    await Promise.all([front, ...behind])
+    expect(rename.mock.calls.filter(([, to]) => to === catalogPath(root))).toHaveLength(2)
+    expect(await ids()).toEqual(['a', 'b', 'c', 'x'])
+  })
+
+  it('closes a batch when another mutation is queued behind it', async () => {
+    await writeCatalog(root, [])
+    const front = replaceCatalog(root, [])
+    const first = upsertIntoCatalog(root, [{ ...makeBook('a'), rating: 1 }], () => [])
+    const fields = updateFieldsInCatalog(
+      root,
+      [{ ...makeBook('a'), rating: 5 }],
+      ['rating'],
+      () => []
+    )
+    const last = upsertIntoCatalog(root, [{ ...makeBook('a'), rating: 2 }], () => [])
+    await Promise.all([front, first, fields, last])
+    // What the three would have written one after another
+    expect((await readCatalog(root))?.books[0]?.rating).toBe(2)
+  })
+
+  it('keeps the last record for a book within a batch', async () => {
+    await writeCatalog(root, [])
+    const front = replaceCatalog(root, [])
+    const first = upsertIntoCatalog(root, [{ ...makeBook('a'), rating: 1 }], () => [])
+    const second = upsertIntoCatalog(root, [{ ...makeBook('a'), rating: 2 }], () => [])
+    await Promise.all([front, first, second])
+    expect((await readCatalog(root))?.books.map((b) => b.rating)).toEqual([2])
+  })
+
+  it('takes only its own library’s books into a batch', async () => {
+    const other = mkdtempSync(join(tmpdir(), 'musaeum-catalog-other-'))
+    try {
+      await writeCatalog(root, [])
+      await writeCatalog(other, [])
+      const front = replaceCatalog(root, [])
+      const mine = upsertIntoCatalog(root, [makeBook('a')], () => [])
+      const theirs = upsertIntoCatalog(other, [makeBook('b')], () => [])
+      await Promise.all([front, mine, theirs])
+      expect(await ids()).toEqual(['a'])
+      expect(await ids(other)).toEqual(['b'])
+    } finally {
+      rmSync(other, { recursive: true, force: true })
+    }
+  })
+
+  it('gives an upsert that arrives after a batch has started a write of its own', async () => {
+    // The fallback runs inside the started write (no catalog yet), so an upsert
+    // made from it is one that arrives mid-write
+    let late: Promise<void> | undefined
+    const first = upsertIntoCatalog(root, [makeBook('a')], () => {
+      late = upsertIntoCatalog(root, [makeBook('late')], () => [])
+      return []
+    })
+    await first
+    await late
+    expect(await ids()).toEqual(['a', 'late'])
+  })
+
+  it('settles each caller’s promise with the write that carries its books', async () => {
+    await writeCatalog(root, [])
+    void replaceCatalog(root, [])
+    void upsertIntoCatalog(root, [makeBook('a')], () => [])
+    await upsertIntoCatalog(root, [makeBook('b')], () => [])
+    expect(await ids()).toEqual(['a', 'b'])
   })
 })
 
