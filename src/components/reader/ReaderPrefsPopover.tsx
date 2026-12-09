@@ -73,8 +73,8 @@ export function ReaderPrefsPopover({ onClose }: { onClose: () => void }) {
             readout={prefs.lineHeight.toFixed(1)}
             onChange={(lineHeight) => setPrefs({ lineHeight })}
           />
-          {/* "Spacing", not "Margin": foliate spends this on page inset and
-              column gutter, so the left text edge never moves. The stored
+          {/* "Spacing", not "Margin": foliate spends this on the band above
+              and below the text, so the left text edge never moves. The stored
               field, the range key and the paginator attribute all stay
               `margin` — only the promise made to the reader changes. */}
           <Slider
@@ -83,6 +83,15 @@ export function ReaderPrefsPopover({ onClose }: { onClose: () => void }) {
             value={prefs.margin}
             readout={`${prefs.margin}px`}
             onChange={(margin) => setPrefs({ margin })}
+          />
+          {/* The side margins: foliate's `gap`, which moves the text's left and
+              right edges (and, on a two-column page, the gutter with them). */}
+          <Slider
+            label="Margins"
+            {...PREF_RANGES.sideMargin}
+            value={prefs.sideMargin}
+            readout={`${prefs.sideMargin}%`}
+            onChange={(sideMargin) => setPrefs({ sideMargin })}
           />
         </div>
       </div>

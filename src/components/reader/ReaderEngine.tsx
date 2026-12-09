@@ -497,6 +497,7 @@ export function ReaderEngine({
 
         const renderer = view.renderer
         renderer?.setAttribute('margin', `${prefsRef.current.margin}px`)
+        renderer?.setAttribute('gap', `${prefsRef.current.sideMargin}%`)
         // Read through the refs, not this render's props: the effect keys on the
         // book, so a pref or theme change must not run it again.
         styleFrames.current.during(() =>
@@ -562,6 +563,10 @@ export function ReaderEngine({
   useEffect(() => {
     const renderer = viewRef.current?.renderer
     renderer?.setAttribute('margin', `${prefs.margin}px`)
+    // `gap` only sets the paginator's CSS variable, but the grid it feeds resizes
+    // the container and foliate re-lays out the columns from that (measured: the
+    // text edge is identical with and without an explicit `render()`)
+    renderer?.setAttribute('gap', `${prefs.sideMargin}%`)
     const palette = resolveReaderPalette(prefs.theme, tokens)
     styleFrames.current.during(() => renderer?.setStyles?.(readerPageCss(prefs, palette)))
     // After setStyles, so the guard sees the new page. Keyed on the resolved

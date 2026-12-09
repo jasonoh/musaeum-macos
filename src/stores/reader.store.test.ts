@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PREFS,
@@ -60,6 +62,7 @@ describe('sanitizePrefs', () => {
       fontSize: 22,
       lineHeight: 1.8,
       margin: 96,
+      sideMargin: 12,
       voice: 'bm_george',
       speed: 1.2
     }
@@ -125,6 +128,28 @@ describe('sanitizePrefs', () => {
       PREF_RANGES.fontSize.min
     )
     expect(sanitizePrefs({ margin: PREF_RANGES.margin.max }).margin).toBe(PREF_RANGES.margin.max)
+  })
+
+  it('rejects a side margin out of range or of the wrong type (triage item 45)', () => {
+    const { min, max } = PREF_RANGES.sideMargin
+    expect(sanitizePrefs({ sideMargin: min - 1 }).sideMargin).toBe(DEFAULT_PREFS.sideMargin)
+    expect(sanitizePrefs({ sideMargin: max + 1 }).sideMargin).toBe(DEFAULT_PREFS.sideMargin)
+    expect(sanitizePrefs({ sideMargin: '12' }).sideMargin).toBe(DEFAULT_PREFS.sideMargin)
+    expect(sanitizePrefs({ sideMargin: NaN }).sideMargin).toBe(DEFAULT_PREFS.sideMargin)
+    expect(sanitizePrefs({ sideMargin: min }).sideMargin).toBe(min)
+    expect(sanitizePrefs({ sideMargin: max }).sideMargin).toBe(max)
+  })
+
+  it('defaults the side margin to the paginator’s own gap, so the page is unchanged until it is moved', () => {
+    // Read out of the vendored engine rather than restated: if foliate's default
+    // ever moves, a reader who never touched the control should still see it
+    const paginator = readFileSync(
+      join(process.cwd(), 'vendor', 'foliate-js', 'paginator.js'),
+      'utf8'
+    )
+    const gap = /--_gap:\s*([\d.]+)%/.exec(paginator)?.[1]
+    expect(gap, 'paginator.js declares no --_gap default').toBeDefined()
+    expect(DEFAULT_PREFS.sideMargin).toBe(Number(gap))
   })
 
   it('falls back one field at a time rather than discarding the object', () => {
