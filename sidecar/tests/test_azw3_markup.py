@@ -228,3 +228,29 @@ def test_a_doctype_that_never_closes_is_not_quadratic():
     with contextlib.suppress(Exception):
         raw_part(b"<!DOCTYPE" + b" " * 40_000)
     assert time.perf_counter() - start < 0.5
+
+
+# --- latent minors (triage item 12): named entities HTML 4 never had
+
+
+def test_an_html5_only_entity_is_read_strictly_with_no_html_fallback():
+    p = part("<p>B&lbrace;x&rbrace;</p>")
+    assert p.fragment == b'<p aid="1">B{x}</p>'
+    assert not any("HTML" in w for w in p.warnings)
+
+
+def test_an_html4_name_converts_as_it_always_has_where_html5_disagrees():
+    # &lang;/&rang; are U+2329/U+232A in HTML 4 and U+27E8/U+27E9 in HTML5: the bytes a book
+    # already converted to must not move
+    assert part("<p>&lang;x&rang;</p>").fragment == b'<p aid="1">&#9001;x&#9002;</p>'
+
+
+def test_an_html5_name_for_two_characters_becomes_two_references():
+    p = part("<p>&fjlig;ord</p>")
+    assert p.fragment == b'<p aid="1">fjord</p>'
+    assert not any("HTML" in w for w in p.warnings)
+
+
+def test_a_name_no_table_knows_still_takes_the_html_fallback():
+    p = part("<p>a&notaname;b</p>")
+    assert any("parsed as HTML" in w for w in p.warnings)

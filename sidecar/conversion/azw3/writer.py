@@ -53,6 +53,9 @@ class Resources:
         self.flow_of: dict[str, int] = {}
         self.images: list[bytes] = []
         self.image_of: dict[str, tuple[int, str]] = {}
+        # An image already found unreadable: a second reference (the cover page and the cover
+        # metadata both name it) is dropped again, but not reported again
+        self.unreadable: set[str] = set()
         self.warnings: list[str] = []
 
     def stylesheet(self, path: str) -> int | None:
@@ -68,10 +71,11 @@ class Resources:
     def image(self, path: str) -> tuple[int, str] | None:
         path = path.split("#")[0]
         if path not in self.image_of:
-            if path not in self.epub.files:
+            if path not in self.epub.files or path in self.unreadable:
                 return None
             data, mime = fit_image(self.epub.files[path], self.epub.media_types.get(path, ""))
             if mime is None:
+                self.unreadable.add(path)
                 self.warnings.append(f"{path}: not a readable image")
                 return None
             self.images.append(data)
@@ -319,6 +323,10 @@ def write_azw3(epub_path: str, out_path: str) -> Conversion:
     try:
         with open(temp, "wb") as f:
             f.write(conversion.data)
+            # On disk before it has a name: a crash after the rename must not leave a short file the
+            # send cache would trust (the conversion is verified in memory, not on disk)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(temp, out_path)
     except BaseException:
         if os.path.exists(temp):

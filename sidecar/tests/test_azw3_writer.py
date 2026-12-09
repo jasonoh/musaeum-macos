@@ -196,6 +196,38 @@ def test_a_write_that_fails_leaves_no_file_and_no_temp(book, tmp_path, monkeypat
     assert sorted(p.name for p in tmp_path.iterdir()) == ["book.epub"]
 
 
+
+def test_the_file_is_on_disk_before_it_is_renamed_into_place(book, tmp_path, monkeypatch):
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd):
+        calls.append(("fsync", os.fstat(fd).st_size))
+        real_fsync(fd)
+
+    def replace(src, dst):
+        calls.append(("replace", os.path.basename(src)))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    write_azw3(str(book), str(tmp_path / "out.azw3"))
+    # The whole file is flushed and synced, then — and only then — given its name
+    assert calls == [("fsync", len((tmp_path / "out.azw3").read_bytes())), ("replace", "out.azw3.tmp")]
+
+
+def test_an_unreadable_cover_is_reported_once(tmp_path):
+    epub = build_epub(
+        tmp_path / "bad-cover.epub",
+        chapters=[("c.xhtml", xhtml('<p>x</p><img src="cover.jpg" alt=""/>'))],
+        # Over the cap, so the writer has to decode it to shrink it, and cannot
+        images={"cover.jpg": b"not an image at all" * (MAX_IMAGE_BYTES // 19 + 1)},
+        cover="cover.jpg",
+    )
+    warnings = build_azw3(str(epub)).warnings
+    assert sum("not a readable image" in w for w in warnings) == 1
+
+
 # --- final review: a table of contents too big or too wild for the index degrades; it does not fail the book
 
 
