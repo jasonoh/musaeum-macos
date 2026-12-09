@@ -3,6 +3,7 @@ import { join } from 'path'
 import { app } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoredTheme, ThemeOption, ThemeTokens } from '@shared/theme.types'
+import { rootVars } from '../../../../test/helpers/root-css'
 import { closeDb, deleteConfig, getConfig, getDb, setConfig } from '../db'
 import { deriveTheme, loadThemeFile, loadThemeText, THEME_ENGINE_VERSION } from './index'
 import {
@@ -35,7 +36,6 @@ import {
 const THEME_DIR = join(process.cwd(), 'electron', 'main', 'services', 'theme')
 const BUILTIN = join(THEME_DIR, 'builtin')
 const MAIN_INDEX = join(process.cwd(), 'electron', 'main', 'index.ts')
-const ROOT_CSS = join(process.cwd(), 'src', 'index.css')
 
 beforeEach(() => {
   closeDb()
@@ -80,17 +80,6 @@ function handWrittenRow(id: string, engineVersion: number): StoredTheme {
 }
 
 // --- D1: the default is src/index.css's :root, restated -----------------------
-
-function rootVars(): Record<string, string> {
-  const css = readFileSync(ROOT_CSS, 'utf8')
-  const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-  if (!block) throw new Error('src/index.css has no :root block')
-  const vars: Record<string, string> = {}
-  for (const m of block[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
-    vars[m[1]!] = m[2]!.trim()
-  }
-  return vars
-}
 
 /** A hex color as the channel triplet `:root` stores it in. */
 function asChannels(hex: string): string {

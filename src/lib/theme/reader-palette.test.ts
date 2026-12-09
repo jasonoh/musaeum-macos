@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { ThemeTokens } from '@shared/theme.types'
+import { rootVars } from '../../../test/helpers/root-css'
 import {
   INK_PALETTE,
   PAPER_PALETTE,
@@ -25,23 +26,11 @@ import {
  * test importing `electron/main/services/theme/store` is a `TS6307` ("not listed
  * within the file list of project") plus thirteen `TS2307`s for the inlined
  * corpus, i.e. `npm run typecheck` fails. So it takes the route the AC table's
- * second clause names — *equals what `:root` carries* — with the identical
- * parse `src/lib/theme/css.test.ts` uses. The other half of the chain already
+ * second clause names — *equals what `:root` carries* — with the shared
+ * parse in `test/helpers/root-css.ts`. The other half of the chain already
  * exists: `electron/main/services/theme/store.test.ts` pins
  * `MUSAEUM_DEFAULT_TOKENS` against this same `:root` block, channel by channel.
  */
-
-const ROOT_CSS = join(process.cwd(), 'src', 'index.css')
-
-/** `:root`'s custom properties, keyed by name — the parse slice 1 pins. */
-function rootVars(): Record<string, string> {
-  const css = readFileSync(ROOT_CSS, 'utf8')
-  const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-  if (!block) throw new Error('src/index.css has no :root block')
-  const vars: Record<string, string> = {}
-  for (const m of block[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) vars[m[1]!] = m[2]!.trim()
-  return vars
-}
 
 /** '13 11 9' → '#0d0b09', the inverse of `hexToChannels`. */
 function hexFromChannels(channels: string): string {
