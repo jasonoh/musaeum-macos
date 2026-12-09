@@ -77,8 +77,12 @@ async function runTransfer(job: TransferJob): Promise<void> {
   try {
     const book = db.getBook(job.bookId)
     const device = getDevice(job.deviceId)
-    if (!book || !book.nasPath) throw new Error('Book files not found')
-    if (!device) throw new Error('Device disconnected before transfer')
+    if (!book || !book.nasPath) throw new Error(NO_LONGER_IN_LIBRARY)
+    if (!device) {
+      throw new Error(
+        `${job.deviceName} was disconnected before the send started — reconnect it, then send again.`
+      )
+    }
 
     const libraryRoot = nas.getLibraryRoot()!
     const bookDir = join(libraryRoot, book.nasPath)
@@ -101,7 +105,11 @@ async function runTransfer(job: TransferJob): Promise<void> {
         format = 'azw3'
         emit(job, { status: 'converting', format })
         const target = epub.replace(/\.epub$/i, '.azw3')
-        await sidecar.call('convert_format', { input_path: epub, output_path: target }, 300_000)
+        try {
+          await sidecar.call('convert_format', { input_path: epub, output_path: target }, 300_000)
+        } catch (err) {
+          throw conversionFailure(err)
+        }
         sourceFile = target
         const formats = [...new Set([...book.formats, format])]
         // The converted file is cached on the NAS permanently, so it belongs in
@@ -117,7 +125,7 @@ async function runTransfer(job: TransferJob): Promise<void> {
         // than reusing `book`: the patch above moved `last_modified`, and the
         // file would otherwise claim the old one.
         const updated = db.getBook(book.id)
-        if (!updated) throw new Error('Book not found')
+        if (!updated) throw new Error(NO_LONGER_IN_LIBRARY)
         await importer.writeMetadataJson(bookDir, updated)
         librarySync.upsertCatalog([updated])
         broadcast('libraryChanged')
@@ -128,7 +136,11 @@ async function runTransfer(job: TransferJob): Promise<void> {
         // (`services/reflow.ts`) is the readable rendering, so it is laid out,
         // converted by the same writer an EPUB send uses, and that goes out.
         const pdf = await findFormatFile(bookDir, 'pdf')
-        if (!pdf) throw new Error('No source file available for conversion')
+        if (!pdf) {
+          throw new Error(
+            "This book's folder has no EPUB, AZW3, MOBI or PDF — nothing a Kindle can read."
+          )
+        }
         emit(job, { status: 'converting', format: 'azw3' })
         const reflowed = await reflowedAzw3(book.id, bookDir)
         if (reflowed) {
@@ -143,16 +155,22 @@ async function runTransfer(job: TransferJob): Promise<void> {
 
     emit(job, { status: 'copying', format })
     const documentsDir = join(device.mountPath, 'documents')
-    await fs.mkdir(documentsDir, { recursive: true })
+    await fs.mkdir(documentsDir, { recursive: true }).catch((err: unknown) => {
+      throw copyFailure(err, device.name, device.mountPath)
+    })
     // Named from the book's *current* title, not the source file: renaming a
     // book never renames its files on the NAS, and on-device presence matches
     // sanitizeTitle(book.title) against the device's file stems. Copying under
     // the on-disk name would leave a book that was retitled after import
     // reading "Send to Kindle" forever, even right after a successful send.
     const deviceName = `${sanitizeTitle(book.title)}${extname(sourceFile)}`
-    await copyWithProgress(sourceFile, join(documentsDir, deviceName), (p) =>
-      emit(job, { progress: p })
-    )
+    try {
+      await copyWithProgress(sourceFile, join(documentsDir, deviceName), (p) =>
+        emit(job, { progress: p })
+      )
+    } catch (err) {
+      throw copyFailure(err, device.name, device.mountPath)
+    }
 
     db.logDeviceTransfer(job.bookId, job.deviceId, job.deviceName, format!)
     // The name it went out under, remembered against the book: the destination
@@ -252,6 +270,63 @@ async function findFormatFile(bookDir: string, format: BookFormat): Promise<stri
   } catch {
     return null
   }
+}
+
+/** Said when the book left the library while its send was queued or running. */
+const NO_LONGER_IN_LIBRARY = 'This book is no longer in the library.'
+
+/**
+ * A failed `convert_format` as one sentence that names the step (triage item
+ * 48). The sidecar's reason is kept — it is the only description of what was
+ * wrong with the book — without its `conversion failed: ` prefix, and either
+ * timeout (the sidecar's own 300 s, or the main process's call timer, whichever
+ * fires first) reads the same.
+ */
+function conversionFailure(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err)
+  if (/timed out/i.test(raw)) {
+    return new Error('Could not convert the book for the Kindle: it took longer than 5 minutes.')
+  }
+  const reason = raw.replace(/^conversion failed: /, '')
+  return new Error(
+    `Could not convert the book for the Kindle: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}`
+  )
+}
+
+/**
+ * A failed copy as a sentence that says which side failed and what to do
+ * (triage item 48), instead of Node's errno text (`ENOSPC: no space left on
+ * device, write`). The side is the error's `path` when it has one — under the
+ * device's mount or not — and otherwise its syscall: a stream's `read` is the
+ * library's file, anything else is the device. An error with no errno code (the
+ * size check's *Copy incomplete*, already a sentence) is passed through.
+ */
+function copyFailure(err: unknown, deviceName: string, mountPath: string): unknown {
+  const { code, path, syscall } = (err ?? {}) as {
+    code?: unknown
+    path?: unknown
+    syscall?: unknown
+  }
+  if (typeof code !== 'string') return err
+  const onDevice = typeof path === 'string' ? path.startsWith(mountPath) : syscall !== 'read'
+  if (!onDevice) {
+    return new Error(
+      code === 'ENOENT'
+        ? "The book's file is gone from the library folder — refresh the library, then send again."
+        : `Could not read the book from the library folder (${code}) — check the share, then send again.`
+    )
+  }
+  if (code === 'ENOSPC') {
+    return new Error(`${deviceName} is full — free some space on it, then send again.`)
+  }
+  if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM') {
+    return new Error(
+      `${deviceName} refused the write (${code}) — eject it, reconnect it, then send again.`
+    )
+  }
+  return new Error(
+    `${deviceName} stopped answering during the copy (${code}) — reconnect it, then send again.`
+  )
 }
 
 /**
