@@ -2,6 +2,113 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Added
+
+- **Groundwork for testing a Google Books key — no button yet.** The app can now try a key with one live request to Google before you save it, and say what Google made of it: accepted, not a valid key (in Google's own words), refused for another reason such as the Books API not being enabled or a quota, or no answer at all. With no key it says what most days bring: the shared quota is used up, and a key of your own avoids it. The key travels in a request header, never in a URL, and testing it saves nothing. The Settings button that uses this comes next.
+
+### Fixed
+
+- **Saving a new Python interpreter or Google Books key no longer cancels work in progress.** The metadata engine has to restart to pick either one up, and it used to restart at once, cancelling whatever it was doing: a book's metadata fetch right after an import (silently, so the book just kept what its file said), a Re-fetch ("Sidecar process stopped"), a Kindle send's conversion, a PDF being prepared for reading, or the voice reader. It now finishes the work in flight first and restarts the moment it is idle, keeping the old settings until then.
+
+## [0.8.5] — 2026-12-09
+
+### Changed
+
+- **An import says when it could not read a file.** A broken EPUB or PDF, or a text file saved under an `.epub` name, used to import silently, titled from its filename with nothing to say why. Its import card now reads _Couldn't read this file's metadata — titled from its filename_, and a finished card that carries a note (this one or the possible-duplicate one) stays up for 15 seconds instead of 5, so a drop of several files does not clear it before it is read.
+
+## [0.8.4] — 2026-12-09
+
+### Fixed
+
+- **Refresh and Rebuild treat a vanished book folder the same way.** A book whose folder is gone from the library is dropped by both, and one whose folder cannot be read right now (a flaky share, a permission) is kept rather than dropped. The line a Refresh or Rebuild leaves in the status bar now names the books it removed or kept, and stays until you dismiss it.
+
+## [0.8.3] — 2026-12-08
+
+### Fixed
+
+- **A duplicate left in the inbox is reported once per launch.** A duplicate dropped into the `imports/` folder is refused and stays there on purpose, but every time the folder watcher re-armed (a NAS reconnect, a library folder that came back) it was read and refused again, with another "Already in the library" message. An unchanged duplicate is now refused once per launch; a changed one, or any other failure, is tried again.
+
+## [0.8.2] — 2026-12-08
+
+### Added
+
+- **Return opens the selected book.** With one book selected in the grid or the list, Return opens it in the reader, as a double-click does; with several selected it opens nothing.
+
+### Fixed
+
+- **Three things a Kindle send got wrong now come out right.** A table of contents with accented or other non-ASCII titles is no longer garbled; a stylesheet that starts with a byte-order mark keeps its first rule on the device; and a very long, thin image is scaled down under the Kindle's image-size cap rather than sent too large. Checked on the real Kindle.
+
+## [0.8.1] — 2026-12-08
+
+### Fixed
+
+- **Your place in a book is saved when you quit, even at the last moment.** A page turn reported while the app was saving positions on the way out could be left unsaved, and a save that outlived its time limit could reopen the database it was closing. Background work now stops before the save, a late page turn is written, and a position your other Mac had already moved past is not written back over it.
+
+## [0.8.0] — 2026-12-07
+
+### Added
+
+- **Books sent to the Kindle before 0.7.0 are recognized there too.** When a Kindle connects, a short background pass matches books on the device that the library sent before send receipts existed, by the identifier inside the file, so a retitled book no longer reads as absent and invites a second send. It is capped per connection and remembers what it has already checked.
+
+### Fixed
+
+- **The book editor no longer says a rename leaves the files alone.** Renaming a book has renamed its files since the files-follow-the-title change; the editor's help text now says so.
+
+## [0.7.0] — 2026-12-07
+
+### Added
+
+- **A book stays "on the Kindle" after you retitle it and unplug.** A copy on the device keeps the name and title it was sent with, so once the book was retitled and the Kindle unplugged it read as absent and invited a duplicate send. Each send now records the identifier inside the file it copied, and the device view matches on that.
+
+### Fixed
+
+- **Settings refuses to give the phone API and the OPDS catalog the same port.** A save that would leave both on one port is refused before anything is written, with a sentence naming the port; a clash already stored never blocks an unrelated save.
+- **A library folder that has moved is described as moved.** The book editor and the selection panel told you to reconnect a library whose folder had moved; they now tell you to choose where it went.
+
+## [0.6.6] — 2026-12-06
+
+### Security
+
+- **A theme file cannot stall the app.** Reading an Obsidian theme's numbers and `color(srgb …)` values took time that grew with the square of a long run of digits or spaces; both are now read in linear time.
+
+## [0.6.5] — 2026-12-06
+
+### Security
+
+- **Three more inputs cannot stall the app.** A book's stylesheet color, a `<!DOCTYPE` in a book being converted for the Kindle, and a passage with stray `<` characters handed to the voice reader were each parsed by a pattern that slowed quadratically or worse on a long crafted run; all three now take linear time.
+
+## [0.6.4] — 2026-12-06
+
+### Fixed
+
+- **Closing a book right after it opens no longer throws.** The reader queued a styling pass for the next frame, and closing the book within that frame ran it against a page that was already gone; the pass is now cancelled when the reader closes.
+
+## [0.6.3] — 2026-12-06
+
+### Fixed
+
+- **Rating and read status wait for a writable library.** On a library that was offline, clicking a star or changing the status did nothing and said nothing; both controls are now disabled while the library cannot be written, like their neighbours, and a failure that still gets through is reported. The right-click menus on a book and on a shelf now take focus when they open, so they can be reached from the keyboard.
+
+## [0.6.2] — 2026-12-06
+
+### Fixed
+
+- **A book reopens where you closed it.** Closing a book and opening it again in the same session started it where it had last been opened, and the first page it showed then overwrote the saved position.
+- **A position saved at quit carries the time you turned the page, not the time you quit.** Stamped with the quit time, it could outrank a genuinely newer position from your other Mac when the two were reconciled.
+- **A failure at startup is reported.** A throw while the app was starting left no window and nothing to read; it now shows an error box and is logged.
+
+### Security
+
+- **The OPDS catalog's login check cannot be stalled.** It stripped base64 padding from the `Authorization` header, before checking the credentials, with a pattern that took quadratic time on a long run of `=`; anyone on the tailnet could send one. The padding is now stripped without a pattern.
+
+## [0.6.1] — 2026-12-05
+
+### Changed
+
+- **The build is green again after the 2026-12-05 dependency updates.** React 19's stricter `useRef` is followed, and Tailwind stays on 3.4 for now: version 4 cannot build the app until its theme moves into CSS.
+
 ## [0.6.0] — 2026-10-09
 
 ### Added
