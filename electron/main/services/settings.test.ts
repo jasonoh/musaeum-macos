@@ -27,7 +27,12 @@ import { LIBRARY_KIND_KEY } from './storage-kind'
 // relaunch is stubbed, so a save never spawns a Python process here
 vi.mock('./sidecar', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sidecar')>()
-  return { ...actual, restart: vi.fn(() => true) }
+  return {
+    ...actual,
+    restart: vi.fn(() => true),
+    restartWhenIdle: vi.fn(() => 'restarted' as const),
+    isRestartPending: vi.fn(() => false)
+  }
 })
 
 /**
@@ -113,6 +118,8 @@ beforeEach(() => {
     rmSync(join(dir, f), { force: true })
   }
   vi.mocked(sidecar.restart).mockClear()
+  vi.mocked(sidecar.restartWhenIdle).mockClear()
+  vi.mocked(sidecar.isRestartPending).mockReturnValue(false)
   // Each case starts with nothing of ours on the wire
   socket.order.length = 0
   socket.status = { state: 'disabled', address: null, port: null, reason: null, at: null }
@@ -240,23 +247,35 @@ describe('saveSettings', () => {
   it.runIf(hasVenv)('accepts a real interpreter and restarts the sidecar', () => {
     saveSettings({ pythonPath: VENV_PYTHON })
     expect(getConfig('python_path')).toBe(VENV_PYTHON)
-    expect(sidecar.restart).toHaveBeenCalledTimes(1)
+    expect(sidecar.restartWhenIdle).toHaveBeenCalledTimes(1)
   })
 
   it('restarts the sidecar when the API key changes', () => {
     saveSettings({ googleBooksApiKey: 'key-1' })
-    expect(sidecar.restart).toHaveBeenCalledTimes(1)
+    expect(sidecar.restartWhenIdle).toHaveBeenCalledTimes(1)
   })
 
   it('does not restart the sidecar on a no-op re-save', () => {
     setConfig('google_books_api_key', 'key-1')
     saveSettings({ googleBooksApiKey: 'key-1' })
+    expect(sidecar.restartWhenIdle).not.toHaveBeenCalled()
+  })
+
+  it('asks for the restart that waits for the calls in flight, never the one that cancels them', () => {
+    saveSettings({ googleBooksApiKey: 'key-1' })
+    expect(sidecar.restartWhenIdle).toHaveBeenCalledTimes(1)
     expect(sidecar.restart).not.toHaveBeenCalled()
+  })
+
+  it('reports a restart that is still waiting, so the dialog can say the change is not in force yet', () => {
+    expect(getSettings().sidecarRestartPending).toBe(false)
+    vi.mocked(sidecar.isRestartPending).mockReturnValue(true)
+    expect(getSettings().sidecarRestartPending).toBe(true)
   })
 
   it('does not restart the sidecar for settings it never reads', () => {
     saveSettings({ smbUrl: 'smb://nas.local' })
-    expect(sidecar.restart).not.toHaveBeenCalled()
+    expect(sidecar.restartWhenIdle).not.toHaveBeenCalled()
   })
 })
 
@@ -319,7 +338,7 @@ describe('the ask panel settings', () => {
     expect(getConfig(AI_CONFIG_KEYS.baseUrl)).toBe('http://127.0.0.1:1234/v1')
     expect(getConfig(AI_CONFIG_KEYS.model)).toBe('llama3.2')
     // Read per request: changing the endpoint must never bounce a hydration
-    expect(sidecar.restart).not.toHaveBeenCalled()
+    expect(sidecar.restartWhenIdle).not.toHaveBeenCalled()
 
     saveSettings({ aiModel: '' })
     expect(getConfig(AI_CONFIG_KEYS.model)).toBeNull()

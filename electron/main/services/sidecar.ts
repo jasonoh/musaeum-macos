@@ -26,6 +26,8 @@ const DEFAULT_TIMEOUT_MS = 120_000
 let proc: ChildProcessWithoutNullStreams | null = null
 let nextId = 1
 let restartCount = 0
+/** A Settings change is waiting for the calls in flight to settle (`restartWhenIdle`). */
+let restartRequested = false
 const pending = new Map<string, PendingCall>()
 const notificationHandlers = new Map<string, Set<(params: unknown) => void>>()
 
@@ -120,6 +122,9 @@ export function start(): boolean {
     // and this event arrives after the new process is running
     if (proc !== p) return
     proc = null
+    // Whatever spawns next reads the config as it stands, so a restart that
+    // was waiting for this process to go idle has nothing left to do
+    restartRequested = false
     failPending('Sidecar process exited')
     // Restart with a cap so a crash-looping sidecar doesn't spin forever
     if (restartCount < 3) {
@@ -141,6 +146,7 @@ function failPending(message: string): void {
 
 export function stop(): void {
   restartCount = 99 // suppress auto-restart during shutdown
+  restartRequested = false
   const p = proc
   proc = null
   p?.kill()
@@ -155,6 +161,43 @@ export function restart(): boolean {
   stop()
   restartCount = 0
   return start()
+}
+
+/**
+ * Relaunch under the current config **once no call is in flight**, rather than
+ * out from under one. `restart()` rejects every pending call
+ * (`failPending`), so a Settings save used to cancel whatever the sidecar was
+ * doing at that moment — an import's hydration (silently: the book kept its
+ * embedded metadata and nothing retried), a Re-fetch, a Kindle send's
+ * conversion, a PDF reflow, the voice reader (triage item 16).
+ *
+ * Idle — or not running at all — it restarts now and answers `'restarted'`.
+ * Busy, it answers `'pending'` and the restart runs the moment the last call
+ * settles, by reply, error or timeout (`settle`). Until then the running
+ * process keeps serving every call, new ones included, under the config it
+ * was spawned with, which still works: the old key, the old interpreter. The
+ * bulk job awaits one book at a time, so its restart lands between two books.
+ *
+ * The one limit, accepted: a stream of calls that always overlaps keeps the
+ * restart waiting. That is safe, only slower to take effect.
+ */
+export function restartWhenIdle(): 'restarted' | 'pending' {
+  if (pending.size === 0) {
+    restart()
+    return 'restarted'
+  }
+  restartRequested = true
+  return 'pending'
+}
+
+/** True while a Settings change waits for the sidecar to go idle. */
+export function isRestartPending(): boolean {
+  return restartRequested
+}
+
+/** A call is over, one way or another: run a restart that was waiting for it. */
+function settle(): void {
+  if (restartRequested && pending.size === 0) restart()
 }
 
 function handleMessage(line: string): void {
@@ -191,6 +234,7 @@ function handleMessage(line: string): void {
   } else {
     call.resolve(msg.result)
   }
+  settle()
 }
 
 export function call<T = unknown>(
@@ -206,6 +250,7 @@ export function call<T = unknown>(
     const timer = setTimeout(() => {
       pending.delete(id)
       reject(new Error(`Sidecar call ${method} timed out after ${timeoutMs}ms`))
+      settle()
     }, timeoutMs)
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
     proc!.stdin.write(JSON.stringify({ id, method, params }) + '\n')

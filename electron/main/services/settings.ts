@@ -219,7 +219,8 @@ export function getSettings(): SettingsView {
         source: googleKey.source,
         detail: googleKey.key ? mask(googleKey.key) : 'Unset — Google Books runs unauthenticated'
       }
-    }
+    },
+    sidecarRestartPending: sidecar.isRestartPending()
   }
 }
 
@@ -286,8 +287,9 @@ export function saveSettings(updates: Partial<EditableSettings>): void {
     setConfig(OPDS_CONFIG_KEYS.token, generateApiToken())
   }
 
-  // The interpreter and the API key are both read at spawn time
-  if (sidecarAffected) sidecar.restart()
+  // The interpreter and the API key are both read at spawn time — and the
+  // restart waits for the calls in flight rather than cancelling them
+  if (sidecarAffected) sidecar.restartWhenIdle()
 }
 
 /**
