@@ -275,6 +275,14 @@ export async function syncOnConnect(): Promise<void> {
  * the catalog can't be read — which is what the Settings copy has to disclose,
  * since the only difference a user sees otherwise is a job that ought to take a
  * second taking minutes.
+ *
+ * **It agrees with the rebuild about a folder that is gone** (`docs/invariants/
+ * nas-and-catalog.md`): one listing of `books/` — not a read per book, which
+ * would make this the walk — finds the catalog entries whose folder is not
+ * there. They are dropped from the cache and from `catalog.json`, exactly as a
+ * rebuild would write it, and counted. A listing that fails (or a missing
+ * `books/`) drops nothing: every entry is kept as it was and counted as
+ * unreadable, because "cannot tell" is not "empty".
  */
 export async function refreshLibrary(): Promise<CatalogSyncOutcome> {
   nas.assertOnline()
@@ -284,9 +292,30 @@ export async function refreshLibrary(): Promise<CatalogSyncOutcome> {
   if (result.state !== 'ok') {
     outcome = await rebuildCatalog()
   } else {
-    adopt(result.file.books)
+    const present = await catalog.listBookDirs(root)
+    const books = result.file.books
+    const kept = present ? books.filter((b) => present.has(catalog.bookDirName(b))) : books
+    const gone = books.filter((b) => !kept.includes(b))
+    adopt(kept)
     handledRoots.add(root)
-    outcome = { books: result.file.books.length, canceled: false }
+    if (gone.length > 0) {
+      console.warn(`[catalog] refresh: ${gone.length} book folder(s) are gone — dropped`)
+      track(
+        catalog
+          .removeManyFromCatalog(
+            root,
+            gone.map((b) => b.id),
+            () => db.getBooks()
+          )
+          .catch((err) => console.error('[catalog] removing gone books failed:', err))
+      )
+    }
+    outcome = {
+      books: kept.length,
+      canceled: false,
+      gone: gone.length,
+      unreadable: present ? 0 : books.length
+    }
   }
   // Reload re-reads shelves.json too (bookshelves D4) — here, after the swap,
   // and not in `rebuildCatalog`, which the spec keeps away from shelves. A
@@ -317,20 +346,28 @@ export async function rebuildCatalog(): Promise<CatalogSyncOutcome> {
   nas.assertOnline()
   const root = nas.getLibraryRoot()!
   rebuildCanceled = false
+  // This machine's rows are what the walk measures `gone` against, and what it
+  // carries forward for a folder it could not read (catalog.ts)
   const walked = await catalog.rebuildFromBookDirs(
     root,
     (p) => broadcast('catalogRebuildProgress', p),
-    () => rebuildCanceled
+    () => rebuildCanceled,
+    db.getBooks()
   )
-  // `walked` is [] both when the user stopped the walk and when the library has
-  // no books — the flag is the only thing that tells them apart, and the walk
+  // `walked.books` is [] both when the user stopped the walk and when the library
+  // has no books — the flag is the only thing that tells them apart, and the walk
   // wrote nothing in the canceled case (catalog.ts)
-  if (rebuildCanceled) return { books: 0, canceled: true }
-  adopt(walked)
+  if (rebuildCanceled) return { books: 0, canceled: true, gone: 0, unreadable: 0 }
+  adopt(walked.books)
   handledRoots.add(root)
   // Bare `false`: the early return above holds whenever the flag is set, so
   // reading it here would be the same value by a longer route
-  return { books: walked.length, canceled: false }
+  return {
+    books: walked.books.length,
+    canceled: false,
+    gone: walked.gone,
+    unreadable: walked.unreadable
+  }
 }
 
 /**

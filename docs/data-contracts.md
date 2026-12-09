@@ -345,8 +345,10 @@ interface MusaeumAPI {
     deleteFormats(id: string, formats: BookFormat[]): Promise<{ bookDeleted: boolean }>
     deleteBooks(ids: string[]): Promise<BulkDeleteResult>  // batched; partial-tolerant
     getFacets(scope?: ShelfScope): Promise<LibraryFacets>  // filter sidebar counts; one shelf's, when scoped
-    refreshLibrary(): Promise<{ books: number }>   // re-read catalog.json into cache
-    rebuildCatalog(): Promise<{ books: number }>   // recovery: walk metadata.json files
+    refreshLibrary(): Promise<CatalogSyncOutcome>  // re-read catalog.json into cache; drops entries whose folder is gone
+    rebuildCatalog(): Promise<CatalogSyncOutcome>  // recovery: walk metadata.json files
+    // CatalogSyncOutcome: { books, canceled, gone, unreadable } — gone rows are dropped,
+    // unreadable folders' rows kept as they were (docs/invariants/nas-and-catalog.md)
   }
   shelves: {                                     // user-made shelves; see docs/invariants/shelves.md
     list(): Promise<ShelfSummary[]>              // alphabetical, case-insensitive

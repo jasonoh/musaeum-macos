@@ -123,11 +123,19 @@ export interface ReflowProgress {
  * because either can become the other: `library-sync.refreshLibrary` walks and
  * rebuilds when the catalog is missing, so a caller cannot tell which ran
  * without being told. `canceled` is true only for a rebuild the user stopped,
- * and in that case nothing was written.
+ * and in that case nothing was written (and both counts are 0).
+ *
+ * The two counts are the run's report on rows it could not take at face value
+ * (`docs/invariants/nas-and-catalog.md` → _A folder that is gone, and one that
+ * cannot be read_):
  */
 export interface CatalogSyncOutcome {
   books: number
   canceled: boolean
+  /** Books this machine held whose folder is gone from `books/`: dropped, not kept. */
+  gone: number
+  /** Folders that could not be read: their books were kept exactly as they were. */
+  unreadable: number
 }
 
 /**

@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs'
 import type { Dirent } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import type { Book, BookFormat, ReadingState, ReadStatus } from '@shared/book.types'
 import { sortableAuthor, sortableTitle } from '@shared/book.types'
 import { computeFileSizeBytes } from './book-files'
@@ -214,11 +214,21 @@ export function removeFromCatalog(
   bookId: string,
   fallback: () => Book[]
 ): Promise<void> {
+  return removeManyFromCatalog(root, [bookId], fallback)
+}
+
+/** One read-modify-write for several ids — a Refresh that found many folders gone. */
+export function removeManyFromCatalog(
+  root: string,
+  bookIds: readonly string[],
+  fallback: () => Book[]
+): Promise<void> {
+  const gone = new Set(bookIds)
   return enqueue(async () => {
     const current = (await readCatalog(root))?.books ?? fallback()
     await writeCatalog(
       root,
-      current.filter((b) => b.id !== bookId)
+      current.filter((b) => !gone.has(b.id))
     )
   })
 }
@@ -327,15 +337,59 @@ export interface RebuildProgress {
 }
 
 /**
+ * The folder under `books/` a row lives in: the last segment of its `nasPath`,
+ * which is `books/<dir>` (the dir is the book's id for every book this app
+ * wrote, but a folder name is what the disk is asked about, so it is read off
+ * the path rather than assumed).
+ */
+export function bookDirName(book: Pick<Book, 'id' | 'nasPath'>): string {
+  return book.nasPath ? basename(book.nasPath) : book.id
+}
+
+/**
+ * The folder names under `books/`, or `null` when they cannot be listed — a
+ * missing `books/` included. One `readdir`, not a read per book: this is what
+ * lets a Refresh notice a folder that is gone without becoming a rebuild walk.
+ * `null` is "cannot tell", never "empty": a caller must not drop a row on it.
+ */
+export async function listBookDirs(root: string): Promise<Set<string> | null> {
+  try {
+    const entries = await fs.readdir(join(root, 'books'), { withFileTypes: true })
+    return new Set(entries.filter((e) => e.isDirectory()).map((e) => e.name))
+  } catch (err) {
+    console.error('[catalog] cannot list books/ to check for gone folders:', err)
+    return null
+  }
+}
+
+export interface RebuildResult {
+  /** What the catalog now holds: every folder walked, plus the rows kept (below). */
+  books: Book[]
+  /** Rows of `previous` whose folder was not walked and could not be blamed on a failed read. */
+  gone: number
+  /** Folders whose `metadata.json` could not be read or parsed. */
+  unreadable: number
+}
+
+/**
  * Recovery path: walk every books/<uuid>/metadata.json and rewrite the catalog.
  * Slow over SMB (minutes at library scale — measured at 1,281 s / 21.4 min for
  * 7,101 folders) — only run on user request or when no catalog exists.
  *
+ * **A folder that is gone and one that cannot be read are different answers**
+ * (`docs/invariants/nas-and-catalog.md`). A row of `previous` (the cache this
+ * machine held) whose folder is not there, or holds no `metadata.json`, has no
+ * canonical record, so it is dropped and counted in `gone`. A folder whose
+ * `metadata.json` exists but fails to read or parse is counted in `unreadable`,
+ * and the row `previous` held for it is **carried forward unchanged** — a read
+ * that failed says nothing about the book, so it must not cost the book its
+ * place.
+ *
  * `isCanceled` is polled once per folder, which is where the walk's whole cost
- * is. On cancel this returns `[]` **without writing the catalog**: the single
+ * is. On cancel this returns no books **without writing the catalog**: the single
  * write is `replaceCatalog` at the end, so abandoning costs nothing on disk.
- * That makes `[]` ambiguous between "canceled" and "a library with no books",
- * and the caller must resolve it from its own flag — `isCanceled` is the
+ * That makes an empty result ambiguous between "canceled" and "a library with no
+ * books", and the caller must resolve it from its own flag — `isCanceled` is the
  * caller's own predicate, and `library-sync.rebuildCatalog` checks it with no
  * await in between. Anything that ever writes mid-walk must move this
  * guarantee (and that check) with it.
@@ -343,8 +397,9 @@ export interface RebuildProgress {
 export async function rebuildFromBookDirs(
   root: string,
   onProgress?: (p: RebuildProgress) => void,
-  isCanceled?: () => boolean
-): Promise<Book[]> {
+  isCanceled?: () => boolean,
+  previous: readonly Book[] = []
+): Promise<RebuildResult> {
   let entries: Dirent[]
   try {
     entries = await fs.readdir(join(root, 'books'), { withFileTypes: true })
@@ -354,6 +409,7 @@ export async function rebuildFromBookDirs(
   }
   const dirs = entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
   const byId = new Map<string, Book>()
+  const unreadable = new Set<string>()
   let completed = 0
   for (const dir of dirs) {
     if (isCanceled?.()) break
@@ -369,6 +425,9 @@ export async function rebuildFromBookDirs(
       }
       byId.set(book.id, book)
     } catch (err) {
+      // No metadata.json is a folder with no book in it; anything else is a read
+      // that failed, which is not the same thing
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') unreadable.add(dir.name)
       console.error(`[catalog] rebuild: skipping ${dir.name}:`, err)
     }
     completed++
@@ -377,8 +436,14 @@ export async function rebuildFromBookDirs(
   // Re-read after the loop as well as inside it: a cancel that arrives while the
   // last folder is being read is still a cancel, and writing the catalog then
   // would be the one outcome the user asked not to have.
-  if (isCanceled?.()) return []
+  if (isCanceled?.()) return { books: [], gone: 0, unreadable: 0 }
+  let gone = 0
+  for (const book of previous) {
+    if (byId.has(book.id)) continue
+    if (unreadable.has(bookDirName(book))) byId.set(book.id, book)
+    else gone++
+  }
   const books = [...byId.values()]
   await replaceCatalog(root, books)
-  return books
+  return { books, gone, unreadable: unreadable.size }
 }

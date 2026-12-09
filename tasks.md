@@ -52,7 +52,7 @@ Post-merge backlog (from the 2026-07-18 whole-branch review):
 - [x] `BookDetail.tsx` rating/read-status controls — **fixed 2026-12-06 (PR #39):** both are `disabled={!online || busy !== null}` like the neighbouring buttons and go through `run()`, which reports a failure that still gets through, so an offline click no longer ends in an unhandled rejection.
 - [ ] Coalesce/debounce catalog upserts during multi-file drag-drop imports (each book currently costs two O(catalog) read-modify-writes over SMB; serialized and off the critical path, so it works — just wasteful)
 - [ ] Tag the SQLite cache with the root it mirrors (`cache_root` config) — switching roots can seed a fresh root's catalog with the old root's records (bootstrap branch); only matters if a second library ever exists
-- [ ] Rebuild walk conflates a per-folder SMB blip with a broken folder — could yield a reduced (never empty) catalog; re-runnable + logged, fold into the "NAS behavior untested against real SMB" pass, along with catalog.json rename-replace semantics across SMB servers
+- [ ] Rebuild walk conflates a per-folder SMB blip with a broken folder — could yield a reduced (never empty) catalog (**narrowed 2026-12-08:** a folder whose `metadata.json` read fails with anything but `ENOENT` now keeps the row this machine held, so a blip no longer costs a book this machine knew; a blip that surfaces as `ENOENT`, or one on a folder whose book this machine has never held, still does); re-runnable + logged, fold into the "NAS behavior untested against real SMB" pass, along with catalog.json rename-replace semantics across SMB servers
 
 ## In-app reader (Section C1 of the 2026-07-14 design)
 
@@ -130,7 +130,7 @@ Secrets: the packaged-app path is settled — `google_books_api_key` lives in `a
 
 ## Filed, open
 
-- [ ] **Stale file facts on a row whose files are gone** — make the read that fails distinguishable from an empty folder, keep such a row and report it rather than drop it (the owner's call, 2026-12-08), and cover it with a case that a folder which disappeared outside the app stops claiming a size and a format.
+- [x] **Stale file facts on a row whose files are gone — fixed 2026-12-08 (`fix/stale-file-facts`), main-process half.** Reproduced live first: with a book's folder deleted outside the app, Refresh answered `{books: 2}` and kept the row claiming `["pdf"]` and 291,256 bytes, and Rebuild answered `{books: 1}` and dropped it without a word. The owner's first call (keep the row and report it) would have put a catalog entry with no `metadata.json` behind it, which invariant 1 forbids, so the call was revised the same day: **a folder that is gone is dropped by both actions and counted, and a folder that cannot be read is kept as it was and counted** (rules in `docs/invariants/nas-and-catalog.md`). The counts are on `CatalogSyncOutcome` (`gone`, `unreadable`). **Still open:** the renderer does not show them yet (the `fix(ui):` half), and a folder that keeps its `metadata.json` but has lost its book files still claims its formats.
 
 **From the 2026-12-05 triage** (Sonar's non-security backlog and the CI work):
 
