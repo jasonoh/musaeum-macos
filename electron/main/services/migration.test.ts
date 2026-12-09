@@ -120,6 +120,24 @@ describe('the migration', () => {
     rmSync(target, { recursive: true, force: true })
   })
 
+  it('refuses a target whose books folder already holds books, before anything runs', async () => {
+    await fs.mkdir(join(target, 'books', 'an-earlier-copy'), { recursive: true })
+
+    expect(() =>
+      startMigration({ calibrePath: '/calibre', targetLibraryRoot: target, hydrate: false })
+    ).toThrow('That folder already holds books')
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('takes a target whose books folder holds only dotfiles', async () => {
+    await fs.mkdir(join(target, 'books'), { recursive: true })
+    await fs.writeFile(join(target, 'books', '.DS_Store'), '')
+
+    const jobId = await migrate()
+
+    expect(getMigrationProgress(jobId)?.phase).toBe('done')
+  })
+
   it('leaves the current library’s cache alone until the cutover', async () => {
     const jobId = await migrate()
 
@@ -137,9 +155,9 @@ describe('the migration', () => {
   })
 
   it('fails when the target’s catalog cannot be written, rather than offering an empty library', async () => {
-    // A file where the folder should be: the write cannot happen
-    rmSync(target, { recursive: true, force: true })
-    await fs.writeFile(target, 'not a folder')
+    // A folder, with something in it, where catalog.json should be: the write
+    // cannot replace it, and the target itself is still an empty library folder
+    await fs.mkdir(join(target, 'catalog.json', 'in-the-way'), { recursive: true })
 
     const jobId = await migrate()
 
@@ -150,8 +168,8 @@ describe('the migration', () => {
     await migrate()
     // The second run fails, so it has no cutover of its own to offer
     const first = target
-    target = join(first, 'blocked')
-    await fs.writeFile(target, 'not a folder')
+    target = join(first, 'second')
+    await fs.mkdir(join(target, 'catalog.json', 'in-the-way'), { recursive: true })
 
     await migrate()
 

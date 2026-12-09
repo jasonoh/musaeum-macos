@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { promises as fs } from 'fs'
+import { promises as fs, readdirSync } from 'fs'
 import { extname, join } from 'path'
 import type { Book, BookFormat, ReadStatus } from '@shared/book.types'
 import type {
@@ -101,6 +101,33 @@ interface MigratedBookRecord {
 }
 
 /**
+ * A migration copies into a folder that holds no books yet.
+ *
+ * Every book the sidecar copies gets a fresh `uuid4()` folder and the ISBN
+ * dedupe lasts one run, so a second migration into a folder that already has
+ * books copies all of them again beside the first run's, which are on disk but
+ * in no library (a later Rebuild would bring both in). Requiring an empty
+ * `books/` is what makes a failed migration safe to try again: the retry goes
+ * into a new folder, and it also stops a migration into an existing library.
+ * Dotfiles (`.DS_Store`) are not books. A folder with no `books/` at all is
+ * empty. Read synchronously: it is one listing, before any job exists.
+ */
+function assertEmptyTarget(root: string): void {
+  let entries: string[]
+  try {
+    entries = readdirSync(join(root, 'books'))
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  if (entries.some((name) => !name.startsWith('.'))) {
+    throw new Error(
+      'That folder already holds books. Choose a new, empty folder for the migrated library.'
+    )
+  }
+}
+
+/**
  * Full migration, orchestrated by the Python sidecar (migrate_library).
  * The sidecar copies files into the target structure and streams progress
  * notifications; the original Calibre library is never modified. On success
@@ -111,6 +138,7 @@ export function startMigration(options: MigrationOptions): MigrationJob {
   if (options.calibrePath === options.targetLibraryRoot) {
     throw new Error('Target library must be a different folder than the Calibre library')
   }
+  assertEmptyTarget(options.targetLibraryRoot)
   // A new migration supersedes one that finished without a cutover: its target
   // is not this one, and "Switch" must not jump to it if this run fails
   pendingCutoverRoot = null
