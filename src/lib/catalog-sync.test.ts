@@ -5,11 +5,21 @@ import {
   canStartCatalogSync,
   describeCatalogSync,
   settleCatalogSync,
+  settledLineExpires,
   startCatalogSync
 } from './catalog-sync'
 
 function state(over: Partial<CatalogSyncState>): CatalogSyncState {
-  return { kind: 'rebuild', completed: 0, total: null, outcome: 'running', books: null, ...over }
+  return {
+    kind: 'rebuild',
+    completed: 0,
+    total: null,
+    outcome: 'running',
+    books: null,
+    gone: 0,
+    unreadable: 0,
+    ...over
+  }
 }
 
 /**
@@ -76,6 +86,49 @@ describe('describeCatalogSync', () => {
   })
 })
 
+/**
+ * A Refresh or a Rebuild now reports the rows it could not take at face value
+ * (docs/invariants/nas-and-catalog.md): books removed because their folder is
+ * gone, and folders that could not be read, whose books were kept. Removed and
+ * kept are different answers, so the line names each, after the count.
+ */
+describe('the report on gone and unreadable folders', () => {
+  it('names books removed because their folders are gone, singular and plural', () => {
+    expect(
+      describeCatalogSync(state({ kind: 'refresh', outcome: 'done', books: 5, gone: 1 })).text
+    ).toBe('Library reloaded — 5 books · 1 book removed — its folder is gone')
+    expect(describeCatalogSync(state({ outcome: 'done', books: 5, gone: 3 })).text).toBe(
+      'Catalog rebuilt — 5 books · 3 books removed — their folders are gone'
+    )
+  })
+
+  it('names folders that could not be read as kept, singular and plural', () => {
+    expect(describeCatalogSync(state({ outcome: 'done', books: 5, unreadable: 1 })).text).toBe(
+      'Catalog rebuilt — 5 books · 1 folder couldn’t be read — kept as it was'
+    )
+    expect(
+      describeCatalogSync(state({ kind: 'refresh', outcome: 'done', books: 5, unreadable: 2 })).text
+    ).toBe('Library reloaded — 5 books · 2 folders couldn’t be read — kept as they were')
+  })
+
+  it('settling carries the report of a finished run and drops it otherwise', () => {
+    const report = { gone: 2, unreadable: 1 }
+    const done = settleCatalogSync(startCatalogSync('rebuild'), 'rebuild', 'done', 9, report)
+    expect([done.gone, done.unreadable]).toEqual([2, 1])
+
+    const failed = settleCatalogSync(startCatalogSync('rebuild'), 'rebuild', 'failed', 9, report)
+    expect([failed.gone, failed.unreadable]).toEqual([0, 0])
+  })
+
+  it('a line with a report stays until dismissed; only a clean finish clears itself', () => {
+    expect(settledLineExpires(state({ outcome: 'done', books: 5 }))).toBe(true)
+    expect(settledLineExpires(state({ outcome: 'done', books: 5, gone: 1 }))).toBe(false)
+    expect(settledLineExpires(state({ outcome: 'done', books: 5, unreadable: 1 }))).toBe(false)
+    expect(settledLineExpires(state({ outcome: 'failed' }))).toBe(false)
+    expect(settledLineExpires(state({ outcome: 'canceled' }))).toBe(false)
+  })
+})
+
 describe('the transitions', () => {
   it('starts a job with no counts and no result', () => {
     expect(startCatalogSync('refresh')).toEqual({
@@ -83,7 +136,9 @@ describe('the transitions', () => {
       completed: 0,
       total: null,
       outcome: 'running',
-      books: null
+      books: null,
+      gone: 0,
+      unreadable: 0
     })
   })
 

@@ -154,6 +154,9 @@ export interface CatalogSyncState {
   outcome: 'running' | 'done' | 'canceled' | 'failed'
   /** Books the settled run produced; null while running, and when canceled. */
   books: number | null
+  /** The settled run's report (`CatalogSyncOutcome`); 0 unless it finished. */
+  gone: number
+  unreadable: number
 }
 
 export interface Book {
