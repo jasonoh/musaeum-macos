@@ -50,8 +50,11 @@ const migration = {
   startMigration: vi.fn(async () => ({ jobId: 'job-1' })),
   startPdfTopUp: vi.fn(async () => ({ jobId: 'job-1' })),
   getMigrationProgress: vi.fn(async () => polled),
-  confirmCutover: vi.fn()
+  confirmCutover: vi.fn(),
+  chooseTargetFolder: vi.fn(async () => '/new-library')
 }
+/** The library switcher. The wizard must never reach it: a target is not a switch. */
+const chooseLibraryRoot = vi.fn(async () => '/new-library')
 
 function button(name: string): HTMLButtonElement {
   return screen.getByText(name).closest('button') as HTMLButtonElement
@@ -80,11 +83,11 @@ async function poll(): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  for (const fn of Object.values(migration)) fn.mockClear()
+  for (const fn of [...Object.values(migration), chooseLibraryRoot]) fn.mockClear()
   polled = progress({})
   vi.stubGlobal('Musaeum', {
     migration,
-    nas: { chooseLibraryRoot: vi.fn(async () => '/new-library') }
+    nas: { chooseLibraryRoot }
   })
   render(<MigrationWizard />)
 })
@@ -117,6 +120,19 @@ describe('a failed PDF top-up', () => {
 
     expect(screen.getByText(/Copying PDFs/)).toBeTruthy()
     expect(screen.queryByText('Back')).toBeNull()
+  })
+})
+
+describe('choosing where to migrate to', () => {
+  it('uses the migration’s own folder picker and never switches the library', async () => {
+    await click(LOCATE)
+    await pick('/calibre')
+
+    await click('Choose New Library Folder…')
+
+    expect(migration.chooseTargetFolder).toHaveBeenCalledOnce()
+    expect(chooseLibraryRoot).not.toHaveBeenCalled()
+    expect(screen.getByText('New library: /new-library')).toBeTruthy()
   })
 })
 

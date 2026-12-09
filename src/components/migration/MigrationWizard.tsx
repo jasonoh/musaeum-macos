@@ -209,8 +209,12 @@ export function MigrationWizard() {
 
               <div>
                 <button
+                  // The migration's own picker, not the library switcher: choosing
+                  // where to copy must not switch the library before the cutover
                   onClick={() =>
-                    void window.Musaeum.nas.chooseLibraryRoot().then((p) => p && setTargetRoot(p))
+                    void window.Musaeum.migration
+                      .chooseTargetFolder()
+                      .then((p) => p && setTargetRoot(p))
                   }
                   className="w-full rounded-md border border-ink-600 px-4 py-2 text-sm text-parchment-dim hover:bg-ink-800 hover:text-parchment"
                 >

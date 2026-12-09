@@ -406,6 +406,7 @@ interface MusaeumAPI {
     startPdfTopUp(calibrePath: string): Promise<MigrationJob>  // re-runnable PDF attach/import
     confirmCutover(): Promise<void>
     chooseCalibrePath(): Promise<string | null>  // native folder picker
+    chooseTargetFolder(): Promise<string | null> // folder picker; never switches the library
   }
   theme: {                                      // slice 3
     get(): Promise<ThemeView>                   // { active, defaultId, stale }

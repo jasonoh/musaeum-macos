@@ -378,6 +378,8 @@ export interface MusaeumAPI {
     getMigrationProgress(jobId: string): Promise<MigrationProgress | null>
     confirmCutover(): Promise<void>
     chooseCalibrePath(): Promise<string | null>
+    /** A folder for the migration to copy into — chosen, not switched to (the cutover does that). */
+    chooseTargetFolder(): Promise<string | null>
   }
 
   files: {

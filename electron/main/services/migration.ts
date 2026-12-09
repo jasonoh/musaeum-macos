@@ -9,6 +9,7 @@ import type {
   MigrationScan
 } from '@shared/metadata.types'
 import { computeFileSizeBytes } from './book-files'
+import * as catalog from './catalog'
 import * as db from './db'
 import { broadcast } from './events'
 import * as librarySync from './library-sync'
@@ -110,6 +111,9 @@ export function startMigration(options: MigrationOptions): MigrationJob {
   if (options.calibrePath === options.targetLibraryRoot) {
     throw new Error('Target library must be a different folder than the Calibre library')
   }
+  // A new migration supersedes one that finished without a cutover: its target
+  // is not this one, and "Switch" must not jump to it if this run fails
+  pendingCutoverRoot = null
   const jobId = randomUUID()
   const progress: MigrationProgress = {
     jobId,
@@ -152,18 +156,17 @@ export function startMigration(options: MigrationOptions): MigrationJob {
         // Migrating thousands of books takes hours
         1000 * 60 * 60 * 12
       )
-      const migrated = insertMigratedBooks(result.books)
-      // The target's catalog is the books this migration put there, read back
-      // from the cache so each entry is what the full write used to produce, but
-      // not the whole cache: that may be another library's, and the target is
-      // not the current root until the cutover (`docs/invariants/nas-and-catalog.md`)
-      librarySync.writeCatalogOf(
-        options.targetLibraryRoot,
-        db.getBooks().filter((b) => migrated.has(b.id))
-      )
+      // The target is not the current library until the cutover, so its books go
+      // into the target's own catalog and nowhere else: the cache is the
+      // library the user is still looking at, and a row of the target's in it
+      // would show there, and be written into *that* library's catalog by its
+      // next full write (`docs/invariants/nas-and-catalog.md`, invariant 1).
+      // The cutover adopts this catalog the way any library switch does.
+      // Awaited, not tracked: a target with no catalog would be adopted as an
+      // empty library, so a write that fails fails the migration instead.
+      await catalog.replaceCatalog(options.targetLibraryRoot, migratedBooks(result.books))
       pendingCutoverRoot = options.targetLibraryRoot
       progress.phase = 'done'
-      broadcast('libraryChanged')
     } catch (err) {
       progress.phase = 'error'
       progress.error = err instanceof Error ? err.message : String(err)
@@ -296,52 +299,63 @@ export function startPdfTopUp(calibrePath: string): MigrationJob {
   return { jobId }
 }
 
-/** Insert the sidecar's records into the cache; returns the ids that went in. */
-function insertMigratedBooks(records: MigratedBookRecord[]): Set<string> {
+/**
+ * The sidecar's records as books, for the target's catalog. Not inserted into
+ * the cache: until the cutover the cache is another library's (see
+ * `startMigration`), and the cutover's adopt is what brings these in.
+ */
+function migratedBooks(records: MigratedBookRecord[]): Book[] {
   const now = new Date().toISOString()
+  return records.map((r): Book => ({
+    id: r.id,
+    title: r.title,
+    sortTitle: r.sort_title ?? null,
+    author: r.author ?? null,
+    authorSort: r.author_sort ?? null,
+    publisher: r.publisher ?? null,
+    publishedDate: r.published_date ?? null,
+    language: r.language ?? null,
+    description: r.description ?? null,
+    isbn10: r.identifiers?.isbn_10 ?? null,
+    isbn13: r.identifiers?.isbn_13 ?? null,
+    goodreadsId: r.identifiers?.goodreads ?? null,
+    openlibraryId: r.identifiers?.openlibrary ?? null,
+    seriesName: r.series?.name ?? null,
+    seriesIndex: r.series?.index ?? null,
+    seriesTotal: r.series?.total ?? null,
+    coverThumbPath: r.cover_thumb ?? null,
+    coverFullPath: r.cover_full ?? null,
+    formats: (r.formats ?? []) as BookFormat[],
+    tags: r.tags ?? [],
+    rating: r.rating ?? null,
+    dateAdded: now,
+    lastModified: now,
+    fileSizeBytes: r.file_size_bytes ?? null,
+    readStatus: (r.read_status ?? 'unread') as ReadStatus,
+    readStatusAt: null,
+    nasPath: join('books', r.id),
+    readingState: null,
+    ownedFields: {}
+  }))
+}
+
+/**
+ * Insert records into the cache; returns the ids that went in. Only for the PDF
+ * top-up, which adds to the library the user is on — a migration's books wait
+ * for the cutover (see `migratedBooks`).
+ */
+function insertMigratedBooks(records: MigratedBookRecord[]): Set<string> {
   const inserted = new Set<string>()
-  // One transaction for the whole library — 7000+ rows were one commit each.
-  // A failing insert is a single statement, which SQLite rolls back on its
-  // own; the catch below keeps it from escaping, so one bad record is logged
-  // and skipped without undoing the rest.
+  // One transaction for the whole batch. A failing insert is a single statement,
+  // which SQLite rolls back on its own; the catch keeps it from escaping, so one
+  // bad record is logged and skipped without undoing the rest.
   db.getDb().transaction(() => {
-    for (const r of records) {
-      const book: Book = {
-        id: r.id,
-        title: r.title,
-        sortTitle: r.sort_title ?? null,
-        author: r.author ?? null,
-        authorSort: r.author_sort ?? null,
-        publisher: r.publisher ?? null,
-        publishedDate: r.published_date ?? null,
-        language: r.language ?? null,
-        description: r.description ?? null,
-        isbn10: r.identifiers?.isbn_10 ?? null,
-        isbn13: r.identifiers?.isbn_13 ?? null,
-        goodreadsId: r.identifiers?.goodreads ?? null,
-        openlibraryId: r.identifiers?.openlibrary ?? null,
-        seriesName: r.series?.name ?? null,
-        seriesIndex: r.series?.index ?? null,
-        seriesTotal: r.series?.total ?? null,
-        coverThumbPath: r.cover_thumb ?? null,
-        coverFullPath: r.cover_full ?? null,
-        formats: (r.formats ?? []) as BookFormat[],
-        tags: r.tags ?? [],
-        rating: r.rating ?? null,
-        dateAdded: now,
-        lastModified: now,
-        fileSizeBytes: r.file_size_bytes ?? null,
-        readStatus: (r.read_status ?? 'unread') as ReadStatus,
-        readStatusAt: null,
-        nasPath: join('books', r.id),
-        readingState: null,
-        ownedFields: {}
-      }
+    for (const book of migratedBooks(records)) {
       try {
         db.insertBook(book)
         inserted.add(book.id)
       } catch (err) {
-        console.error(`[migration] failed to insert ${r.title}:`, err)
+        console.error(`[migration] failed to insert ${book.title}:`, err)
       }
     }
   })()
@@ -352,6 +366,10 @@ function insertMigratedBooks(records: MigratedBookRecord[]): Set<string> {
 export async function confirmCutover(): Promise<void> {
   if (!pendingCutoverRoot) throw new Error('No completed migration awaiting cutover')
   await nasManager.setLibraryRoot(pendingCutoverRoot)
+  // The switch the library picker makes, in the same order: the root, then the
+  // adopt of the catalog the migration wrote — awaited here so the wizard's
+  // reload after this call already sees the migrated books
+  await librarySync.syncOnConnect()
   pendingCutoverRoot = null
   broadcast('libraryChanged')
 }
