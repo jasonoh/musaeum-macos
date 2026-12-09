@@ -47,6 +47,12 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 - **A failed Kindle send says what went wrong and what to do.** It used to show raw text like `ENOSPC: no space left on device, write` or `No source file available for conversion`. It now says, by name, that the Kindle is full, refused the write, or stopped answering during the copy; that the book's file is gone from the library folder; that the conversion failed (with the reason) or took longer than 5 minutes; or that the book has no EPUB, AZW3, MOBI or PDF a Kindle can read.
 - **A failed PDF import from Calibre can go back and try again.** When _Import PDFs from Calibre…_ failed partway, the wizard showed the error and nothing else, and only closing it got you out. It now has a **Back** button that returns to the first screen. The wizard's two buttons for choosing a Calibre folder also wait while the folder picker is open, so a second click no longer opens a second picker.
 
+## [0.9.1] — 2026-12-09
+
+### Fixed
+
+- **A book converted for a Kindle can no longer be left cut short on disk.** Musaeum now writes the converted AZW3 out in full before putting it in place, so a crash or power loss at that moment cannot leave a short copy that later sends to the Kindle would reuse. Books whose text uses newer named characters, such as `&fjlig;`, also convert through the strict reading of their pages instead of the looser fallback; the text comes out the same.
+
 ## [0.9.0] — 2026-12-09
 
 ### Added
