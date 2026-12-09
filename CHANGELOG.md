@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-08
+
+### Fixed
+
+- **A PDF locked against printing or copying imports under its own title.** Such PDFs are usually AES-encrypted even though anyone can open them, and Musaeum could not read their title and author, so the book imported under its filename with the notice that its metadata was unreadable. It now reads them like any other PDF. The first launch after updating reinstalls the metadata engine's Python packages once (about 20 seconds, and it needs the network).
+
 ## [0.9.2] — 2026-12-09
 
 ### Fixed

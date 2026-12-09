@@ -73,8 +73,8 @@ def test_render_cover_logs_failure_for_corrupt_file(tmp_path, capsys):
 
 
 # --- the two shapes of PDF the Phase 1.5 backlog asked about: one with no pages,
-# and one that is encrypted. Built here with pypdf's RC4, which needs no extra
-# package; an AES-encrypted file is a different case (see tasks.md).
+# and one that is encrypted. Built here with pypdf's RC4 unless a case says AES,
+# which pypdf reads only through the `cryptography` package.
 
 
 @pytest.fixture
@@ -87,11 +87,11 @@ def zero_page_pdf(tmp_path):
     return str(path)
 
 
-def _encrypted_pdf(path, user_password):
+def _encrypted_pdf(path, user_password, algorithm="RC4-128"):
     writer = PdfWriter()
     writer.add_blank_page(width=612, height=792)
     writer.add_metadata({"/Title": "A Locked Book", "/Author": "Someone"})
-    writer.encrypt(user_password=user_password, owner_password="owner", algorithm="RC4-128")
+    writer.encrypt(user_password=user_password, owner_password="owner", algorithm=algorithm)
     with open(path, "wb") as fh:
         writer.write(fh)
     return str(path)
@@ -123,3 +123,14 @@ def test_a_pdf_locked_only_against_editing_reads_and_renders(tmp_path):
     data = render_pdf_cover(restricted)
     assert data is not None
     assert Image.open(io.BytesIO(data)).format == "JPEG"
+
+
+def test_an_aes_pdf_locked_only_against_editing_reads_its_metadata(tmp_path):
+    # AES-256 is what Acrobat writes today. pypdf decrypts it only through the
+    # `cryptography` package, which nothing imports by name; without the pin in
+    # requirements.txt this raised DependencyError, and the book imported under
+    # its filename with the unreadable-metadata notice.
+    restricted = _encrypted_pdf(tmp_path / "restricted-aes.pdf", user_password="", algorithm="AES-256")
+    result = extract_pdf_metadata(restricted)
+    assert result["title"] == "A Locked Book"
+    assert result["authors"] == [{"name": "Someone", "sort": None}]
