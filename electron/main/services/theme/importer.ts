@@ -44,6 +44,7 @@ import { getThemeView, storedRecordOf, themeFolder, upsertLibrary } from './stor
 /** What a batch reports. `ThemeImportResult` adds the view at the IPC layer. */
 export interface ThemeImportBatch {
   imported: ImportedTheme[]
+  updated: ImportedTheme[]
   rejected: RejectedTheme[]
 }
 
@@ -266,6 +267,7 @@ export async function importPaths(
   options?: ImportOptions
 ): Promise<ThemeImportBatch> {
   const imported: ImportedTheme[] = []
+  const updated: ImportedTheme[] = []
   const rejected: RejectedTheme[] = []
 
   // The renderer is untrusted input, even though both of this app's own callers
@@ -273,7 +275,7 @@ export async function importPaths(
   // not a string would become a rejection whose `path` is not a string — which the
   // picker then `basename()`s and uses as a React key, throwing during render
   // instead of reporting the file that failed.
-  if (!Array.isArray(paths)) return { imported, rejected }
+  if (!Array.isArray(paths)) return { imported, updated, rejected }
 
   for (const candidate of paths) {
     const path = typeof candidate === 'string' ? candidate : String(candidate)
@@ -283,9 +285,12 @@ export async function importPaths(
         rejected.push({ path, reason: built.reason })
         continue
       }
-      upsertLibrary(built.themes)
+      // New or refreshed is decided inside the write's own transaction, so a
+      // file named twice in one batch reports its second time as refreshed
+      const replaced = upsertLibrary(built.themes)
       for (const theme of built.themes) {
-        imported.push({
+        const into = replaced.has(theme.id) ? updated : imported
+        into.push({
           id: theme.id,
           name: theme.name,
           provider: theme.provider,
@@ -300,7 +305,7 @@ export async function importPaths(
       rejected.push({ path, reason: detail })
     }
   }
-  return { imported, rejected }
+  return { imported, updated, rejected }
 }
 
 /**
@@ -328,7 +333,7 @@ export async function scanFolder(options?: ImportOptions): Promise<ThemeImportBa
   try {
     names = readdirSync(folder)
   } catch {
-    return { imported: [], rejected: [] }
+    return { imported: [], updated: [], rejected: [] }
   }
 
   const paths: string[] = []

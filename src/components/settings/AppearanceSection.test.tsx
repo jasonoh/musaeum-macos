@@ -33,6 +33,7 @@ const theme = {
   importPaths: vi.fn(async (): Promise<ThemeImportResult> => ({
     view: VIEW,
     imported: [],
+    updated: [],
     rejected: []
   })),
   importFromDialog: vi.fn(),
@@ -137,5 +138,36 @@ describe('AppearanceSection', () => {
     })
 
     expect(theme.importPaths).not.toHaveBeenCalled()
+  })
+
+  describe('the import report (spec A39)', () => {
+    const entry = (id: string): ThemeImportResult['imported'][number] => ({
+      id,
+      name: id,
+      provider: 'base16',
+      variant: 'dark'
+    })
+
+    it('says a rescan of themes it already has found them, not that it imported them', () => {
+      useThemeStore.setState({
+        lastImport: { view: VIEW, imported: [], updated: ['a', 'b', 'c'].map(entry), rejected: [] }
+      })
+      render(<AppearanceSection />)
+      expect(screen.getByText('3 already in the list')).toBeTruthy()
+      expect(screen.queryByText(/imported/)).toBeNull()
+    })
+
+    it('lists new, already-held and rejected files in one line', () => {
+      useThemeStore.setState({
+        lastImport: {
+          view: VIEW,
+          imported: [entry('new')],
+          updated: ['a', 'b', 'c'].map(entry),
+          rejected: [{ path: '/t/broken.yaml', reason: 'no base05' }]
+        }
+      })
+      render(<AppearanceSection />)
+      expect(screen.getByText('1 imported, 3 already in the list, 1 rejected')).toBeTruthy()
+    })
   })
 })

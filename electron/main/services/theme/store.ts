@@ -411,10 +411,11 @@ export function readLibrary(): StoredTheme[] {
  * the alternative is a key that can never be repaired, and every row that
  * survives the read survives the write with its values unchanged.
  */
-export function upsertLibrary(records: StoredTheme[]): void {
+export function upsertLibrary(records: StoredTheme[]): Set<string> {
+  const replaced = new Set<string>()
   // Nothing to write is not the same as writing an empty library: an import that
   // imported nothing must not create the key.
-  if (records.length === 0) return
+  if (records.length === 0) return replaced
 
   for (const record of records) {
     const problem = recordProblem(record, record.id)
@@ -431,10 +432,12 @@ export function upsertLibrary(records: StoredTheme[]): void {
         library.push(record)
       } else {
         library[index] = record
+        replaced.add(record.id)
       }
     }
     setConfig(THEME_LIBRARY_KEY, JSON.stringify(library))
   })()
+  return replaced
 }
 
 /** A resolved record, or the reason there is none. `stale` is J3's flag. */

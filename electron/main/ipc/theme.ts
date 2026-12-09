@@ -81,7 +81,7 @@ export function registerThemeHandlers(): void {
     // A canceled dialog is not a failure: nothing was imported, and the view is
     // answered from storage so the caller gets the same shape either way.
     if (result.canceled || !result.filePaths.length) {
-      return withThemeView({ imported: [], rejected: [] })
+      return withThemeView({ imported: [], updated: [], rejected: [] })
     }
     return withThemeView(await importPaths(result.filePaths))
   })

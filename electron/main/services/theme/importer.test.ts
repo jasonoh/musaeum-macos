@@ -347,7 +347,7 @@ describe('AC4.3 — the drop-box directory works and is never written to', () =>
   it('does not create the folder itself', async () => {
     // A missing folder is an empty scan rather than a failure, and the door is
     // async now — so the assertion is the batch it answers.
-    expect(await scanFolder()).toEqual({ imported: [], rejected: [] })
+    expect(await scanFolder()).toEqual({ imported: [], updated: [], rejected: [] })
     // The `mkdir` belongs to the Reveal control: a read that created the folder
     // would put an empty directory in the user's Application Support, and
     // AC4.3's "never written to" would have nothing to hash.
@@ -401,9 +401,14 @@ describe('AC4.3 — the drop-box directory works and is never written to', () =>
     await scanFolder()
     const again = await scanFolder()
 
-    // The rows existed already, so nothing is *new* — but a rescan must not
-    // duplicate a row either: the id is the key, not the scan.
-    expect(again.imported).toHaveLength(3)
+    // The rows existed already, so nothing is *new* and the scan says so (spec
+    // A39) — and a rescan must not duplicate a row either: the id is the key
+    expect(again.imported).toEqual([])
+    expect(again.updated.map((row) => row.id).sort()).toEqual(
+      readLibrary()
+        .map((row) => row.id)
+        .sort()
+    )
     expect(readLibrary()).toHaveLength(3)
     expect(getThemeView().options.filter((row) => row.id === 'iterm:gruvbox')).toHaveLength(1)
   })
@@ -417,9 +422,20 @@ describe('re-importing a file upserts the row it already has', () => {
     const second = await importPaths([GRUVBOX_ITERM])
 
     expect(first.imported).toHaveLength(1)
-    expect(second.imported).toHaveLength(1)
+    expect(first.updated).toEqual([])
+    // The second time it is the same row, refreshed (spec A39)
+    expect(second.imported).toEqual([])
+    expect(second.updated.map((row) => row.id)).toEqual(['iterm:gruvbox'])
     expect(readLibrary()).toHaveLength(1)
     expect(getThemeView().options.filter((row) => row.id === 'iterm:gruvbox')).toHaveLength(1)
+  })
+
+  it('reports a file named twice in one batch as new, then as already in the list', async () => {
+    // Decided by the write itself, file by file, not by a look at the library
+    // before the batch: by the second mention the first has put the row there
+    const batch = await importPaths([GRUVBOX_ITERM, GRUVBOX_ITERM])
+    expect(batch.imported.map((row) => row.id)).toEqual(['iterm:gruvbox'])
+    expect(batch.updated.map((row) => row.id)).toEqual(['iterm:gruvbox'])
   })
 
   it('replaces the row in place when the file’s bytes changed', async () => {
@@ -527,7 +543,7 @@ describe('D10 — an import answer carries the list it just changed', () => {
   })
 
   it('also answers an empty batch with a view, so a canceled dialog is harmless', async () => {
-    const result = withThemeView({ imported: [], rejected: [] })
+    const result = withThemeView({ imported: [], updated: [], rejected: [] })
     expect(result.imported).toEqual([])
     expect(result.view.options.length).toBeGreaterThan(0)
   })
