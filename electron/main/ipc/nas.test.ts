@@ -74,8 +74,10 @@ describe('pickLibraryRoot', () => {
     // directory on the boot disk, so `local`
     expect(getConfig(LIBRARY_KIND_KEY)).toBe('local')
     // By set, not by name: four reads by name pass while a fifth key is written
-    // beside them, and this criterion's whole content is "these two"
-    expect(configKeys()).toEqual([...before, 'library_kind', 'library_root'].sort())
+    // beside them, and this criterion's whole content is "these two". The third
+    // is not the pick's: the flow ends with the on-connect sync, which stamps the
+    // root the local cache now mirrors (`cache_root`, docs/invariants/nas-and-catalog.md)
+    expect(configKeys()).toEqual([...before, 'cache_root', 'library_kind', 'library_root'].sort())
   })
 
   it('reports that stored kind to the app immediately (AC6, second half)', async () => {

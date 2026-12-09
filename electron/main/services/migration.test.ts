@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import * as bookFiles from './book-files'
 import { closeDb, getBook, insertBook } from './db'
-import { getMigrationProgress, startPdfTopUp } from './migration'
+import * as librarySync from './library-sync'
+import { getMigrationProgress, startMigration, startPdfTopUp } from './migration'
 import * as nas from './nas-manager'
 import * as sidecar from './sidecar'
 
@@ -24,10 +25,11 @@ vi.mock('./book-files', async (importOriginal) => {
   return { ...real, computeFileSizeBytes: vi.fn(real.computeFileSizeBytes) }
 })
 
-/** The full catalog write is a NAS file the cases do not read. */
+/** The catalog writes are NAS files the cases do not read; one case reads what was asked. */
 vi.mock('./library-sync', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./library-sync')>()),
-  writeFullCatalog: vi.fn()
+  writeFullCatalog: vi.fn(),
+  writeCatalogOf: vi.fn()
 }))
 
 /** A stored size no folder could produce, so a case can tell a recompute from a carry-forward. */
@@ -92,5 +94,26 @@ describe('the PDF top-up', () => {
 
     expect(bookFiles.computeFileSizeBytes).toHaveBeenCalledWith(bookDir)
     expect(getBook('a')?.fileSizeBytes).toBe(STALE + REPORTED)
+  })
+})
+
+describe('the migration', () => {
+  it('writes the target’s catalog from the books it migrated, not from the whole cache', async () => {
+    // The cache already holds this machine's library (book `a`); the target is
+    // another folder, not the current root until the cutover (cache_root)
+    const target = mkdtempSync(join(tmpdir(), 'musaeum-target-'))
+    vi.mocked(sidecar.call).mockResolvedValue({ books: [{ id: 'm-1', title: 'The Migrated' }] })
+    const { jobId } = startMigration({
+      calibrePath: '/calibre',
+      targetLibraryRoot: target,
+      hydrate: false
+    })
+    await vi.waitFor(() => expect(getMigrationProgress(jobId)?.phase).toBe('done'))
+
+    expect(librarySync.writeCatalogOf).toHaveBeenCalledTimes(1)
+    const [where, books] = vi.mocked(librarySync.writeCatalogOf).mock.calls[0]!
+    expect(where).toBe(target)
+    expect(books.map((b) => b.id)).toEqual(['m-1'])
+    rmSync(target, { recursive: true, force: true })
   })
 })

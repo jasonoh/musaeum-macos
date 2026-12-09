@@ -1000,3 +1000,125 @@ describe('shelf adoption beside the catalog’s (bookshelves D4)', () => {
     vi.restoreAllMocks()
   })
 })
+
+/**
+ * The cache is tagged with the root it mirrors (`cache_root`,
+ * `docs/invariants/nas-and-catalog.md`). Without it, a switch to a folder with
+ * no catalog wrote the previous library's books into that folder's new
+ * `catalog.json`, through the bootstrap or any write that falls back to the
+ * cache, and the view went on showing them (reproduced 2026-12-09).
+ */
+describe('a cache that mirrors another library (cache_root)', () => {
+  /** Library A, adopted from its catalog; then the app is pointed at an empty folder. */
+  async function adoptAThenSwitch(): Promise<string> {
+    await writeCatalog(root, [makeBook('a-1'), makeBook('a-2')])
+    await librarySync.syncOnConnect()
+    const other = mkdtempSync(join(tmpdir(), 'musaeum-other-'))
+    await nas.setLibraryRoot(other)
+    return other
+  }
+
+  it('shows an empty library on a switch to a folder with no catalog, and writes nothing there', async () => {
+    const other = await adoptAThenSwitch()
+    await librarySync.syncOnConnect()
+    await librarySync.flushForTests()
+    expect(getBooks()).toEqual([])
+    expect(await readCatalog(other)).toBeNull()
+  })
+
+  it('stamps a bootstrapped root, so the next switch does not carry its books either', async () => {
+    // No catalog at A: the cache bootstraps it, which is the other way a cache becomes A's
+    insertBook(makeBook('a-1'))
+    await librarySync.syncOnConnect()
+    const other = mkdtempSync(join(tmpdir(), 'musaeum-other-'))
+    await nas.setLibraryRoot(other)
+    await librarySync.syncOnConnect()
+    // Taken for another library's folder, so it opens empty
+    expect(getBooks()).toEqual([])
+  })
+
+  it('takes the same folder spelled with a trailing slash as the same library', async () => {
+    insertBook(makeBook('a-1'))
+    await librarySync.syncOnConnect() // bootstraps A and stamps it
+    await fs.rm(catalog.catalogPath(root))
+    librarySync.resetForTests() // a later session
+    await nas.setLibraryRoot(`${root}/`)
+    await librarySync.syncOnConnect()
+    await librarySync.flushForTests()
+    expect(getBooks().map((b) => b.id)).toEqual(['a-1'])
+    expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['a-1'])
+  })
+
+  // After "Not Now" on the picker the cache stays A's while the root is the
+  // other folder; a per-book write there must not seed its catalog with A
+  it.each([
+    ['an upsert', (): void => librarySync.upsertCatalog([makeBook('new')]), ['new']],
+    [
+      'a field update',
+      (): void => librarySync.updateCatalogFields([makeBook('new')], ['rating']),
+      ['new']
+    ],
+    ['a removal', (): void => librarySync.removeBookFromCatalog('a-1'), []]
+  ])(
+    'falls back to nothing, not to the other library, for %s on a root with no catalog',
+    async (_name, write, expected) => {
+      const other = await adoptAThenSwitch()
+      librarySync.skipRoot(other)
+      write()
+      await librarySync.flushForTests()
+      expect((await readCatalog(other))?.books.map((b) => b.id)).toEqual(expected)
+    }
+  )
+
+  it('shows an empty folder empty again on a second visit in the same session', async () => {
+    const other = await adoptAThenSwitch()
+    await librarySync.syncOnConnect()
+    // Back to A the way the picker goes back to a folder with a catalog
+    await nas.setLibraryRoot(root)
+    await librarySync.applyCatalog(root)
+    expect(
+      getBooks()
+        .map((b) => b.id)
+        .sort()
+    ).toEqual(['a-1', 'a-2'])
+    // The other folder has been synced once already this session
+    await nas.setLibraryRoot(other)
+    await librarySync.syncOnConnect()
+    expect(getBooks()).toEqual([])
+  })
+
+  it('keeps a "Not Now" even when the cache is another library’s', async () => {
+    const other = await adoptAThenSwitch()
+    await writeCatalog(other, [makeBook('b-1')])
+    librarySync.skipRoot(other)
+    await librarySync.syncOnConnect()
+    expect(
+      getBooks()
+        .map((b) => b.id)
+        .sort()
+    ).toEqual(['a-1', 'a-2'])
+  })
+
+  it('refuses a bulk full write over a library whose catalog the cache is not', async () => {
+    const other = await adoptAThenSwitch()
+    librarySync.skipRoot(other)
+    await writeCatalog(other, [makeBook('b-1')])
+    librarySync.writeFullCatalog()
+    await librarySync.flushForTests()
+    expect((await readCatalog(other))?.books.map((b) => b.id)).toEqual(['b-1'])
+  })
+
+  it('does not count the other library’s books as gone when the folder is rebuilt', async () => {
+    const other = await adoptAThenSwitch()
+    librarySync.skipRoot(other)
+    const dir = join(other, 'books', 'b-1')
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(
+      join(dir, 'metadata.json'),
+      JSON.stringify({ id: 'b-1', title: 'B' }),
+      'utf8'
+    )
+    const outcome = await librarySync.rebuildCatalog()
+    expect(outcome).toMatchObject({ books: 1, gone: 0 })
+  })
+})
