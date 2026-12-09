@@ -100,6 +100,24 @@ function DuplicateNote({ job }: { job: ImportProgress }) {
   )
 }
 
+/**
+ * The file's own metadata could not be read — the extraction call failed, so
+ * the import named the book from its filename (`metadataUnreadable`,
+ * `docs/invariants/refresh-feedback.md`). A note, like the duplicate's: the
+ * import went through, and the reader should know why its title looks like a
+ * filename. On an `add_format` answer the gate matched on that same filename
+ * title, so the note's wording holds there too.
+ */
+function UnreadableNote({ job }: { job: ImportProgress }) {
+  if (!job.metadataUnreadable) return null
+  return (
+    <p className="mt-1.5 flex items-start gap-1.5 text-[12px] text-gold-400">
+      <WarningIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+      <span>Couldn’t read this file’s metadata — titled from its filename</span>
+    </p>
+  )
+}
+
 function JobCard({ job }: { job: ImportProgress }) {
   const failed = job.step === 'error'
   const skipped = job.step === 'skipped'
@@ -142,7 +160,12 @@ function JobCard({ job }: { job: ImportProgress }) {
         </ul>
       )}
 
-      {!failed && !skipped && !awaitingDecision && <DuplicateNote job={job} />}
+      {!failed && !skipped && !awaitingDecision && (
+        <>
+          <UnreadableNote job={job} />
+          <DuplicateNote job={job} />
+        </>
+      )}
     </div>
   )
 }
