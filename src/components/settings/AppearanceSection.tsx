@@ -8,6 +8,7 @@ import type {
   ThemeVariant
 } from '@shared/theme.types'
 import { useThemeStore } from '@/stores/theme.store'
+import { themeFilesInDrop } from '@/lib/theme/drop-walk'
 import {
   CheckIcon,
   ChevronIcon,
@@ -65,13 +66,16 @@ import {
  */
 const THEME_EXTENSIONS = ['.yaml', '.yml', '.itermcolors', '.css']
 
+const isThemeFileName = (name: string): boolean =>
+  THEME_EXTENSIONS.some((ext) => name.endsWith(ext))
+
 /**
  * One line, so the hint cannot push the rows further down than they need. The
  * tail this used to carry ("or put files in the folder below") is what the
  * drop-box row directly beneath already says.
  */
 const DROP_HINT =
-  'Drop a .yaml, .yml, .itermcolors or an Obsidian theme.css anywhere on this section'
+  'Drop a .yaml, .yml, .itermcolors, an Obsidian theme.css or a folder of them anywhere on this section'
 
 /** The same sentence while a file is over the section — it replaces, never adds. */
 const DROP_HINT_ACTIVE = 'Release to import'
@@ -140,13 +144,14 @@ export function AppearanceSection() {
     e.preventDefault()
     dragDepth.current = 0
     setDragging(false)
-    const files = [...e.dataTransfer.files].filter((file) =>
-      THEME_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))
-    )
-    // A book dropped on this section stays a book: it is not ours to import, and
-    // the window-level handler is already the one that owns it
-    if (!files.length) return
-    void importPaths(files.map((file) => window.Musaeum.files.getPathForFile(file)))
+    // Taken now, walked after: the transfer's items are gone once this returns.
+    // A dropped folder is walked for its theme files (`drop-walk.ts`)
+    void themeFilesInDrop(e.dataTransfer, isThemeFileName).then((files) => {
+      // A book dropped on this section stays a book: it is not ours to import, and
+      // the window-level handler is already the one that owns it
+      if (!files.length) return
+      void importPaths(files.map((file) => window.Musaeum.files.getPathForFile(file)))
+    })
   }
 
   /**
