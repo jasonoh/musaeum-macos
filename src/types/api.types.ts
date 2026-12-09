@@ -46,6 +46,8 @@ import type {
 import type {
   EditableSettings,
   ExecutableKind,
+  GoogleBooksProbeRequest,
+  GoogleBooksProbeResult,
   PythonEnvProgress,
   SettingsView
 } from './settings.types'
@@ -351,6 +353,12 @@ export interface MusaeumAPI {
      * own write.
      */
     save(updates: Partial<EditableSettings>): Promise<SettingsView>
+    /**
+     * One live request to Google Books with the form's key, unsaved — or, when
+     * the form's is blank, the key the app would use. Never rejects for a
+     * network or HTTP failure: those are verdicts.
+     */
+    testGoogleBooksKey(request: GoogleBooksProbeRequest): Promise<GoogleBooksProbeResult>
     /** Native file picker for a tool path; null when canceled. */
     chooseExecutable(kind: ExecutableKind): Promise<string | null>
     /**

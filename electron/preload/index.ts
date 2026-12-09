@@ -90,6 +90,7 @@ const api: MusaeumAPI = {
   settings: {
     get: () => invoke('settings:get'),
     save: (updates) => invoke('settings:save', updates),
+    testGoogleBooksKey: (request) => invoke('settings:testGoogleBooksKey', request),
     chooseExecutable: (kind) => invoke('settings:chooseExecutable', kind),
     getPythonEnv: () => invoke('settings:getPythonEnv')
   },
