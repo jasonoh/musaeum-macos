@@ -67,7 +67,7 @@ The client's connect check. Answer it before anything else: `library` says wheth
 ```json payload=health
 {
   "apiVersion": 1,
-  "version": "0.8.4",
+  "version": "0.8.5",
   "books": 7100,
   "library": "online",
   "ai": {
