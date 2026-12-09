@@ -100,7 +100,8 @@ const api: MusaeumAPI = {
     startPdfTopUp: (calibrePath) => invoke('migration:startPdfTopUp', calibrePath),
     getMigrationProgress: (jobId) => invoke('migration:getMigrationProgress', jobId),
     confirmCutover: () => invoke('migration:confirmCutover'),
-    chooseCalibrePath: () => invoke('migration:chooseCalibrePath')
+    chooseCalibrePath: () => invoke('migration:chooseCalibrePath'),
+    chooseTargetFolder: () => invoke('migration:chooseTargetFolder')
   },
   files: {
     // File.path was removed from Electron's renderer; resolving paths from

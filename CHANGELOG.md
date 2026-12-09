@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Fixed
+
+- **Choosing where to migrate a Calibre library no longer switches your library.** In the Calibre migration, picking the new library folder used to make that empty folder your library straight away, so the books you were looking at disappeared before the migration had copied anything, and stayed gone if the migration then failed. Your current library now stays as it is until you press **Switch to New Library** at the end, and the migrated books appear only then.
+
 ## [0.11.0] — 2026-12-09
 
 ### Added

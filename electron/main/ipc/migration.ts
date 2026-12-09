@@ -20,4 +20,16 @@ export function registerMigrationHandlers(): void {
     })
     return result.canceled || !result.filePaths.length ? null : result.filePaths[0]
   })
+
+  // The migration's target is a folder and nothing more: choosing it must not
+  // switch the library (`nas:chooseLibraryRoot` does), because the switch is the
+  // cutover the user confirms at the end
+  handle('migration:chooseTargetFolder', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Choose New Library Folder',
+      message: 'Select an empty folder for the migrated library',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return result.canceled || !result.filePaths.length ? null : result.filePaths[0]
+  })
 }

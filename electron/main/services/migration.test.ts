@@ -6,9 +6,9 @@ import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import * as bookFiles from './book-files'
-import { closeDb, getBook, insertBook } from './db'
-import * as librarySync from './library-sync'
-import { getMigrationProgress, startMigration, startPdfTopUp } from './migration'
+import { readCatalog } from './catalog'
+import { closeDb, getBook, getBooks, insertBook } from './db'
+import { confirmCutover, getMigrationProgress, startMigration, startPdfTopUp } from './migration'
 import * as nas from './nas-manager'
 import * as sidecar from './sidecar'
 
@@ -98,22 +98,77 @@ describe('the PDF top-up', () => {
 })
 
 describe('the migration', () => {
-  it('writes the target’s catalog from the books it migrated, not from the whole cache', async () => {
-    // The cache already holds this machine's library (book `a`); the target is
-    // another folder, not the current root until the cutover (cache_root)
-    const target = mkdtempSync(join(tmpdir(), 'musaeum-target-'))
+  // The cache holds this machine's library (book `a`); the target is another
+  // folder, and is not the current library until the cutover
+  let target: string
+  const migrate = async (): Promise<string> => {
     vi.mocked(sidecar.call).mockResolvedValue({ books: [{ id: 'm-1', title: 'The Migrated' }] })
     const { jobId } = startMigration({
       calibrePath: '/calibre',
       targetLibraryRoot: target,
       hydrate: false
     })
-    await vi.waitFor(() => expect(getMigrationProgress(jobId)?.phase).toBe('done'))
+    await vi.waitFor(() => expect(getMigrationProgress(jobId)?.phase).not.toBe('scanning'))
+    await vi.waitFor(() => expect(['done', 'error']).toContain(getMigrationProgress(jobId)?.phase))
+    return jobId
+  }
 
-    expect(librarySync.writeCatalogOf).toHaveBeenCalledTimes(1)
-    const [where, books] = vi.mocked(librarySync.writeCatalogOf).mock.calls[0]!
-    expect(where).toBe(target)
-    expect(books.map((b) => b.id)).toEqual(['m-1'])
+  beforeEach(() => {
+    target = mkdtempSync(join(tmpdir(), 'musaeum-target-'))
+  })
+  afterEach(() => {
     rmSync(target, { recursive: true, force: true })
+  })
+
+  it('leaves the current library’s cache alone until the cutover', async () => {
+    const jobId = await migrate()
+
+    expect(getMigrationProgress(jobId)?.phase).toBe('done')
+    expect(getBooks().map((b) => b.id)).toEqual(['a'])
+    expect(getBook('m-1')).toBeNull()
+  })
+
+  it('has written the target’s catalog, of the migrated books only, by the time it reports done', async () => {
+    await migrate()
+
+    const written = await readCatalog(target)
+    expect(written?.books.map((b) => b.id)).toEqual(['m-1'])
+    expect(nas.getLibraryRoot()).toBe(root)
+  })
+
+  it('fails when the target’s catalog cannot be written, rather than offering an empty library', async () => {
+    // A file where the folder should be: the write cannot happen
+    rmSync(target, { recursive: true, force: true })
+    await fs.writeFile(target, 'not a folder')
+
+    const jobId = await migrate()
+
+    expect(getMigrationProgress(jobId)?.phase).toBe('error')
+  })
+
+  it('withdraws an earlier migration’s unconfirmed cutover when a new one starts', async () => {
+    await migrate()
+    // The second run fails, so it has no cutover of its own to offer
+    const first = target
+    target = join(first, 'blocked')
+    await fs.writeFile(target, 'not a folder')
+
+    await migrate()
+
+    await expect(confirmCutover()).rejects.toThrow('No completed migration awaiting cutover')
+    expect(nas.getLibraryRoot()).toBe(root)
+    target = first
+  })
+
+  it('switches to the target at the cutover and adopts its catalog', async () => {
+    await migrate()
+
+    await confirmCutover()
+
+    expect(nas.getLibraryRoot()).toBe(target)
+    // What the target's catalog holds is what the library now shows
+    const adopted = (await readCatalog(target))?.books.map((b) => b.id)
+    expect(getBooks().map((b) => b.id)).toEqual(adopted)
+    expect(adopted).toContain('m-1')
   })
 })
