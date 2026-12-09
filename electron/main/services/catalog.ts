@@ -172,25 +172,73 @@ export function mergeBookFields(
 // imports would otherwise interleave their read-modify-write cycles
 let queue: Promise<unknown> = Promise.resolve()
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  // Anything queued behind an open upsert closes it: books that arrive later
+  // must not be written ahead of this mutation (see `upsertIntoCatalog`)
+  openUpsert = null
   const next = queue.then(fn, fn)
   queue = next.catch(() => undefined)
   return next
 }
 
+interface PendingUpsert {
+  root: string
+  /** By id, so a later record for the same book replaces an earlier one, as a second upsert would. */
+  books: Map<string, Book>
+  fallback: () => Book[]
+  done: Promise<void>
+}
+
+/**
+ * The upsert at the tail of the queue that has not started yet, and so can
+ * still take more books. `null` once it starts, or once anything else is
+ * queued behind it.
+ */
+let openUpsert: PendingUpsert | null = null
+
 /**
  * Upsert books into the catalog. When the catalog is missing or unreadable,
  * `fallback` supplies the base list (callers pass the local cache) so a
  * fresh catalog is complete rather than containing only the upserted books.
+ *
+ * **Coalesced, without a timer** (`tasks.md` Multi-machine, triage item 38).
+ * Every upsert is an O(catalog) read-modify-write of `catalog.json`, over SMB
+ * for a NAS library, and an import costs two per book (the row, then the
+ * hydrated record). An upsert that arrives while the newest queued mutation is
+ * an upsert for the same root that has not started joins it instead of
+ * queueing its own: a lone edit writes at once, as before, and the books of a
+ * multi-file drop that arrive while a write is in flight share the next one.
+ * The result is the one the separate upserts would have written: a batch
+ * closes when it starts and when any other mutation is queued behind it, so no
+ * book is written ahead of a mutation that was asked for before it, and within
+ * a batch the last record for an id wins. Each caller's promise settles with
+ * the write that carries its books, so `flushPendingWrites` still waits for it.
  */
 export function upsertIntoCatalog(
   root: string,
   updates: Book[],
   fallback: () => Book[]
 ): Promise<void> {
-  return enqueue(async () => {
-    const current = (await readCatalog(root))?.books ?? fallback()
-    await writeCatalog(root, mergeBooks(current, updates))
+  if (openUpsert && openUpsert.root === root) {
+    for (const book of updates) openUpsert.books.set(book.id, book)
+    openUpsert.fallback = fallback
+    return openUpsert.done
+  }
+  const batch: PendingUpsert = {
+    root,
+    books: new Map(updates.map((b) => [b.id, b])),
+    fallback,
+    done: Promise.resolve()
+  }
+  batch.done = enqueue(async () => {
+    // Started: from here on a new upsert queues its own write, and the books
+    // this one carries are the ones it holds now
+    if (openUpsert === batch) openUpsert = null
+    const books = [...batch.books.values()]
+    const current = (await readCatalog(root))?.books ?? batch.fallback()
+    await writeCatalog(root, mergeBooks(current, books))
   })
+  openUpsert = batch
+  return batch.done
 }
 
 /**
