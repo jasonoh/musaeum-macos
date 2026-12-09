@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Fixed
+
+- **A failed PDF import from Calibre can go back and try again.** When _Import PDFs from Calibre…_ failed partway, the wizard showed the error and nothing else, and only closing it got you out. It now has a **Back** button that returns to the first screen. The wizard's two buttons for choosing a Calibre folder also wait while the folder picker is open, so a second click no longer opens a second picker.
+
 ## [0.9.0] — 2026-12-09
 
 ### Added

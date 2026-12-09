@@ -21,13 +21,26 @@ export function MigrationWizard() {
   const [hydrate, setHydrate] = useState(false)
   const [progress, setProgress] = useState<MigrationProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The folder picker is a native dialog, and on macOS it is not modal to this
+  // window: both source buttons wait for it, or a second click opens a second one
+  const [picking, setPicking] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
 
   useEffect(() => () => clearInterval(pollRef.current), [])
 
+  /** The Calibre folder, or null when the picker was canceled. Both source buttons wait on it. */
+  const pickCalibrePath = async (): Promise<string | null> => {
+    setPicking(true)
+    try {
+      return await window.Musaeum.migration.chooseCalibrePath()
+    } finally {
+      setPicking(false)
+    }
+  }
+
   const chooseSource = async () => {
     setError(null)
-    const path = await window.Musaeum.migration.chooseCalibrePath()
+    const path = await pickCalibrePath()
     if (!path) return
     setScanning(true)
     try {
@@ -68,7 +81,7 @@ export function MigrationWizard() {
   const startTopUp = async () => {
     setError(null)
     setProgress(null)
-    const path = await window.Musaeum.migration.chooseCalibrePath()
+    const path = await pickCalibrePath()
     if (!path) return
     try {
       const { jobId } = await window.Musaeum.migration.startPdfTopUp(path)
@@ -90,6 +103,19 @@ export function MigrationWizard() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
+  }
+
+  /**
+   * Out of a failed PDF top-up, back to the first screen. The top-up is safe to
+   * run again (it says so on that screen), so a failure is something to retry,
+   * not a dead end that only closing the wizard gets out of. A failed
+   * *migration* gets no such button: it has copied books, and whether running it
+   * again is safe is a separate question.
+   */
+  const backToSource = () => {
+    setError(null)
+    setProgress(null)
+    setStep('source')
   }
 
   const cutover = async () => {
@@ -131,7 +157,7 @@ export function MigrationWizard() {
               </p>
               <button
                 onClick={() => void chooseSource()}
-                disabled={scanning}
+                disabled={scanning || picking}
                 className="flex w-full items-center justify-center gap-2 rounded-md bg-gold-500 px-4 py-2 text-sm font-semibold text-ink-950 hover:bg-gold-400 disabled:opacity-50"
               >
                 {scanning && <SpinnerIcon className="h-4 w-4" />}
@@ -139,7 +165,8 @@ export function MigrationWizard() {
               </button>
               <button
                 onClick={() => void startTopUp()}
-                className="w-full rounded-md border border-ink-600 px-4 py-2 text-sm text-parchment-dim hover:bg-ink-800 hover:text-parchment"
+                disabled={scanning || picking}
+                className="w-full rounded-md border border-ink-600 px-4 py-2 text-sm text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:opacity-40"
               >
                 Import PDFs from Calibre…
               </button>
@@ -291,6 +318,15 @@ export function MigrationWizard() {
               <WarningIcon className="mt-px h-4 w-4 shrink-0" />
               {error}
             </p>
+          )}
+
+          {step === 'topup-running' && progress?.phase === 'error' && (
+            <button
+              onClick={backToSource}
+              className="mt-4 w-full rounded-md border border-ink-600 px-4 py-2 text-sm text-parchment-dim hover:bg-ink-800 hover:text-parchment"
+            >
+              Back
+            </button>
           )}
         </div>
       </div>
