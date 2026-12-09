@@ -130,6 +130,49 @@ describe('AppearanceSection', () => {
     ])
   })
 
+  it('walks a dropped folder and imports the theme inside it', async () => {
+    const { container } = render(<AppearanceSection />)
+    // Finder's shape: one extension-less item whose entry is a directory
+    const themeCss = {
+      isFile: true,
+      isDirectory: false,
+      name: 'theme.css',
+      fullPath: '/Minimal/theme.css',
+      file: (ok: (f: File) => void) => ok(new File(['x'], 'theme.css'))
+    }
+    const folder = {
+      isFile: false,
+      isDirectory: true,
+      name: 'Minimal',
+      fullPath: '/Minimal',
+      createReader: () => {
+        let read = false
+        return {
+          readEntries: (ok: (entries: unknown[]) => void) => {
+            const first = !read
+            read = true
+            ok(first ? [themeCss] : [])
+          }
+        }
+      }
+    }
+    const item = {
+      kind: 'file',
+      webkitGetAsEntry: () => folder,
+      getAsFile: () => new File([], 'Minimal')
+    }
+
+    act(() => {
+      fireEvent.drop(container.querySelector('section')!, {
+        dataTransfer: { files: [new File([], 'Minimal')], items: [item], types: ['Files'] }
+      })
+    })
+
+    await vi.waitFor(() =>
+      expect(theme.importPaths).toHaveBeenCalledExactlyOnceWith(['/dropped/theme.css'])
+    )
+  })
+
   it('leaves a dropped book alone: no import is started for it', async () => {
     const { container } = render(<AppearanceSection />)
 

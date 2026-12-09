@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Added
+
+- **Drop a folder of themes on Appearance to import every theme in it.** Dragging a folder onto the Appearance section used to do nothing at all, so an Obsidian theme had to be imported by picking its `theme.css` or by putting the folder in the themes folder. Now a dropped folder is searched, down to three folder levels below it, for `.yaml`, `.yml` and `.itermcolors` files and for Obsidian `theme.css` files, and each one found is imported. Other stylesheets and hidden folders such as `.git` are skipped without a message.
+
 ## [0.9.5] — 2026-12-09
 
 ### Fixed
