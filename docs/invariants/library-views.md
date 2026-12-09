@@ -33,6 +33,12 @@ List-view headers: click to sort, click the active column again to flip. First-c
 
 The chip is fixed at 16px tall and absolutely positioned over the cover, so it costs the row math below nothing; making it content-sized would put card height back in the DOM.
 
+## Covers in flight
+
+`BookCover` draws the title card (`CoverFallback`, marked `data-cover-pending`) under an `<img>` whose bytes have not arrived, and fades the image in on `load`; the title card goes once the image has loaded. Covers come off the NAS through `musaeum://`, and before this each card was an empty ring until its thumb arrived (triage item 49). Both layers are `absolute inset-0` inside the cover's fixed 2:3 box, so none of it reaches the row math.
+
+**A cover the cache holds must not show the title card on remount.** The virtualizer remounts cards on every scroll, so a placeholder that waited for `load` would flash a title over every cached cover. A layout effect reads the `<img>`'s `complete && naturalWidth > 0` and marks it loaded before paint. Measured 2026-12-09 with every thumb delayed 2.5s in main: on 12 remount passes, 10 committed with no placeholder, and in the other 2 the only placeholders were 4 covers Chromium had dropped and fetched again through the handler (4 fetches, each cleared at 2.53s). `naturalWidth > 0` is there because a broken image is also `complete`.
+
 ---
 
 ## Rendering (virtualized views)
