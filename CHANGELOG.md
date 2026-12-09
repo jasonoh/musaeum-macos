@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Changed
+
+- **Covers that are slow to load show the book's title while you wait.** On a slow network drive each cover used to be an empty frame until its image arrived. Now the card shows the title, in the same style as a book with no cover, and the cover fades in over it once it has loaded. Covers already loaded once appear at once when you scroll back to them.
+
 ## [0.10.0] — 2026-12-09
 
 ### Added

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { Book } from '@shared/book.types'
 import { orderedFormats, primaryFormat, seriesDisplay } from '@shared/book.types'
 import { modifiersFrom } from '@/lib/selection'
@@ -41,6 +41,17 @@ export const CARD_META_MARGIN = 8
  * what this comment claimed before it was true. Measured 2026-09-21: a
  * same-URL replacement served the old image from cache (600×942 against a
  * 307×500 file) while `?v=` fetched the new one.
+ *
+ * **While the bytes are on their way, the title card stands in** (triage item
+ * 49). Covers come off the NAS through `musaeum://`, and on a slow share an
+ * `<img>` with nothing behind it left each card an empty ring until its thumb
+ * arrived. The fallback is drawn underneath and the image fades in over it, so
+ * a slow cover reads as the book's title first, which is information rather
+ * than a shimmer. A cover Chromium already holds is `complete` when it mounts:
+ * the layout effect marks it loaded before the first paint, so a card the
+ * virtualizer remounts on scroll shows its art at once, never the title flash.
+ * Both layers are `absolute inset-0` inside the cover's fixed 2:3 box, so none
+ * of this reaches the row math (invariant 7).
  */
 export function BookCover({
   book,
@@ -52,17 +63,37 @@ export function BookCover({
   large?: boolean
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  const img = useRef<HTMLImageElement>(null)
   const url = coverUrl(book, size)
+
+  useLayoutEffect(() => {
+    const el = img.current
+    if (url && el?.complete && el.naturalWidth > 0) setLoadedUrl(url)
+  }, [url])
+
   if (!url || url === failedUrl) return <CoverFallback book={book} large={large} />
+  const loaded = url === loadedUrl
   return (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      className="h-full w-full object-cover"
-      draggable={false}
-      onError={() => setFailedUrl(url)}
-    />
+    <div className="relative h-full w-full">
+      {!loaded && (
+        <div className="absolute inset-0" data-cover-pending>
+          <CoverFallback book={book} large={large} />
+        </div>
+      )}
+      <img
+        ref={img}
+        src={url}
+        alt=""
+        loading="lazy"
+        draggable={false}
+        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ease-out motion-reduce:transition-none ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+        onLoad={() => setLoadedUrl(url)}
+        onError={() => setFailedUrl(url)}
+      />
+    </div>
   )
 }
 
