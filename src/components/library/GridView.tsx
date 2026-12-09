@@ -6,6 +6,7 @@ import { useNASStore } from '@/stores/nas.store'
 import { useUIStore } from '@/stores/ui.store'
 import { useBookNavigation } from '@/hooks/useBookNavigation'
 import { useGridFlip } from '@/hooks/useGridFlip'
+import { useRowPitchCheck } from '@/hooks/useRowPitchCheck'
 import {
   rowWindow,
   useAnchoredScroll,
@@ -94,6 +95,9 @@ export function GridView() {
   // scrollTop, not a stale one.
   useResetScrollOnResultChange(node, resultKey)
   useAnchoredScroll(node, bookIds, columns, rowHeight, PAD_TOP, metrics.scrollTop, cursorId, sync)
+  // Dev-only: the rows the browser laid out are `rowHeight` apart, as assumed
+  // above. Before the glide below starts this commit's animations
+  useRowPitchCheck(node, 'grid', rowHeight, `${start}-${end}-${columns}`, metrics.width)
   // After the anchor hook, which re-positions the scroll the tiles are measured against
   useGridFlip(node, panelOpen, metrics.width, metrics.scrollTop)
 
@@ -108,6 +112,7 @@ export function GridView() {
           <>
             <div aria-hidden style={{ height: padTop }} />
             <div
+              data-pitch-rows
               className="grid"
               style={{
                 gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,

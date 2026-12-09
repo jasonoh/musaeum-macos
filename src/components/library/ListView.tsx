@@ -8,6 +8,7 @@ import { useNASStore } from '@/stores/nas.store'
 import { useReaderStore } from '@/stores/reader.store'
 import { selectionCount, useUIStore } from '@/stores/ui.store'
 import { useBookNavigation } from '@/hooks/useBookNavigation'
+import { useRowPitchCheck } from '@/hooks/useRowPitchCheck'
 import {
   reorderDragLeave,
   reorderDragOver,
@@ -334,6 +335,8 @@ export function ListView() {
   // selection-wins composition with useBookNavigation's ensure-visible pass
   // applies here too.
   useResetScrollOnResultChange(node, resultKey)
+  // Dev-only: the rows the browser laid out are `ROW_HEIGHT` apart, as assumed above
+  useRowPitchCheck(node, 'list', ROW_HEIGHT, `${start}-${end}`)
 
   return (
     <div ref={ref} className="no-scroll-anchor h-full overflow-y-auto">
@@ -363,7 +366,7 @@ export function ListView() {
               )}
             </tr>
           </thead>
-          <tbody>
+          <tbody data-pitch-rows>
             <Spacer height={padTop} />
             {books.slice(start, end).map((book) => (
               <Row key={book.id} book={book} />
