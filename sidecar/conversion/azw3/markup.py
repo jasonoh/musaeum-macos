@@ -10,7 +10,7 @@ never split a character (spec, *Device experiments*).
 import html
 import re
 from dataclasses import dataclass, field
-from html.entities import name2codepoint
+from html.entities import html5, name2codepoint
 from typing import Protocol
 from urllib.parse import urlparse
 
@@ -108,6 +108,25 @@ def _normalize(root: etree._Element) -> None:
     etree.cleanup_namespaces(root)
 
 
+def _numeric_entity(match: re.Match) -> str:
+    """A named entity as the numeric reference(s) XML can read, or as written when XML has it or nobody does.
+
+    HTML 4's table first, so every name it knows converts exactly as it always has (`&lang;` and `&rang;` are
+    the two names HTML5 maps to different characters); HTML5's table after it, for the ~2,000 names HTML 4
+    never had — `&lbrace;`, `&NewLine;` — which used to fail the strict parse and drop a well-formed file to
+    the HTML fallback. An HTML5 name can stand for two characters (`&fjlig;` is "fj"): each gets its own.
+    """
+    name = match.group(1)
+    if name in XML_ENTITIES:
+        return match.group(0)
+    if name in name2codepoint:
+        return f"&#{name2codepoint[name]};"
+    chars = html5.get(name + ";")
+    if chars is None:
+        return match.group(0)  # unknown: the strict parse fails and the HTML fallback has its say
+    return "".join(f"&#{ord(c)};" for c in chars)
+
+
 def _parse(data: bytes, warnings: list[str], path: str) -> etree._Element:
     """Strict XML when the file is well-formed; otherwise a real HTML parse, never a lossy recovery."""
     text = markup_text(data)
@@ -115,12 +134,7 @@ def _parse(data: bytes, warnings: list[str], path: str) -> etree._Element:
     # (a `\s*` after an optional group overlaps `[^>\[]*` and backtracks quadratically on `<!DOCTYPE` + spaces).
     text = re.sub(r"<!DOCTYPE[^>\[]*(?:\[[^\]]*\]\s*)?>", "", text, flags=re.IGNORECASE)
     # HTML's named entities are not XML's: write them as numbers before parsing.
-    xml_text = re.sub(
-        r"&([A-Za-z][A-Za-z0-9]*);",
-        lambda m: m.group(0) if m.group(1) in XML_ENTITIES or m.group(1) not in name2codepoint
-        else f"&#{name2codepoint[m.group(1)]};",
-        text,
-    )
+    xml_text = re.sub(r"&([A-Za-z][A-Za-z0-9]*);", _numeric_entity, text)
     parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=False, huge_tree=False)
     try:
         root = etree.fromstring(xml_text.encode("utf-8"), parser)
