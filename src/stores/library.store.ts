@@ -13,7 +13,12 @@ import type {
 } from '@shared/book.types'
 import { isBookSort } from '@shared/book.types'
 import type { ShelfKind } from '@shared/shelf.types'
-import { applyRebuildProgress, settleCatalogSync, startCatalogSync } from '@/lib/catalog-sync'
+import {
+  applyRebuildProgress,
+  settleCatalogSync,
+  settledLineExpires,
+  startCatalogSync
+} from '@/lib/catalog-sync'
 import { defaultShelfSort, orderBooksBy } from '@/lib/queue-order'
 import { resultSetKey } from '@/lib/resultSetIdentity'
 import { scopeToDevice } from '@/lib/device-scope'
@@ -208,19 +213,22 @@ export const useLibraryStore = create<LibraryState>()(
         settledTimer = null
         set({ catalogSync: startCatalogSync(kind) })
 
-        let outcome: 'done' | 'canceled' | 'failed' = 'done'
+        let outcome: 'done' | 'canceled' | 'failed'
         let books: number | null = null
+        let report = { gone: 0, unreadable: 0 }
         try {
           const result = await run()
           books = result.books
+          report = { gone: result.gone, unreadable: result.unreadable }
           outcome = result.canceled ? 'canceled' : 'done'
         } catch (err) {
           console.error(`catalog ${kind} failed:`, err)
           outcome = 'failed'
         }
 
-        set((s) => ({ catalogSync: settleCatalogSync(s.catalogSync, kind, outcome, books) }))
-        if (outcome === 'done') {
+        const settled = settleCatalogSync(get().catalogSync, kind, outcome, books, report)
+        set({ catalogSync: settled })
+        if (settledLineExpires(settled)) {
           settledTimer = setTimeout(
             () => set((s) => (s.catalogSync?.outcome === 'done' ? { catalogSync: null } : {})),
             SETTLED_DONE_MS

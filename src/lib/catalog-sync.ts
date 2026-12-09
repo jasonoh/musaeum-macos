@@ -25,7 +25,15 @@ export function canStartCatalogSync(
 
 /** A job that has just started: no counts yet, no result. */
 export function startCatalogSync(kind: CatalogSyncKind): CatalogSyncState {
-  return { kind, completed: 0, total: null, outcome: 'running', books: null }
+  return {
+    kind,
+    completed: 0,
+    total: null,
+    outcome: 'running',
+    books: null,
+    gone: 0,
+    unreadable: 0
+  }
 }
 
 /**
@@ -56,8 +64,10 @@ export function settleCatalogSync(
   sync: CatalogSyncState | null,
   fallbackKind: CatalogSyncKind,
   outcome: 'done' | 'canceled' | 'failed',
-  books: number | null
+  books: number | null,
+  report: { gone: number; unreadable: number } = { gone: 0, unreadable: 0 }
 ): CatalogSyncState {
+  const done = outcome === 'done'
   return {
     kind: sync?.kind ?? fallbackKind,
     completed: 0,
@@ -65,8 +75,22 @@ export function settleCatalogSync(
     outcome,
     // A canceled or failed run has no count to report — keeping one would let
     // the line claim books that were never reloaded
-    books: outcome === 'done' ? books : null
+    books: done ? books : null,
+    gone: done ? report.gone : 0,
+    unreadable: done ? report.unreadable : 0
   }
+}
+
+/**
+ * Whether a settled line may clear itself after a few seconds. Only a run that
+ * finished with nothing to report: a canceled or failed one is a state to act
+ * on, and so is a finished one that removed books whose folders were gone or
+ * kept books whose folders could not be read — a report that vanishes before
+ * it is read is the silent drop it exists to replace
+ * (`docs/invariants/nas-and-catalog.md`).
+ */
+export function settledLineExpires(sync: CatalogSyncState): boolean {
+  return sync.outcome === 'done' && sync.gone === 0 && sync.unreadable === 0
 }
 
 /**
@@ -113,8 +137,22 @@ export function describeCatalogSync(sync: CatalogSyncState): CatalogSyncLine {
   }
 
   const books = sync.books === null ? '' : ` — ${sync.books} ${sync.books === 1 ? 'book' : 'books'}`
+  // The report, after the count: what was removed and why, and what was kept
+  // and why — the two are different answers and must not read as one
+  const report: string[] = []
+  if (sync.gone > 0) {
+    report.push(
+      `${sync.gone} ${sync.gone === 1 ? 'book' : 'books'} removed — ${sync.gone === 1 ? 'its folder is' : 'their folders are'} gone`
+    )
+  }
+  if (sync.unreadable > 0) {
+    report.push(
+      `${sync.unreadable} ${sync.unreadable === 1 ? 'folder' : 'folders'} couldn’t be read — kept as ${sync.unreadable === 1 ? 'it was' : 'they were'}`
+    )
+  }
+  const verb = sync.kind === 'rebuild' ? 'Catalog rebuilt' : 'Library reloaded'
   return {
-    text: sync.kind === 'rebuild' ? `Catalog rebuilt${books}` : `Library reloaded${books}`,
+    text: [`${verb}${books}`, ...report].join(' · '),
     progress: null,
     tone: 'done'
   }

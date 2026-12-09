@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Book, BookSort, LibraryFacets } from '@shared/book.types'
+import type { Book, BookSort, CatalogSyncOutcome, LibraryFacets } from '@shared/book.types'
 import { persistedLibraryState, restoredSort, useLibraryStore } from './library.store'
 
 const TITLE_ASC: BookSort = { field: 'title', direction: 'asc' }
@@ -410,5 +410,44 @@ describe('the pending order of a queue', () => {
     expect(useLibraryStore.getState().dropMark).toEqual({ bookId: 'b', side: 'after' })
     useLibraryStore.getState().setDropMark(null)
     expect(useLibraryStore.getState().dropMark).toBeNull()
+  })
+})
+
+/**
+ * The store is the glue between a Refresh's result and the status bar's line:
+ * it must carry the report through, and it must not clear a line that has one
+ * (docs/invariants/nas-and-catalog.md). The wording and the expiry rule are
+ * decided in catalog-sync.test.ts; this decides that the store uses them.
+ */
+describe('a Refresh that reports gone or unreadable folders', () => {
+  function stubRefresh(result: CatalogSyncOutcome): void {
+    vi.stubGlobal('window', {
+      Musaeum: { library: { refreshLibrary: () => Promise.resolve(result) } }
+    })
+  }
+
+  afterEach(() => {
+    useLibraryStore.getState().dismissCatalogSync()
+    vi.useRealTimers()
+  })
+
+  it('carries the report onto the settled line, which outlives the clean-finish timeout', async () => {
+    vi.useFakeTimers()
+    stubRefresh({ books: 4, canceled: false, gone: 2, unreadable: 1 })
+    await useLibraryStore.getState().refreshLibrary()
+
+    expect(useLibraryStore.getState().catalogSync).toMatchObject({ gone: 2, unreadable: 1 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(useLibraryStore.getState().catalogSync?.outcome).toBe('done')
+  })
+
+  it('still clears a clean finish by itself', async () => {
+    vi.useFakeTimers()
+    stubRefresh({ books: 4, canceled: false, gone: 0, unreadable: 0 })
+    await useLibraryStore.getState().refreshLibrary()
+
+    expect(useLibraryStore.getState().catalogSync?.outcome).toBe('done')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(useLibraryStore.getState().catalogSync).toBeNull()
   })
 })
