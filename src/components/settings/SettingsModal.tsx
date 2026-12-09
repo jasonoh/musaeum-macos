@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AiProbeResult } from '@shared/ai.types'
-import type { EditableSettings, ExecutableKind, SettingsView } from '@shared/settings.types'
+import type {
+  EditableSettings,
+  ExecutableKind,
+  GoogleBooksProbeResult,
+  SettingsView
+} from '@shared/settings.types'
 import { useNASStore } from '@/stores/nas.store'
 import { useUIStore } from '@/stores/ui.store'
 import { AppearanceSection } from './AppearanceSection'
@@ -33,6 +38,19 @@ const VERDICT_TONE: Record<AiProbeResult['verdict'], string> = {
   timeout: 'text-danger-400',
   refused: 'text-warn-400',
   'no-model-list': 'text-warn-400'
+}
+
+/**
+ * The Google Books key Test's verdict colors. `refused` is a warning: Google
+ * turned the request down for a reason that is not the key (an API not
+ * enabled, a quota), so it is never shown as the key failing.
+ */
+const GOOGLE_VERDICT_TONE: Record<GoogleBooksProbeResult['verdict'], string> = {
+  ok: 'text-ok-400',
+  rejected: 'text-danger-400',
+  unreachable: 'text-danger-400',
+  timeout: 'text-danger-400',
+  refused: 'text-warn-400'
 }
 
 interface FormState {
@@ -122,6 +140,11 @@ export function SettingsModal() {
   const [probe, setProbe] = useState<AiProbeResult | null>(null)
   const [probeError, setProbeError] = useState<string | null>(null)
   const [probing, setProbing] = useState(false)
+  // The Google Books key Test's own three, for the same reasons as the AI
+  // Test's: local, transient, and dropped when the key it described is edited
+  const [keyProbe, setKeyProbe] = useState<GoogleBooksProbeResult | null>(null)
+  const [keyProbeError, setKeyProbeError] = useState<string | null>(null)
+  const [keyProbing, setKeyProbing] = useState(false)
 
   const close = useCallback(() => openModal(null), [openModal])
 
@@ -307,6 +330,35 @@ export function SettingsModal() {
     }
   }
 
+  /** The key field writes through here, so a verdict about the old key goes with it. */
+  const setGoogleBooksKey = (value: string) => {
+    set('googleBooksApiKey')(value)
+    setKeyProbe(null)
+    setKeyProbeError(null)
+  }
+
+  /**
+   * Test the Google Books key **in the form**, unsaved. A blank field tests
+   * the key the app would use (main resolves it: configured, then the
+   * environment), and the verdict names which one it tried.
+   */
+  const testGoogleBooksKey = async () => {
+    setKeyProbing(true)
+    setKeyProbe(null)
+    setKeyProbeError(null)
+    try {
+      setKeyProbe(
+        await window.Musaeum.settings.testGoogleBooksKey({
+          apiKey: form.googleBooksApiKey.trim() || null
+        })
+      )
+    } catch (err) {
+      setKeyProbeError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setKeyProbing(false)
+    }
+  }
+
   const browse = async (kind: ExecutableKind, key: keyof FormState) => {
     const picked = await window.Musaeum.settings.chooseExecutable(kind)
     if (picked) set(key)(picked)
@@ -457,7 +509,7 @@ export function SettingsModal() {
                     <Field
                       label="Google Books API key"
                       value={form.googleBooksApiKey}
-                      onChange={set('googleBooksApiKey')}
+                      onChange={setGoogleBooksKey}
                       placeholder={
                         view.resolved.googleBooksApiKey.source === 'env'
                           ? 'Set in the environment'
@@ -486,6 +538,31 @@ export function SettingsModal() {
                     ` (${view.resolved.googleBooksApiKey.detail})`}
                 </Note>
               </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => void testGoogleBooksKey()}
+                  disabled={keyProbing}
+                  className="flex shrink-0 items-center gap-1.5 rounded-md border border-ink-600 px-2.5 py-1 text-[12px] text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:opacity-40"
+                >
+                  {keyProbing ? (
+                    <SpinnerIcon className="h-3.5 w-3.5" />
+                  ) : (
+                    <CheckIcon className="h-3.5 w-3.5" />
+                  )}
+                  Test key
+                </button>
+                <span className="text-[11px] leading-relaxed text-parchment-faint">
+                  Asks Google Books for one book with this key — nothing is saved.
+                </span>
+              </div>
+              {keyProbeError && <p className="text-[12px] text-danger-400">{keyProbeError}</p>}
+              {keyProbe && (
+                <p
+                  className={`text-[12px] leading-relaxed ${GOOGLE_VERDICT_TONE[keyProbe.verdict]}`}
+                >
+                  {keyProbe.message}
+                </p>
+              )}
             </Section>
 
             <Section title="Ask (AI)">
@@ -638,15 +715,22 @@ export function SettingsModal() {
 
             <p className="text-[11px] leading-relaxed text-parchment-faint">
               Leave a field blank to go back to auto-detection. Changing the interpreter or the
-              metadata API key restarts the metadata sidecar; the Ask settings are read per question
-              and restart nothing. The phone API’s switch applies the moment you click it, carrying
-              a port or bind you have changed with it, and the OPDS switch applies on click too.
+              metadata API key restarts the metadata sidecar once it has finished the work in hand;
+              the Ask settings are read per question and restart nothing. The phone API’s switch
+              applies the moment you click it, carrying a port or bind you have changed with it, and
+              the OPDS switch applies on click too.
             </p>
           </div>
         )}
 
         <div className="shrink-0 border-t border-ink-800 px-5 py-3">
           {error && <p className="mb-2 text-[12px] text-danger-400">{error}</p>}
+          {view?.sidecarRestartPending && (
+            <p className="mb-2 text-[12px] leading-relaxed text-parchment-dim">
+              The metadata sidecar is finishing its current work, and switches to the new
+              interpreter or key when it is done.
+            </p>
+          )}
           <div className="flex items-center justify-end gap-2">
             <span className="mr-auto text-[11px] text-parchment-faint">
               {saved ? 'Saved' : '⌘↵ to save'}
