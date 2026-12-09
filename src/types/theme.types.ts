@@ -210,10 +210,18 @@ export interface RejectedTheme {
  * `theme_tokens` in one transaction. Partial success is normal and not an error:
  * a batch of five files with one malformed member reports four imported and one
  * rejected, and never aborts on the first failure (AC4.2).
+ *
+ * **`imported` is new themes only; `updated` is the ones already in the
+ * library**, re-derived and stored again (spec A39). A rescan re-reads every
+ * file in the folder, so before the split a folder of thirty unchanged themes
+ * reported "30 imported" every time, as if thirty had been added.
  */
 export interface ThemeImportResult {
   view: ThemeView
+  /** Themes the library did not hold before this import. */
   imported: ImportedTheme[]
+  /** Themes it already held (by id), replaced with this import's derivation. */
+  updated: ImportedTheme[]
   rejected: RejectedTheme[]
 }
 

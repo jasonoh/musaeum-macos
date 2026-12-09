@@ -166,7 +166,17 @@ export function AppearanceSection() {
   const shown = needle ? options.filter((option) => matches(option, needle)) : options
 
   const imported = lastImport ? lastImport.imported.length : 0
+  const updated = lastImport ? lastImport.updated.length : 0
   const rejected = lastImport ? lastImport.rejected.length : 0
+  // New and refreshed apart (spec A39): a rescan of the folder re-reads every
+  // theme already in it, which is not the same news as a theme arriving
+  const summary = [
+    imported > 0 && `${imported} imported`,
+    updated > 0 && `${updated} already in the list`,
+    rejected > 0 && `${rejected} rejected`
+  ]
+    .filter(Boolean)
+    .join(', ')
 
   return (
     <section
@@ -201,12 +211,9 @@ export function AppearanceSection() {
 
           {importError && <Report>{importError}</Report>}
 
-          {imported + rejected > 0 && (
+          {summary && (
             <div className="space-y-1">
-              <p className="text-[11px] text-parchment-faint">
-                {imported} imported
-                {rejected > 0 && `, ${rejected} rejected`}
-              </p>
+              <p className="text-[11px] text-parchment-faint">{summary}</p>
               {lastImport?.rejected.map((r) => (
                 <Report key={r.path}>
                   <span className="font-mono">{basename(r.path)}</span> — {r.reason}

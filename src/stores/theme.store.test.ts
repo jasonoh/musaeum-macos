@@ -208,6 +208,7 @@ describe('theme store — the picker', () => {
     const result: ThemeImportResult = {
       view: next,
       imported: [imported('iterm:gruvbox-dark-hard', 'itermcolors')],
+      updated: [],
       rejected: []
     }
     const { calls, paths } = stubPicker({ importPaths: async () => result })
@@ -231,6 +232,7 @@ describe('theme store — the picker', () => {
     const result: ThemeImportResult = {
       view: view('builtin:musaeum', [option('iterm:one'), option('iterm:two')]),
       imported: [imported('iterm:one', 'itermcolors'), imported('iterm:two', 'itermcolors')],
+      updated: [],
       rejected
     }
     stubPicker({ importPaths: async () => result })
@@ -267,6 +269,7 @@ describe('theme store — the picker', () => {
       scanFolder: async () => ({
         view: next,
         imported: [imported('base16:tomorrow-night')],
+        updated: [],
         rejected: []
       })
     })
@@ -339,7 +342,7 @@ describe('theme store — the picker', () => {
     const pending = useThemeStore.getState().importFromDialog()
     expect(useThemeStore.getState().busy).toBe(true)
 
-    answer({ view: view('builtin:musaeum'), imported: [], rejected: [] })
+    answer({ view: view('builtin:musaeum'), imported: [], updated: [], rejected: [] })
     expect(await pending).toBeNull()
     expect(useThemeStore.getState().busy).toBe(false)
   })

@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-09
+
+### Fixed
+
+- **Rescanning the themes folder no longer reports every theme as newly imported.** A rescan re-reads every theme in the folder, and the line under the import controls used to say "30 imported" for a folder of thirty themes you already had. It now tells the new ones from the rest: _1 imported, 29 already in the list_.
+
 ## [0.9.4] — 2026-12-09
 
 ### Fixed
