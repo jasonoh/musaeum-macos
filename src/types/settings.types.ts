@@ -198,6 +198,13 @@ export interface SettingsView {
     pythonPath: ResolvedSetting
     googleBooksApiKey: ResolvedSetting
   }
+  /**
+   * True while a change to the interpreter or the Google Books key is waiting
+   * for the sidecar's calls in flight to settle before it restarts under it
+   * (`sidecar.restartWhenIdle`). Until then the running sidecar keeps the old
+   * values; a fresh read of the view says when the change has taken effect.
+   */
+  sidecarRestartPending: boolean
 }
 
 /** Executables the settings modal can browse for. */
