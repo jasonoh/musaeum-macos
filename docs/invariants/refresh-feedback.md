@@ -24,4 +24,10 @@ Pressing **Re-fetch metadata** (the detail panel's ↻ button, or the context me
 
 The **bulk** job reports itself once at the end, through the same surface: the status-bar counter simply disappears when the run ends, which is the least informative moment of a job that may have been canceled or cut short by the share dropping. `BulkHydrateProgress` therefore carries `updated` (books that actually changed), `stopped: 'canceled' | 'offline'`, and `lastError` — and `failed` is now a real number: `hydrate` returning its failure is what let the loop stop counting a dead fetch as a finished one.
 
+## An import whose file could not be read
+
+An import never fails for want of metadata: when the sidecar's extraction call **rejects** (a broken EPUB or PDF, text saved under an `.epub` name, or the 30 s timeout), the file is still imported under its filename title, and hydration still runs on that title. What it no longer does is say nothing. The importer sets `metadataUnreadable: true` on the job at that moment, so every later `ImportProgress` event and the `ImportResult` carry it — on every outcome after the extraction: a new book, a gate answered `skip` or `add_format`, a refusal by policy (`duplicate: 'reject'`), and a failure later in the import (2026-12-09, triage item 47).
+
+**It means the file, and only the file.** It is absent when the file was read but carries no metadata of its own (a normal file, not a broken one), when the format has no extractor (MOBI, AZW3), and when the sidecar was not available to ask — that last case is the app's state, not the file's, and stays silent. The import card is where it is shown (the renderer half, built separately); it is not a toast, because the toast surface above is the re-fetch's and the bulk job's.
+
 ---

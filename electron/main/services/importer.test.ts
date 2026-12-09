@@ -733,6 +733,114 @@ describe('the import duplicate gate', () => {
     })
   })
 
+  describe('says when it could not read the file (metadataUnreadable)', () => {
+    /** Script the extraction call; hydration answers as it always does here. */
+    function scriptExtraction(extract: () => Promise<unknown>): void {
+      vi.mocked(sidecar.isAvailable).mockReturnValue(true)
+      vi.mocked(sidecar.call).mockImplementation(((method: string) =>
+        method === 'hydrate_metadata'
+          ? Promise.resolve(reply({ title: 'Not An Epub' }))
+          : extract()) as typeof sidecar.call)
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    }
+    const rejects = (): Promise<never> => Promise.reject(new Error('not a zip file'))
+
+    async function importFile(name: string): Promise<ImportResult> {
+      const src = join(inbox, name)
+      await fs.writeFile(src, 'this is not a zip')
+      const [result] = await addFiles([src])
+      await settleHydration()
+      return result!
+    }
+
+    it('a rejected extraction is flagged on the result and on every event after it', async () => {
+      scriptExtraction(rejects)
+
+      const result = await importFile('not-an-epub.epub')
+
+      expect(result).toMatchObject({ success: true, metadataUnreadable: true })
+      // Before the call failed, nothing is known; from the failure on, everything says so
+      const before = progress.filter((p) => p.step === 'received' || p.step === 'extracting')
+      const after = progress.slice(before.length)
+      expect(before.every((p) => p.metadataUnreadable === undefined)).toBe(true)
+      expect(after.length).toBeGreaterThan(0)
+      expect(after.every((p) => p.metadataUnreadable === true)).toBe(true)
+      expect(progress.at(-1)).toMatchObject({ step: 'done', metadataUnreadable: true })
+    })
+
+    it('a readable file that carries no metadata is not flagged', async () => {
+      scriptExtraction(() => Promise.resolve({}))
+
+      const result = await importFile('no-metadata.epub')
+
+      expect(result.success).toBe(true)
+      expect(result.metadataUnreadable).toBeUndefined()
+      expect(progress.some((p) => p.metadataUnreadable)).toBe(false)
+    })
+
+    it('is not flagged when the sidecar is not there to ask — not the file’s fault', async () => {
+      scriptExtraction(rejects)
+      vi.mocked(sidecar.isAvailable).mockReturnValue(false)
+
+      const result = await importFile('not-an-epub.epub')
+
+      expect(result.success).toBe(true)
+      expect(result.metadataUnreadable).toBeUndefined()
+      expect(progress.some((p) => p.metadataUnreadable)).toBe(false)
+    })
+
+    it('a MOBI is never flagged: it has no extractor to fail', async () => {
+      scriptExtraction(rejects)
+
+      const result = await importFile('a-book.mobi')
+
+      expect(result.success).toBe(true)
+      expect(result.metadataUnreadable).toBeUndefined()
+      expect(progress.some((p) => p.metadataUnreadable)).toBe(false)
+    })
+
+    it('rides the result of an import that fails after the extraction', async () => {
+      const src = join(inbox, 'vanishes.epub')
+      // The file goes away while it is being read, so the copy that follows fails
+      scriptExtraction(async () => {
+        await fs.rm(src, { force: true })
+        throw new Error('not a zip file')
+      })
+      await fs.writeFile(src, 'this is not a zip')
+
+      const [result] = await addFiles([src])
+
+      expect(result).toMatchObject({ success: false, metadataUnreadable: true })
+      expect(progress.at(-1)).toMatchObject({ step: 'error', metadataUnreadable: true })
+    })
+
+    it('rides the result of an import the gate refuses by policy', async () => {
+      await seed(makeBook('existing', 'not-an-epub'))
+      scriptExtraction(rejects)
+      const src = join(inbox, 'not-an-epub.epub')
+      await fs.writeFile(src, 'this is not a zip')
+
+      const [result] = await addFiles([src], { duplicate: 'reject' })
+
+      expect(result).toMatchObject({ success: false, metadataUnreadable: true })
+      expect(result?.duplicate).toMatchObject({ existingBookId: 'existing' })
+    })
+
+    it.each(['skip', 'add_format'] as const)(
+      'rides the result when the gate is answered %s',
+      async (action) => {
+        await seed(makeBook('existing', 'not-an-epub'))
+        scriptExtraction(rejects)
+
+        const { settled, jobId } = await startImport('not-an-epub.epub')
+        resolveDuplicate(jobId, { action })
+        const [result] = await settled
+
+        expect(result).toMatchObject({ action, metadataUnreadable: true })
+      }
+    )
+  })
+
   describe('what opens the gate', () => {
     it('blocks on an ISBN-13 match even when title and author look unrelated', async () => {
       await seed({

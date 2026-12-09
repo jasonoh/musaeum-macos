@@ -118,6 +118,11 @@ function emit(job: ImportProgress, step: ImportStep, extra?: Partial<ImportProgr
   broadcast('importProgress', { ...job })
 }
 
+/** The result's copy of the job's unreadable-metadata flag, when it is set. */
+function unreadable(job: ImportProgress): Pick<ImportResult, 'metadataUnreadable'> {
+  return job.metadataUnreadable ? { metadataUnreadable: true } : {}
+}
+
 function titleFromFilename(filePath: string): string {
   return basename(filePath, extname(filePath)).replace(/[_.]+/g, ' ').trim()
 }
@@ -190,6 +195,10 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
         )
       } catch (err) {
         console.error('[import] extraction failed, falling back to filename:', err)
+        // Not fatal, but not silent either: the job carries it from here on,
+        // so every later progress event and the result say the file's own
+        // metadata was unreadable (the 2026-09-19 observation)
+        job.metadataUnreadable = true
       }
     }
     const title = extracted.title?.trim() || titleFromFilename(filePath)
@@ -230,7 +239,14 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
       if (options.duplicate === 'reject') {
         const error = `Already in the library as "${existing.title}"`
         emit(job, 'error', { error })
-        return { jobId, fileName, success: false, error, duplicate: duplicateContext }
+        return {
+          jobId,
+          fileName,
+          success: false,
+          error,
+          duplicate: duplicateContext,
+          ...unreadable(job)
+        }
       }
       if ((options.duplicate ?? 'ask') === 'add-new') {
         // D3: detection and context unchanged, suspension skipped. The context
@@ -245,7 +261,14 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
         )
         if (decision.action === 'skip') {
           emit(job, 'skipped')
-          return { jobId, fileName, success: false, skipped: true, action: 'skip' }
+          return {
+            jobId,
+            fileName,
+            success: false,
+            skipped: true,
+            action: 'skip',
+            ...unreadable(job)
+          }
         }
         if (decision.action === 'add_format') {
           return await addFormatToExisting(existing, filePath, ext, format, job, fileName)
@@ -307,11 +330,18 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
     emit(job, 'hydrating', { bookId })
     void hydrate(bookId, targetFile, bookDir, job, { gateReported: Boolean(matchType) })
 
-    return { jobId, fileName, success: true, bookId, duplicate: gateDuplicate }
+    return {
+      jobId,
+      fileName,
+      success: true,
+      bookId,
+      duplicate: gateDuplicate,
+      ...unreadable(job)
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     emit(job, 'error', { error: message })
-    return { jobId, fileName, success: false, error: message }
+    return { jobId, fileName, success: false, error: message, ...unreadable(job) }
   }
 }
 
@@ -672,7 +702,14 @@ async function addFormatToExisting(
   librarySync.upsertCatalog([updated])
   broadcast('libraryChanged')
   emit(job, 'done', { bookId: existing.id })
-  return { jobId: job.jobId, fileName, success: true, bookId: existing.id, action: 'add_format' }
+  return {
+    jobId: job.jobId,
+    fileName,
+    success: true,
+    bookId: existing.id,
+    action: 'add_format',
+    ...unreadable(job)
+  }
 }
 
 export async function writeMetadataJson(
