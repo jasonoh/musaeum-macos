@@ -1,5 +1,10 @@
 import { dialog } from 'electron'
-import type { EditableSettings, ExecutableKind } from '@shared/settings.types'
+import type {
+  EditableSettings,
+  ExecutableKind,
+  GoogleBooksProbeRequest
+} from '@shared/settings.types'
+import { probeGoogleBooksKey } from '../services/google-books-probe'
 import { getPythonEnvState } from '../services/python-env'
 import * as settings from '../services/settings'
 import { handle } from './handle'
@@ -20,6 +25,9 @@ export function registerSettingsHandlers(): void {
     settings.saveSettingsAndApply(updates)
   )
   handle('settings:getPythonEnv', () => getPythonEnvState())
+  handle('settings:testGoogleBooksKey', (request: GoogleBooksProbeRequest) =>
+    probeGoogleBooksKey(request)
+  )
 
   handle('settings:chooseExecutable', async (kind: ExecutableKind) => {
     const picker = PICKERS[kind]

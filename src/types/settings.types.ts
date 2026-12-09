@@ -207,6 +207,36 @@ export interface SettingsView {
   sidecarRestartPending: boolean
 }
 
+/** What the Google Books key Test sends: the form's value, unsaved. */
+export interface GoogleBooksProbeRequest {
+  /** Blank or null tests the key the app would use: configured, then `GOOGLE_BOOKS_API_KEY`. */
+  apiKey: string | null
+}
+
+/**
+ * What a Google Books key Test learned (`services/google-books-probe.ts`):
+ *
+ * - `ok` — Google answered the request.
+ * - `rejected` — Google said the key is not valid. The key is the problem.
+ * - `refused` — Google refused the request for another reason: an API not
+ *   enabled for the key's project, a key restricted away from Books, a quota.
+ *   Not a verdict on the key itself, so never worded as one.
+ * - `unreachable` / `timeout` — no answer; nothing was learned about the key.
+ */
+export type GoogleBooksProbeVerdict = 'ok' | 'rejected' | 'refused' | 'unreachable' | 'timeout'
+
+export interface GoogleBooksProbeResult {
+  verdict: GoogleBooksProbeVerdict
+  /** One sentence for the Settings row, in Google's own words where it gave any. */
+  message: string
+  /** Which key was tested: the form's, the stored one, the environment's, or none. */
+  keySource: 'form' | 'configured' | 'env' | 'none'
+  /** Google's HTTP status, or null when there was no answer. */
+  status: number | null
+  /** Wall clock for the round trip. */
+  elapsedMs: number
+}
+
 /** Executables the settings modal can browse for. */
 export type ExecutableKind = 'python'
 
