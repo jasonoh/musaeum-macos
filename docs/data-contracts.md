@@ -37,10 +37,7 @@
   "tags": ["science fiction", "space opera"],
   "cover": {
     "full": "cover_full.jpg",
-    "thumb": "cover_thumb.jpg",
-    "source": "google_books",
-    "width": 800,
-    "height": 1200
+    "thumb": "cover_thumb.jpg"
   },
   "formats": ["epub", "mobi", "pdf"],
   "rating": null,
@@ -67,7 +64,9 @@
 }
 ```
 
-This is the canonical data contract (iOS companion depends on it). The writer is `importer.writeMetadataJson`. Known gap: cover `source`/`width`/`height` are not persisted yet (see tasks.md).
+This is the canonical data contract (iOS companion depends on it). The writer is `importer.writeMetadataJson`.
+
+**`cover` (decided 2026-12-09)** — the two fixed filenames, or `null` when the book has no cover. **A cover's provenance is not recorded**: the sidecar reports `source`, `width` and `height` with the cover it writes, and the main process deliberately keeps only the paths, so neither the `books` row nor this file carries them. Which candidate a book is wearing is decided by byte identity against `cover_full.jpg` (the cover picker's `applied`, `src/types/metadata.types.ts`), never by a stored source. No client reads them: the REST payload's `cover` is `{ thumb, full, version }` (`docs/rest-api.md`). An earlier version of this example showed the three fields as if they were written; they never were.
 
 **`read_status_at` (portable decisions, slice 2, 2026-10-13)** — optional. The ISO time the book's `read_status` was last set, by the detail panel or the reader's automatic advance; absent, `null` or anything unreadable means *no clock* (a reader that does not know the field ignores it). It is the status's **own** clock, separate from `reading_state.updated_at`: on adoption the two are reconciled independently (`library-sync.preserveLocalReadingState`) — the newer position wins the position, the newer status wins the status, and a tie or an unparseable local clock keeps the incoming record. Mirrored in `catalog.json` (`readStatusAt`, like every other catalog entry key) and in the `books.read_status_at` column (migration 008, `NULL` = none); migration 008 seeds the column from `reading_updated_at`, which is the clock a status decision moved before this column existed. `metadata.json` may lag the row for a status won by a reconcile, exactly as `owned_fields` does.
 
