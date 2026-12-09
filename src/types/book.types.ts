@@ -433,6 +433,15 @@ export interface ImportProgress {
   error?: string
   /** Set when step === 'awaiting_dedup_decision' */
   duplicate?: DuplicateContext
+  /**
+   * The sidecar could not read this file's own metadata — the extraction call
+   * rejected (a broken EPUB or PDF, or the call timed out), so the import fell
+   * back to the filename for the title. Set from that moment on, on every later
+   * progress event and on the result. Absent when the file was read, including
+   * a readable file that simply carries no metadata, when the format has no
+   * extractor (MOBI/AZW3), and when the sidecar was not available to ask.
+   */
+  metadataUnreadable?: true
 }
 
 export interface ImportResult {
@@ -456,6 +465,8 @@ export interface ImportResult {
    * it answered, and it is holding this value.
    */
   duplicate?: DuplicateContext
+  /** As `ImportProgress.metadataUnreadable`. */
+  metadataUnreadable?: true
 }
 
 /** Format "The Expanse #1" — drops trailing .0 on whole-number indices. */
