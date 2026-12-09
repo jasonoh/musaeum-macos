@@ -51,6 +51,12 @@ export interface ReaderPrefs {
   fontSize: number // px
   lineHeight: number
   margin: number // px
+  /**
+   * The side margins, as foliate's paginator `gap`: a percentage of the page that
+   * sets the outer inset on both sides and the gutter between two columns. The
+   * one setting that moves the text's left edge (`prefs.margin` does not).
+   */
+  sideMargin: number // percent
   theme: ReaderPageTheme
   /** The voice reader's voice and speed; persisted with the typography. */
   voice: TtsVoice
@@ -62,6 +68,9 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   fontSize: 18,
   lineHeight: 1.6,
   margin: 48,
+  // foliate's own default, so a reader who never touches the control sees the
+  // page they saw before it existed
+  sideMargin: 7,
   // The app theme, by default: the reader's chrome *is* app chrome, so a page
   // that disagreed with the frame around it would be the same defect the reader's
   // z-index history warns about.
@@ -99,7 +108,10 @@ export const THEME_OPTIONS: readonly { value: ReaderPrefs['theme']; label: strin
 export const PREF_RANGES = {
   fontSize: { min: 12, max: 28, step: 1 },
   lineHeight: { min: 1.2, max: 2.2, step: 0.1 },
-  margin: { min: 16, max: 160, step: 8 }
+  margin: { min: 16, max: 160, step: 8 },
+  // Measured at 1440px (triage item 45): 3% puts the text 42px from the edge, 7%
+  // 102px, 16% about 230px; past that two columns shrink toward 280px each
+  sideMargin: { min: 3, max: 16, step: 1 }
 } as const
 
 function oneOf<T extends string>(options: readonly { value: T }[], value: unknown, fallback: T): T {
@@ -134,6 +146,7 @@ export function sanitizePrefs(value: unknown): ReaderPrefs {
     fontSize: inRange(p.fontSize, PREF_RANGES.fontSize, DEFAULT_PREFS.fontSize),
     lineHeight: inRange(p.lineHeight, PREF_RANGES.lineHeight, DEFAULT_PREFS.lineHeight),
     margin: inRange(p.margin, PREF_RANGES.margin, DEFAULT_PREFS.margin),
+    sideMargin: inRange(p.sideMargin, PREF_RANGES.sideMargin, DEFAULT_PREFS.sideMargin),
     voice: TTS_VOICES.find((v) => v === p.voice) ?? DEFAULT_PREFS.voice,
     speed: typeof p.speed === 'number' ? clampTtsSpeed(p.speed) : DEFAULT_PREFS.speed
   }

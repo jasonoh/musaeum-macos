@@ -4,6 +4,10 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 
 ## [Unreleased] — 2026-12-09
 
+### Added
+
+- **The reader has a Margins setting that widens or narrows the space beside the text.** The existing Spacing setting only changes the space above and below the text, so there was no way to move the text in from the sides. Margins, under the **Aa** button, moves both side edges of the text together, and on a two-page spread the gap between the pages with them. It starts where the page already was, so nothing changes until you move it.
+
 ### Changed
 
 - **Covers that are slow to load show the book's title while you wait.** On a slow network drive each cover used to be an empty frame until its image arrived. Now the card shows the title, in the same style as a book with no cover, and the cover fades in over it once it has loaded. Covers already loaded once appear at once when you scroll back to them.
