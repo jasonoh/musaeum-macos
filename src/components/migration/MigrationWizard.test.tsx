@@ -137,16 +137,55 @@ describe('choosing where to migrate to', () => {
 })
 
 describe('a failed migration', () => {
-  it('still offers no Back: it has copied books, and a rerun is a separate question', async () => {
+  /** Through to a running migration into '/new-library'. */
+  async function startMigration(): Promise<void> {
     await click(LOCATE)
     await pick('/calibre')
     await click('Choose New Library Folder…')
     await click('Start Migration (2 books)')
+  }
+
+  it('offers Back, which returns to choosing a folder with the old one cleared', async () => {
+    await startMigration()
     polled = progress({ phase: 'error', error: 'disk full' })
     await poll()
 
-    expect(screen.getByText('disk full')).toBeTruthy()
-    expect(screen.queryByText('Back')).toBeNull()
+    await click('Back')
+
+    expect(screen.queryByText('disk full')).toBeNull()
+    expect(screen.getByText('Choose New Library Folder…')).toBeTruthy()
+    expect(screen.queryByText('New library: /new-library')).toBeNull()
+    expect(button('Start Migration (2 books)').disabled).toBe(true)
+  })
+
+  it('names the folder its books were copied into, when copying had started', async () => {
+    await startMigration()
+    polled = progress({ phase: 'error', error: 'disk full', total: 10, completed: 3 })
+    await poll()
+
+    expect(screen.getByText(/Books copied before it stopped are in \/new-library/)).toBeTruthy()
+  })
+
+  it('says nothing about copied books when it failed before copying', async () => {
+    await startMigration()
+    polled = progress({ phase: 'error', error: 'no such table: books', total: 0, completed: 0 })
+    await poll()
+
+    expect(screen.getByText('no such table: books')).toBeTruthy()
+    expect(screen.queryByText(/Books copied/)).toBeNull()
+  })
+
+  it('shows main’s refusal of a folder that holds books, without starting', async () => {
+    migration.startMigration.mockRejectedValueOnce(
+      new Error(
+        'That folder already holds books. Choose a new, empty folder for the migrated library.'
+      )
+    )
+    await startMigration()
+
+    expect(screen.getByText(/That folder already holds books/)).toBeTruthy()
+    expect(screen.getByText('Start Migration (2 books)')).toBeTruthy()
+    expect(screen.queryByText(/Copying books/)).toBeNull()
   })
 })
 

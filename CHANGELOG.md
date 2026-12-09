@@ -7,6 +7,7 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 ### Fixed
 
 - **Choosing where to migrate a Calibre library no longer switches your library.** In the Calibre migration, picking the new library folder used to make that empty folder your library straight away, so the books you were looking at disappeared before the migration had copied anything, and stayed gone if the migration then failed. Your current library now stays as it is until you press **Switch to New Library** at the end, and the migrated books appear only then.
+- **A Calibre migration that fails can be tried again.** When a migration stopped partway, the wizard showed the error and only closing it got you out. It now has a **Back** button that returns to choosing the new library folder, and if books had already been copied it tells you which folder they are in, so you can delete it. A new migration now needs an empty folder: picking one that already holds books says so instead of copying everything a second time beside them.
 
 ## [0.11.0] — 2026-12-09
 

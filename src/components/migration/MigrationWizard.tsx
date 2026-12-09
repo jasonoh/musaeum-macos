@@ -58,8 +58,8 @@ export function MigrationWizard() {
     setError(null)
     try {
       const { jobId } = await window.Musaeum.migration.startMigration({
+        // No target here: main uses the folder its own dialog answered
         calibrePath: scan.calibrePath,
-        targetLibraryRoot: targetRoot,
         hydrate
       })
       setStep('running')
@@ -108,14 +108,27 @@ export function MigrationWizard() {
   /**
    * Out of a failed PDF top-up, back to the first screen. The top-up is safe to
    * run again (it says so on that screen), so a failure is something to retry,
-   * not a dead end that only closing the wizard gets out of. A failed
-   * *migration* gets no such button: it has copied books, and whether running it
-   * again is safe is a separate question.
+   * not a dead end that only closing the wizard gets out of.
    */
   const backToSource = () => {
     setError(null)
     setProgress(null)
     setStep('source')
+  }
+
+  /**
+   * Out of a failed migration, back to choosing where to copy — with the folder
+   * cleared. A migration may have copied books before it stopped, and a second
+   * run into that folder would copy them all again beside the first ones, so a
+   * retry goes into a new folder: main refuses one whose `books/` is not empty,
+   * and clearing the choice here means the user picks again rather than
+   * pressing Start into that refusal.
+   */
+  const backToTarget = () => {
+    setError(null)
+    setProgress(null)
+    setTargetRoot(null)
+    setStep('confirm')
   }
 
   const cutover = async () => {
@@ -324,9 +337,22 @@ export function MigrationWizard() {
             </p>
           )}
 
-          {step === 'topup-running' && progress?.phase === 'error' && (
+          {/* Copying had started: name the folder, because what it holds is in no
+              library and only the user can decide to delete it */}
+          {step === 'running' &&
+            progress?.phase === 'error' &&
+            progress.total > 0 &&
+            targetRoot && (
+              <p className="mt-3 text-[12px] leading-relaxed text-parchment-faint">
+                Books copied before it stopped are in {targetRoot}. They are not in your library;
+                delete that folder when you no longer need it, and choose a new, empty folder to try
+                again.
+              </p>
+            )}
+
+          {(step === 'topup-running' || step === 'running') && progress?.phase === 'error' && (
             <button
-              onClick={backToSource}
+              onClick={step === 'running' ? backToTarget : backToSource}
               className="mt-4 w-full rounded-md border border-ink-600 px-4 py-2 text-sm text-parchment-dim hover:bg-ink-800 hover:text-parchment"
             >
               Back

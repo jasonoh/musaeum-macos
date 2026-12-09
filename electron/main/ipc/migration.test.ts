@@ -5,6 +5,7 @@ import { app, dialog, type OpenDialogReturnValue } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, setConfig } from '../services/db'
 import { clearIpcHandlers, invokeIpc } from '../../../test/mocks/electron'
+import { getMigrationTarget, setMigrationTarget } from '../services/migration'
 import { registerMigrationHandlers } from './migration'
 
 /**
@@ -32,6 +33,7 @@ beforeEach(() => {
   }
   root = mkdtempSync(join(tmpdir(), 'musaeum-current-'))
   setConfig('library_root', root)
+  setMigrationTarget(null)
   clearIpcHandlers()
   registerMigrationHandlers()
 })
@@ -53,6 +55,8 @@ describe('migration:chooseTargetFolder', () => {
 
     expect(answer).toEqual({ success: true, data: '/Volumes/books/new-library' })
     expect(config()).toEqual(before)
+    // Remembered in main: the migration takes its target from here, not the renderer
+    expect(getMigrationTarget()).toBe('/Volumes/books/new-library')
     expect(shown).toHaveBeenCalledOnce()
   })
 
@@ -62,6 +66,10 @@ describe('migration:chooseTargetFolder', () => {
       filePaths: []
     } as OpenDialogReturnValue)
 
+    setMigrationTarget('/Volumes/books/chosen-earlier')
+
     expect(await invokeIpc('migration:chooseTargetFolder')).toEqual({ success: true, data: null })
+    // The wizard keeps showing the earlier choice, so main keeps it too
+    expect(getMigrationTarget()).toBe('/Volumes/books/chosen-earlier')
   })
 })

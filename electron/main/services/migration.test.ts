@@ -8,7 +8,14 @@ import { makeBook } from '../../../test/helpers/book'
 import * as bookFiles from './book-files'
 import { readCatalog } from './catalog'
 import { closeDb, getBook, getBooks, insertBook } from './db'
-import { confirmCutover, getMigrationProgress, startMigration, startPdfTopUp } from './migration'
+import {
+  confirmCutover,
+  getMigrationProgress,
+  getMigrationTarget,
+  setMigrationTarget,
+  startMigration,
+  startPdfTopUp
+} from './migration'
 import * as nas from './nas-manager'
 import * as sidecar from './sidecar'
 
@@ -103,11 +110,8 @@ describe('the migration', () => {
   let target: string
   const migrate = async (): Promise<string> => {
     vi.mocked(sidecar.call).mockResolvedValue({ books: [{ id: 'm-1', title: 'The Migrated' }] })
-    const { jobId } = startMigration({
-      calibrePath: '/calibre',
-      targetLibraryRoot: target,
-      hydrate: false
-    })
+    setMigrationTarget(target)
+    const { jobId } = startMigration({ calibrePath: '/calibre', hydrate: false })
     await vi.waitFor(() => expect(getMigrationProgress(jobId)?.phase).not.toBe('scanning'))
     await vi.waitFor(() => expect(['done', 'error']).toContain(getMigrationProgress(jobId)?.phase))
     return jobId
@@ -115,9 +119,42 @@ describe('the migration', () => {
 
   beforeEach(() => {
     target = mkdtempSync(join(tmpdir(), 'musaeum-target-'))
+    setMigrationTarget(null)
   })
   afterEach(() => {
     rmSync(target, { recursive: true, force: true })
+  })
+
+  it('refuses a target whose books folder already holds books, before anything runs', async () => {
+    await fs.mkdir(join(target, 'books', 'an-earlier-copy'), { recursive: true })
+
+    setMigrationTarget(target)
+    expect(() => startMigration({ calibrePath: '/calibre', hydrate: false })).toThrow(
+      'That folder already holds books'
+    )
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('will not start before a folder has been chosen in main', () => {
+    expect(() => startMigration({ calibrePath: '/calibre', hydrate: false })).toThrow(
+      'Choose a folder for the new library first'
+    )
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('uses up the chosen folder when it starts, so a retry chooses again', async () => {
+    await migrate()
+
+    expect(getMigrationTarget()).toBeNull()
+  })
+
+  it('takes a target whose books folder holds only dotfiles', async () => {
+    await fs.mkdir(join(target, 'books'), { recursive: true })
+    await fs.writeFile(join(target, 'books', '.DS_Store'), '')
+
+    const jobId = await migrate()
+
+    expect(getMigrationProgress(jobId)?.phase).toBe('done')
   })
 
   it('leaves the current library’s cache alone until the cutover', async () => {
@@ -137,9 +174,9 @@ describe('the migration', () => {
   })
 
   it('fails when the target’s catalog cannot be written, rather than offering an empty library', async () => {
-    // A file where the folder should be: the write cannot happen
-    rmSync(target, { recursive: true, force: true })
-    await fs.writeFile(target, 'not a folder')
+    // A folder, with something in it, where catalog.json should be: the write
+    // cannot replace it, and the target itself is still an empty library folder
+    await fs.mkdir(join(target, 'catalog.json', 'in-the-way'), { recursive: true })
 
     const jobId = await migrate()
 
@@ -150,8 +187,8 @@ describe('the migration', () => {
     await migrate()
     // The second run fails, so it has no cutover of its own to offer
     const first = target
-    target = join(first, 'blocked')
-    await fs.writeFile(target, 'not a folder')
+    target = join(first, 'second')
+    await fs.mkdir(join(target, 'catalog.json', 'in-the-way'), { recursive: true })
 
     await migrate()
 

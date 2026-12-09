@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { promises as fs } from 'fs'
+import { promises as fs, readdirSync } from 'fs'
 import { extname, join } from 'path'
 import type { Book, BookFormat, ReadStatus } from '@shared/book.types'
 import type {
@@ -20,6 +20,22 @@ const BOOK_EXTENSIONS = new Set(['.epub', '.mobi', '.azw3', '.pdf'])
 
 const jobs = new Map<string, MigrationProgress>()
 let pendingCutoverRoot: string | null = null
+/**
+ * The folder the user chose for the next migration, from main's own dialog
+ * (`ipc/migration.ts`). The renderer only shows it: taking the target from the
+ * renderer let a path from IPC reach a directory read here and the sidecar's
+ * copies (Sonar `tssecurity:S2083`, 2026-12-09). A migration consumes it, so a
+ * retry chooses again.
+ */
+let chosenTarget: string | null = null
+
+export function setMigrationTarget(path: string | null): void {
+  chosenTarget = path
+}
+
+export function getMigrationTarget(): string | null {
+  return chosenTarget
+}
 
 export function getMigrationProgress(jobId: string): MigrationProgress | null {
   return jobs.get(jobId) ?? null
@@ -101,16 +117,49 @@ interface MigratedBookRecord {
 }
 
 /**
+ * A migration copies into a folder that holds no books yet.
+ *
+ * Every book the sidecar copies gets a fresh `uuid4()` folder and the ISBN
+ * dedupe lasts one run, so a second migration into a folder that already has
+ * books copies all of them again beside the first run's, which are on disk but
+ * in no library (a later Rebuild would bring both in). Requiring an empty
+ * `books/` is what makes a failed migration safe to try again: the retry goes
+ * into a new folder, and it also stops a migration into an existing library.
+ * Dotfiles (`.DS_Store`) are not books. A folder with no `books/` at all is
+ * empty. Read synchronously: it is one listing, before any job exists.
+ */
+function assertEmptyTarget(root: string): void {
+  let entries: string[]
+  try {
+    entries = readdirSync(join(root, 'books'))
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw err
+  }
+  if (entries.some((name) => !name.startsWith('.'))) {
+    throw new Error(
+      'That folder already holds books. Choose a new, empty folder for the migrated library.'
+    )
+  }
+}
+
+/**
  * Full migration, orchestrated by the Python sidecar (migrate_library).
  * The sidecar copies files into the target structure and streams progress
  * notifications; the original Calibre library is never modified. On success
- * we bulk-insert the results into the SQLite cache. Cutover to the new
- * library root only happens on explicit confirmCutover().
+ * the target's own catalog is written; the cache and the library root change
+ * only on an explicit confirmCutover().
  */
 export function startMigration(options: MigrationOptions): MigrationJob {
-  if (options.calibrePath === options.targetLibraryRoot) {
+  const target = chosenTarget
+  if (!target) throw new Error('Choose a folder for the new library first')
+  if (options.calibrePath === target) {
     throw new Error('Target library must be a different folder than the Calibre library')
   }
+  assertEmptyTarget(target)
+  // Consumed only by a job that starts: a refusal leaves the choice the wizard
+  // still shows, so pressing Start again refuses again rather than asking anew
+  chosenTarget = null
   // A new migration supersedes one that finished without a cutover: its target
   // is not this one, and "Switch" must not jump to it if this run fails
   pendingCutoverRoot = null
@@ -150,7 +199,7 @@ export function startMigration(options: MigrationOptions): MigrationJob {
         {
           job_id: jobId,
           calibre_path: options.calibrePath,
-          target_root: options.targetLibraryRoot,
+          target_root: target,
           hydrate: options.hydrate
         },
         // Migrating thousands of books takes hours
@@ -164,8 +213,8 @@ export function startMigration(options: MigrationOptions): MigrationJob {
       // The cutover adopts this catalog the way any library switch does.
       // Awaited, not tracked: a target with no catalog would be adopted as an
       // empty library, so a write that fails fails the migration instead.
-      await catalog.replaceCatalog(options.targetLibraryRoot, migratedBooks(result.books))
-      pendingCutoverRoot = options.targetLibraryRoot
+      await catalog.replaceCatalog(target, migratedBooks(result.books))
+      pendingCutoverRoot = target
       progress.phase = 'done'
     } catch (err) {
       progress.phase = 'error'
