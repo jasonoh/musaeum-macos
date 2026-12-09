@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { ThemeTokens } from '@shared/theme.types'
+import { rootColorScheme, rootVars } from '../../../test/helpers/root-css'
 import { applyTokens, hexToChannels, OWNED_CSS_VARS, SHADOW_VARS, tokensToCssVars } from './css'
 
 /**
@@ -12,30 +13,6 @@ import { applyTokens, hexToChannels, OWNED_CSS_VARS, SHADOW_VARS, tokensToCssVar
  * to: the values are asserted as data, and the one case that needs a target
  * passes a stub.
  */
-
-const ROOT_CSS = join(process.cwd(), 'src', 'index.css')
-
-/** `:root`'s custom properties, keyed by name — the same parse slice 1 pins. */
-function rootVars(): Record<string, string> {
-  const css = readFileSync(ROOT_CSS, 'utf8')
-  const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-  if (!block) throw new Error('src/index.css has no :root block')
-  const vars: Record<string, string> = {}
-  for (const m of block[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) vars[m[1]!] = m[2]!.trim()
-  return vars
-}
-
-/**
- * `:root`'s declared scheme — the one thing in that block that is not a custom
- * property, so it is read out of the block rather than out of the var map.
- */
-function rootColorScheme(): string {
-  const css = readFileSync(ROOT_CSS, 'utf8')
-  const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-  const scheme = block?.[1]!.match(/color-scheme\s*:\s*([a-z]+)\s*;/)
-  if (!scheme) throw new Error(':root declares no color-scheme')
-  return scheme[1]!
-}
 
 /** '13 11 9' → '#0d0b09', the inverse of `hexToChannels`. */
 function hexFromChannels(channels: string): string {

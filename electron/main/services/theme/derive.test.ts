@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { AccentSlot, DerivedTokens, DeriveResult, InkStep, ThemeIr } from '@shared/theme.types'
+import { rootVars } from '../../../../test/helpers/root-css'
 import { contrast, hexToRgb, oklabToSrgb, rgbToHex } from './color'
 import { base16ToIr, deriveTheme, loadThemeFile, loadThemeText, parseBase16 } from './index'
 // Imported from the engine's *front door*, not from `@shared/theme.types`: the
@@ -1295,17 +1296,6 @@ describe('AC1.4 — the :root defaults still pin the pre-change palette', () => 
     '--gold-600': '#9c7028'
   }
 
-  function rootVars(): Record<string, string> {
-    const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
-    const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-    if (!block) throw new Error('src/index.css has no :root block')
-    const vars: Record<string, string> = {}
-    for (const m of block[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
-      vars[m[1]!] = m[2]!.trim()
-    }
-    return vars
-  }
-
   const toHex = (channels: string): string =>
     '#' +
     channels
@@ -1400,18 +1390,6 @@ describe('D1 (7a) — the :root status values are the canonical default IR’s d
   const STATUS_NAMES = FAMILIES.flatMap((family) =>
     STEPS.map((step) => `--status-${family}-${step}`)
   )
-
-  /** `:root`'s custom properties, the same parse `store.test.ts`'s D1 block uses. */
-  function rootVars(): Record<string, string> {
-    const css = readFileSync(join(process.cwd(), 'src', 'index.css'), 'utf8')
-    const block = css.match(/:root\s*\{([\s\S]*?)\}/)
-    if (!block) throw new Error('src/index.css has no :root block')
-    const vars: Record<string, string> = {}
-    for (const m of block[1]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
-      vars[m[1]!] = m[2]!.trim()
-    }
-    return vars
-  }
 
   /** A hex color as the channel triplet `:root` stores it in. */
   function asChannels(hex: string): string {
