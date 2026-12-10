@@ -18,6 +18,7 @@ function state(over: Partial<CatalogSyncState>): CatalogSyncState {
     books: null,
     gone: 0,
     unreadable: 0,
+    filesMissing: 0,
     ...over
   }
 }
@@ -111,8 +112,27 @@ describe('the report on gone and unreadable folders', () => {
     ).toBe('Library reloaded — 5 books · 2 folders couldn’t be read — kept as they were')
   })
 
+  it('names books kept with only the formats still there, singular and plural', () => {
+    expect(describeCatalogSync(state({ outcome: 'done', books: 5, filesMissing: 1 })).text).toBe(
+      'Catalog rebuilt — 5 books · 1 book is missing files — showing only the formats still there'
+    )
+    expect(describeCatalogSync(state({ outcome: 'done', books: 5, filesMissing: 2 })).text).toBe(
+      'Catalog rebuilt — 5 books · 2 books are missing files — showing only the formats still there'
+    )
+  })
+
+  it('settling carries the missing-files count of a finished run and drops it otherwise', () => {
+    const report = { gone: 0, unreadable: 0, filesMissing: 3 }
+    expect(settleCatalogSync(null, 'rebuild', 'done', 9, report).filesMissing).toBe(3)
+    expect(settleCatalogSync(null, 'rebuild', 'failed', 9, report).filesMissing).toBe(0)
+  })
+
+  it('a line naming missing files stays until dismissed', () => {
+    expect(settledLineExpires(state({ outcome: 'done', books: 5, filesMissing: 1 }))).toBe(false)
+  })
+
   it('settling carries the report of a finished run and drops it otherwise', () => {
-    const report = { gone: 2, unreadable: 1 }
+    const report = { gone: 2, unreadable: 1, filesMissing: 0 }
     const done = settleCatalogSync(startCatalogSync('rebuild'), 'rebuild', 'done', 9, report)
     expect([done.gone, done.unreadable]).toEqual([2, 1])
 
@@ -138,7 +158,8 @@ describe('the transitions', () => {
       outcome: 'running',
       books: null,
       gone: 0,
-      unreadable: 0
+      unreadable: 0,
+      filesMissing: 0
     })
   })
 
