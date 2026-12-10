@@ -225,6 +225,34 @@ describe('the Reading Queues group (slice 2)', () => {
   })
 })
 
+describe('Send to ‹device› on the shelf menu (slice 4, AC29)', () => {
+  const src = bare(SOURCE)
+  const menu = src.slice(src.indexOf('role="menu"'), src.indexOf('{sendConfirm && ('))
+
+  it('lists one item per connected device, inside the menu, gated like the writes', () => {
+    expect(src).toMatch(/useDeviceStore\(\(s\) => s\.devices\)/)
+    expect(menu).toMatch(/\{devices\.map\(\(device\) => \(/)
+    expect(menu).toMatch(/onClick=\{\(\) => void send\(menu\.shelf, device\)\}/)
+    expect(menu).toMatch(/Send to \{device\.name\}/)
+    const item = menu.slice(menu.indexOf('{devices.map'), menu.indexOf('Send to {device.name}'))
+    expect(item).toMatch(/disabled=\{!online\}/)
+  })
+
+  it('asks before a big send and queues a small one straight away', () => {
+    expect(src).toMatch(
+      /if \(needsConfirm\(plan\)\) setSendConfirm\(plan\)\s*else startShelfSend\(plan\)/
+    )
+  })
+
+  it('names the count and the device in the question, and only Send queues it', () => {
+    const dialog = src.slice(src.indexOf('{sendConfirm && ('), src.indexOf('{confirming && ('))
+    expect(dialog).toMatch(/aria-label=\{confirmQuestion\(sendConfirm\)\}/)
+    expect(dialog).toMatch(/\{confirmQuestion\(sendConfirm\)\}\s*<\/h2>/)
+    expect(dialog.match(/startShelfSend\(/g)).toHaveLength(1)
+    expect(dialog).toMatch(/data-autofocus\s*onClick=\{\(\) => setSendConfirm\(null\)\}/)
+  })
+})
+
 const APP = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8')
 const GRID = readFileSync(
   join(process.cwd(), 'src', 'components', 'library', 'GridView.tsx'),

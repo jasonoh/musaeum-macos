@@ -3,11 +3,19 @@ import type { ShelfKind, ShelfSummary } from '@shared/shelf.types'
 import { useLibraryStore } from '@/stores/library.store'
 import { useNASStore } from '@/stores/nas.store'
 import { useShelvesStore } from '@/stores/shelves.store'
-import { PencilIcon, PlusIcon, QueueIcon, TrashIcon } from '@/components/shared/icons'
+import { useDeviceStore } from '@/stores/device.store'
+import { PencilIcon, PlusIcon, QueueIcon, SendIcon, TrashIcon } from '@/components/shared/icons'
 import { BOOK_DRAG_MIME, dragPayload } from '@/lib/book-drag'
 import { reportShelfFailure } from '@/lib/shelf-feedback'
 import { addToShelf } from '@/lib/shelf-membership'
 import { groupShelves } from '@/lib/queue-order'
+import {
+  confirmQuestion,
+  loadShelfSend,
+  needsConfirm,
+  startShelfSend,
+  type ShelfSendPlan
+} from '@/lib/shelf-send'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 
 /**
@@ -56,11 +64,14 @@ const createKey = (kind: ShelfKind): string => (kind === 'queue' ? 'create-queue
  *
  * Slice 3 landed: the rows are drop targets, and the **+** and the empty-state
  * row create with the dragged books (the drop's ids ride `pending`, so a field
- * abandoned with Escape takes nothing with it — S4). Slice 4 adds *Send to
- * ‹device›* above *Delete Shelf…* and is not stubbed here.
+ * abandoned with Escape takes nothing with it — S4). Slice 4 landed: one *Send
+ * to ‹device›* per connected Kindle sits above *Delete Shelf…*, and a send of
+ * more than `CONFIRM_ABOVE` books asks first (`src/lib/shelf-send.ts`).
  */
 export function ShelfList() {
   const dialogRef = useDialogFocus()
+  const sendDialogRef = useDialogFocus()
+  const devices = useDeviceStore((s) => s.devices)
   const shelves = useShelvesStore((s) => s.shelves)
   const activeShelfId = useLibraryStore((s) => s.activeShelfId)
   const setActiveShelf = useLibraryStore((s) => s.setActiveShelf)
@@ -77,6 +88,14 @@ export function ShelfList() {
     if (menu) menuRef.current?.focus({ preventScroll: true })
   }, [menu])
   const [confirming, setConfirming] = useState<ShelfSummary | null>(null)
+  /** A send big enough to ask about first (AC29): held here until Send or Cancel. */
+  const [sendConfirm, setSendConfirm] = useState<ShelfSendPlan | null>(null)
+  useEffect(() => {
+    if (!sendConfirm) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSendConfirm(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sendConfirm])
   /** The row (or a create control's key) the pointer is over mid-drag; set by dragover, cleared by drop/leave. */
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   /** The books a create control was dropped with: outlives the drag, dies with the field (S4). */
@@ -245,6 +264,15 @@ export function ShelfList() {
     }
   }
 
+  /** Read the shelf, then send it or ask first. The menu closes at once. */
+  const send = async (shelf: ShelfSummary, device: { id: string; name: string }) => {
+    setMenu(null)
+    const plan = await loadShelfSend(shelf, device)
+    if (!plan) return
+    if (needsConfirm(plan)) setSendConfirm(plan)
+    else startShelfSend(plan)
+  }
+
   const { queues, manual } = groupShelves(shelves)
 
   /** The inline name field for a create, in the group of the kind being created. */
@@ -409,7 +437,19 @@ export function ShelfList() {
               <PencilIcon className="h-3.5 w-3.5" />
               Rename
             </button>
-            {/* Slice 4's Send to ‹device› slots in here. */}
+            {devices.map((device) => (
+              <button
+                key={device.id}
+                role="menuitem"
+                disabled={!online}
+                title={online ? undefined : label}
+                onClick={() => void send(menu.shelf, device)}
+                className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:pointer-events-none disabled:opacity-40"
+              >
+                <SendIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Send to {device.name}</span>
+              </button>
+            ))}
             <button
               role="menuitem"
               disabled={!online}
@@ -423,6 +463,49 @@ export function ShelfList() {
               <TrashIcon className="h-3.5 w-3.5" />
               {menu.shelf.kind === 'queue' ? 'Delete Queue…' : 'Delete Shelf…'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {sendConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
+          onClick={() => setSendConfirm(null)}
+        >
+          <div
+            ref={sendDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label={confirmQuestion(sendConfirm)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-ink-700 bg-ink-900 p-5 shadow-cover-lift"
+          >
+            <h2 className="font-display text-lg leading-snug text-parchment">
+              {confirmQuestion(sendConfirm)}
+            </h2>
+            <p className="mt-2 text-[12px] leading-relaxed text-parchment-dim">
+              They copy one at a time, and the queue cannot be cancelled as a whole once it starts.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                data-autofocus
+                onClick={() => setSendConfirm(null)}
+                className="rounded-md border border-ink-600 px-3 py-1.5 text-[13px] text-parchment-dim hover:bg-ink-800 hover:text-parchment"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  startShelfSend(sendConfirm)
+                  setSendConfirm(null)
+                }}
+                className="flex items-center gap-2 rounded-md bg-gold-500/20 px-3 py-1.5 text-[13px] text-gold-300 hover:bg-gold-500/30"
+              >
+                <SendIcon className="h-4 w-4" />
+                Send {sendConfirm.sendable.length}
+              </button>
+            </div>
           </div>
         </div>
       )}

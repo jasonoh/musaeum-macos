@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-10
+
+### Added
+
+- **You can send a whole shelf to your Kindle.** Right-click a shelf or reading queue in the sidebar and choose **Send to ‹your Kindle›**; there is one such item for each Kindle that is plugged in. Books already on the Kindle are skipped, and a message says how many are going and how many were already there, for example _Sending 14 to Kindle · 3 already on it_. A send of more than 25 books asks first, because a long send can't be cancelled all at once once it starts. The item is greyed out while the library is offline.
+
 ## [0.11.2] — 2026-12-10
 
 ### Fixed
