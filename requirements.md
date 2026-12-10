@@ -57,7 +57,6 @@ Musaeum is an Electron desktop application for macOS for managing a personal ebo
    │      book.mobi          ← cached conversions
    │      cover.jpg          │
    │      metadata.json      │
-   │    /exports/            │← temp device staging
    │    /imports/            │← drag-drop landing zone
    └─────────────────────────┘
 ```
@@ -106,7 +105,6 @@ The following architectural decisions are made now to enable a future iOS compan
       cover_full.jpg               ← 600px
       cover_thumb.jpg              ← 200px
       metadata.json                ← source of truth
-  exports/                         ← ephemeral; cleared after transfer
   imports/                         ← drag-drop staging area
 ```
 

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { app } from 'electron'
@@ -110,9 +110,11 @@ describe('checkHealth', () => {
     expect(status.kind).toBe('local')
     expect(getConfig(LIBRARY_KIND_KEY)).toBe('local')
     expect(status.nextRetryMs).toBeNull()
-    for (const dir of ['books', 'imports', 'exports']) {
+    for (const dir of ['books', 'imports']) {
       expect(statSync(join(local, dir)).isDirectory()).toBe(true)
     }
+    // The unused staging folder is no longer made (tasks.md, dropped 2026-12-10)
+    expect(existsSync(join(local, 'exports'))).toBe(false)
   })
 
   it('reports no folder as unconfigured, with no kind', async () => {
