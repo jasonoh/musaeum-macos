@@ -41,7 +41,7 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 
 - **Importing many books at once writes the shared catalog less often.** Every import used to rewrite `catalog.json` at the library root twice per book, once when the book arrived and once when its details were fetched, and on a network drive each rewrite reads and writes the whole file. Writes that pile up while one is in progress are now combined into one, so a drop of 20 books took 17 rewrites instead of 40 in a test with a simulated network delay. A single edit is still written at once.
 
-## [0.9.3] — 2026-12-08
+## [0.9.3] — 2026-12-09
 
 ### Fixed
 
