@@ -32,7 +32,8 @@ export function startCatalogSync(kind: CatalogSyncKind): CatalogSyncState {
     outcome: 'running',
     books: null,
     gone: 0,
-    unreadable: 0
+    unreadable: 0,
+    filesMissing: 0
   }
 }
 
@@ -65,7 +66,11 @@ export function settleCatalogSync(
   fallbackKind: CatalogSyncKind,
   outcome: 'done' | 'canceled' | 'failed',
   books: number | null,
-  report: { gone: number; unreadable: number } = { gone: 0, unreadable: 0 }
+  report: { gone: number; unreadable: number; filesMissing: number } = {
+    gone: 0,
+    unreadable: 0,
+    filesMissing: 0
+  }
 ): CatalogSyncState {
   const done = outcome === 'done'
   return {
@@ -77,20 +82,24 @@ export function settleCatalogSync(
     // the line claim books that were never reloaded
     books: done ? books : null,
     gone: done ? report.gone : 0,
-    unreadable: done ? report.unreadable : 0
+    unreadable: done ? report.unreadable : 0,
+    filesMissing: done ? report.filesMissing : 0
   }
 }
 
 /**
  * Whether a settled line may clear itself after a few seconds. Only a run that
  * finished with nothing to report: a canceled or failed one is a state to act
- * on, and so is a finished one that removed books whose folders were gone or
- * kept books whose folders could not be read — a report that vanishes before
+ * on, and so is a finished one that removed books whose folders were gone,
+ * kept books whose folders could not be read, or kept books with only the
+ * formats whose files are still there — a report that vanishes before
  * it is read is the silent drop it exists to replace
  * (`docs/invariants/nas-and-catalog.md`).
  */
 export function settledLineExpires(sync: CatalogSyncState): boolean {
-  return sync.outcome === 'done' && sync.gone === 0 && sync.unreadable === 0
+  return (
+    sync.outcome === 'done' && sync.gone === 0 && sync.unreadable === 0 && sync.filesMissing === 0
+  )
 }
 
 /**
@@ -148,6 +157,12 @@ export function describeCatalogSync(sync: CatalogSyncState): CatalogSyncLine {
   if (sync.unreadable > 0) {
     report.push(
       `${sync.unreadable} ${sync.unreadable === 1 ? 'folder' : 'folders'} couldn’t be read — kept as ${sync.unreadable === 1 ? 'it was' : 'they were'}`
+    )
+  }
+  if (sync.filesMissing > 0) {
+    // Kept, not removed: the book is still there, offering only what is on disk
+    report.push(
+      `${sync.filesMissing} ${sync.filesMissing === 1 ? 'book is' : 'books are'} missing files — showing only the formats still there`
     )
   }
   const verb = sync.kind === 'rebuild' ? 'Catalog rebuilt' : 'Library reloaded'

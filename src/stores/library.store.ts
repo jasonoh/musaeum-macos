@@ -215,11 +215,15 @@ export const useLibraryStore = create<LibraryState>()(
 
         let outcome: 'done' | 'canceled' | 'failed'
         let books: number | null = null
-        let report = { gone: 0, unreadable: 0 }
+        let report = { gone: 0, unreadable: 0, filesMissing: 0 }
         try {
           const result = await run()
           books = result.books
-          report = { gone: result.gone, unreadable: result.unreadable }
+          report = {
+            gone: result.gone,
+            unreadable: result.unreadable,
+            filesMissing: result.filesMissing
+          }
           outcome = result.canceled ? 'canceled' : 'done'
         } catch (err) {
           console.error(`catalog ${kind} failed:`, err)

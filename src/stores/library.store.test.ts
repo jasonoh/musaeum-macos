@@ -441,6 +441,20 @@ describe('a Refresh that reports gone or unreadable folders', () => {
     expect(useLibraryStore.getState().catalogSync?.outcome).toBe('done')
   })
 
+  it('carries the missing-files count of a Rebuild onto the settled line', async () => {
+    vi.stubGlobal('window', {
+      Musaeum: {
+        library: {
+          rebuildCatalog: () =>
+            Promise.resolve({ books: 4, canceled: false, gone: 0, unreadable: 0, filesMissing: 2 })
+        }
+      }
+    })
+    await useLibraryStore.getState().rebuildCatalog()
+
+    expect(useLibraryStore.getState().catalogSync).toMatchObject({ filesMissing: 2 })
+  })
+
   it('still clears a clean finish by itself', async () => {
     vi.useFakeTimers()
     stubRefresh({ books: 4, canceled: false, gone: 0, unreadable: 0, filesMissing: 0 })

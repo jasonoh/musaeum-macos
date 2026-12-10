@@ -163,6 +163,7 @@ export interface CatalogSyncState {
   /** The settled run's report (`CatalogSyncOutcome`); 0 unless it finished. */
   gone: number
   unreadable: number
+  filesMissing: number
 }
 
 export interface Book {
