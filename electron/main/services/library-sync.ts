@@ -388,7 +388,10 @@ export async function refreshLibrary(): Promise<CatalogSyncOutcome> {
       books: kept.length,
       canceled: false,
       gone: gone.length,
-      unreadable: present ? 0 : books.length
+      unreadable: present ? 0 : books.length,
+      // This path lists books/ and never a book's own folder, so it cannot tell
+      // (the fallback above, a walk, does)
+      filesMissing: 0
     }
   }
   // Reload re-reads shelves.json too (bookshelves D4) — here, after the swap,
@@ -431,7 +434,7 @@ export async function rebuildCatalog(): Promise<CatalogSyncOutcome> {
   // `walked.books` is [] both when the user stopped the walk and when the library
   // has no books — the flag is the only thing that tells them apart, and the walk
   // wrote nothing in the canceled case (catalog.ts)
-  if (rebuildCanceled) return { books: 0, canceled: true, gone: 0, unreadable: 0 }
+  if (rebuildCanceled) return { books: 0, canceled: true, gone: 0, unreadable: 0, filesMissing: 0 }
   adopt(walked.books, root)
   handledRoots.add(root)
   // Bare `false`: the early return above holds whenever the flag is set, so
@@ -440,7 +443,8 @@ export async function rebuildCatalog(): Promise<CatalogSyncOutcome> {
     books: walked.books.length,
     canceled: false,
     gone: walked.gone,
-    unreadable: walked.unreadable
+    unreadable: walked.unreadable,
+    filesMissing: walked.filesMissing
   }
 }
 

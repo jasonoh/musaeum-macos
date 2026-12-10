@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-10
+
+### Fixed
+
+- **Rebuild Catalog no longer offers a format whose file is gone.** If a book's file was deleted or moved out of its folder outside the app, the book kept showing that format after a rebuild, and opening or sending it failed. Rebuild now keeps only the formats it finds a file for in the book's folder. A book whose files are all gone stays in your library with no formats, so you can see it and delete it. If a folder can't be read, the book is left exactly as it was.
+
 ## [0.11.1] — 2026-12-09
 
 ### Fixed
