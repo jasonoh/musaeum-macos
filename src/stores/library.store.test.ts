@@ -433,7 +433,7 @@ describe('a Refresh that reports gone or unreadable folders', () => {
 
   it('carries the report onto the settled line, which outlives the clean-finish timeout', async () => {
     vi.useFakeTimers()
-    stubRefresh({ books: 4, canceled: false, gone: 2, unreadable: 1 })
+    stubRefresh({ books: 4, canceled: false, gone: 2, unreadable: 1, filesMissing: 0 })
     await useLibraryStore.getState().refreshLibrary()
 
     expect(useLibraryStore.getState().catalogSync).toMatchObject({ gone: 2, unreadable: 1 })
@@ -443,7 +443,7 @@ describe('a Refresh that reports gone or unreadable folders', () => {
 
   it('still clears a clean finish by itself', async () => {
     vi.useFakeTimers()
-    stubRefresh({ books: 4, canceled: false, gone: 0, unreadable: 0 })
+    stubRefresh({ books: 4, canceled: false, gone: 0, unreadable: 0, filesMissing: 0 })
     await useLibraryStore.getState().refreshLibrary()
 
     expect(useLibraryStore.getState().catalogSync?.outcome).toBe('done')

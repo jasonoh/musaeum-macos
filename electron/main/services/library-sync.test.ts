@@ -610,7 +610,7 @@ describe('refreshLibrary', () => {
     await writeCatalog(root, [makeBook('a')])
     await bookFolders('a')
     const result = await librarySync.refreshLibrary()
-    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0, filesMissing: 0 })
     expect(getBooks().map((b) => b.id)).toEqual(['a'])
   })
 
@@ -622,7 +622,7 @@ describe('refreshLibrary', () => {
       JSON.stringify({ id: 'uuid-9', title: 'Walked' })
     )
     const result = await librarySync.refreshLibrary()
-    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0, filesMissing: 0 })
     expect(getBooks()[0]?.title).toBe('Walked')
     expect((await readCatalog(root))?.books.length).toBe(1)
   })
@@ -668,7 +668,7 @@ describe('rebuildCatalog', () => {
     const result = await librarySync.rebuildCatalog()
     await librarySync.flushForTests()
 
-    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0 })
+    expect(result).toEqual({ books: 1, canceled: false, gone: 0, unreadable: 0, filesMissing: 0 })
     expect(getBook('rs-rebuild-newer')?.readingState).toEqual(local.readingState)
   })
 
@@ -691,7 +691,7 @@ describe('rebuildCatalog', () => {
     })
     const result = await librarySync.rebuildCatalog().finally(unsubscribe)
 
-    expect(result).toEqual({ books: 0, canceled: true, gone: 0, unreadable: 0 })
+    expect(result).toEqual({ books: 0, canceled: true, gone: 0, unreadable: 0, filesMissing: 0 })
     expect(getBooks().length).toBe(rowsBefore)
     expect(await fs.readFile(join(root, 'catalog.json'), 'utf8')).toBe(rawBefore)
   })
@@ -712,7 +712,8 @@ describe('rebuildCatalog', () => {
       books: 1,
       canceled: false,
       gone: 0,
-      unreadable: 0
+      unreadable: 0,
+      filesMissing: 0
     })
     expect(getBook('ok-1')?.title).toBe('Ok')
   })
@@ -732,6 +733,7 @@ describe('a folder that is gone, and one that cannot be read', () => {
       JSON.stringify({ id, title, formats: ['pdf'] }),
       'utf8'
     )
+    await fs.writeFile(join(root, 'books', id, `${title}.pdf`), 'pdf bytes', 'utf8')
   }
 
   it('Refresh drops a catalog entry whose folder is gone, counts it, and takes it out of catalog.json', async () => {
@@ -743,7 +745,8 @@ describe('a folder that is gone, and one that cannot be read', () => {
         books: 1,
         canceled: false,
         gone: 1,
-        unreadable: 0
+        unreadable: 0,
+        filesMissing: 0
       })
       await librarySync.flushForTests()
       expect(getBooks().map((b) => b.id)).toEqual(['here'])
@@ -762,7 +765,8 @@ describe('a folder that is gone, and one that cannot be read', () => {
         books: 2,
         canceled: false,
         gone: 0,
-        unreadable: 2
+        unreadable: 2,
+        filesMissing: 0
       })
       await librarySync.flushForTests()
       expect(
@@ -785,7 +789,8 @@ describe('a folder that is gone, and one that cannot be read', () => {
       books: 1,
       canceled: false,
       gone: 1,
-      unreadable: 0
+      unreadable: 0,
+      filesMissing: 0
     })
     expect(getBooks().map((b) => b.id)).toEqual(['here'])
     expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['here'])
@@ -808,7 +813,8 @@ describe('a folder that is gone, and one that cannot be read', () => {
         books: 2,
         canceled: false,
         gone: 0,
-        unreadable: 1
+        unreadable: 1,
+        filesMissing: 0
       })
     } finally {
       vi.restoreAllMocks()
@@ -818,6 +824,73 @@ describe('a folder that is gone, and one that cannot be read', () => {
     expect(kept?.formats).toEqual(['epub'])
     expect(kept?.fileSizeBytes).toBe(4096)
     expect((await readCatalog(root))?.books.map((b) => b.id).sort()).toEqual(['here', 'torn'])
+  })
+
+  /**
+   * A folder that keeps its `metadata.json` but has lost book files: the record
+   * still names the formats, the disk no longer holds them. Rebuild reads the
+   * folder anyway (for the size), so it keeps only the formats a file is there
+   * for and counts the book — and never rewrites `metadata.json` itself.
+   */
+  async function writeClaim(id: string, formats: string[]): Promise<string> {
+    await bookFolders(id)
+    const json = JSON.stringify({ id, title: id, formats })
+    await fs.writeFile(join(root, 'books', id, 'metadata.json'), json, 'utf8')
+    return json
+  }
+
+  it('Rebuild keeps only the formats a file is there for, counts the book, and leaves metadata.json alone', async () => {
+    const json = await writeClaim('lost-pdf', ['epub', 'pdf'])
+    // Found by extension, whatever its name or case (invariant 2)
+    await fs.writeFile(join(root, 'books', 'lost-pdf', 'Renamed Since.EPUB'), 'x'.repeat(10))
+
+    expect(await librarySync.rebuildCatalog()).toEqual({
+      books: 1,
+      canceled: false,
+      gone: 0,
+      unreadable: 0,
+      filesMissing: 1
+    })
+    expect(getBook('lost-pdf')?.formats).toEqual(['epub'])
+    expect(getBook('lost-pdf')?.fileSizeBytes).toBe(10)
+    expect((await readCatalog(root))?.books[0]?.formats).toEqual(['epub'])
+    expect(await fs.readFile(join(root, 'books', 'lost-pdf', 'metadata.json'), 'utf8')).toBe(json)
+  })
+
+  it('Rebuild keeps a book that has lost every file, with no formats, and counts it', async () => {
+    await writeClaim('emptied-files', ['pdf'])
+
+    expect(await librarySync.rebuildCatalog()).toEqual({
+      books: 1,
+      canceled: false,
+      gone: 0,
+      unreadable: 0,
+      filesMissing: 1
+    })
+    expect(getBook('emptied-files')?.formats).toEqual([])
+    expect(getBook('emptied-files')?.fileSizeBytes).toBeNull()
+  })
+
+  it('Rebuild keeps the claimed formats when the folder cannot be listed, and does not count it', async () => {
+    await writeClaim('unlisted', ['epub'])
+    const dir = join(root, 'books', 'unlisted')
+    await fs.writeFile(join(dir, 'Unlisted.epub'), 'x')
+    // Search permission without read: metadata.json opens, the listing fails
+    await fs.chmod(dir, 0o311)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(await librarySync.rebuildCatalog()).toEqual({
+        books: 1,
+        canceled: false,
+        gone: 0,
+        unreadable: 0,
+        filesMissing: 0
+      })
+    } finally {
+      vi.restoreAllMocks()
+      await fs.chmod(dir, 0o755)
+    }
+    expect(getBook('unlisted')?.formats).toEqual(['epub'])
   })
 
   it('Rebuild counts a folder with no metadata.json as gone, not unreadable', async () => {
@@ -831,7 +904,8 @@ describe('a folder that is gone, and one that cannot be read', () => {
         books: 1,
         canceled: false,
         gone: 1,
-        unreadable: 0
+        unreadable: 0,
+        filesMissing: 0
       })
     } finally {
       vi.restoreAllMocks()

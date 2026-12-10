@@ -346,8 +346,9 @@ interface MusaeumAPI {
     getFacets(scope?: ShelfScope): Promise<LibraryFacets>  // filter sidebar counts; one shelf's, when scoped
     refreshLibrary(): Promise<CatalogSyncOutcome>  // re-read catalog.json into cache; drops entries whose folder is gone
     rebuildCatalog(): Promise<CatalogSyncOutcome>  // recovery: walk metadata.json files
-    // CatalogSyncOutcome: { books, canceled, gone, unreadable } — gone rows are dropped,
-    // unreadable folders' rows kept as they were (docs/invariants/nas-and-catalog.md)
+    // CatalogSyncOutcome: { books, canceled, gone, unreadable, filesMissing } — gone rows are dropped,
+    // unreadable folders' rows kept as they were, and a Rebuild trims formats whose file is gone
+    // (filesMissing; 0 from a Refresh that did not fall back to the walk) (docs/invariants/nas-and-catalog.md)
   }
   shelves: {                                     // user-made shelves; see docs/invariants/shelves.md
     list(): Promise<ShelfSummary[]>              // alphabetical, case-insensitive

@@ -458,6 +458,7 @@ describe('metadataJsonToBook', () => {
 
   it('tolerates minimal metadata and unknown formats', async () => {
     const dir = await writeBookDir('uuid-2', { id: 'uuid-2', title: 'Bare' })
+    await fs.writeFile(join(dir, 'Bare.epub'), 'x'.repeat(7))
     const book = await metadataJsonToBook(
       { id: 'uuid-2', title: 'Bare', formats: ['epub', 'cbz'] },
       'uuid-2',
@@ -466,7 +467,7 @@ describe('metadataJsonToBook', () => {
     expect(book.author).toBeNull()
     expect(book.formats).toEqual(['epub'])
     expect(book.readStatus).toBe('unread')
-    expect(book.fileSizeBytes).toBeNull()
+    expect(book.fileSizeBytes).toBe(7)
   })
 })
 

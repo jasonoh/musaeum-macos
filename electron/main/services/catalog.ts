@@ -3,7 +3,7 @@ import type { Dirent } from 'fs'
 import { basename, join } from 'path'
 import type { Book, BookFormat, ReadingState, ReadStatus } from '@shared/book.types'
 import { sortableAuthor, sortableTitle } from '@shared/book.types'
-import { computeFileSizeBytes } from './book-files'
+import { readBookFiles } from './book-files'
 import { parseOwnedFields } from './owned-fields'
 
 export const CATALOG_FILENAME = 'catalog.json'
@@ -334,13 +334,23 @@ function toReadingState(raw: MetadataJson['reading_state']): ReadingState | null
   })
 }
 
+/** The formats `metadata.json` claims, less any this app does not know. */
+export function claimedFormats(json: Pick<MetadataJson, 'formats'>): BookFormat[] {
+  return (json.formats ?? []).filter((f): f is BookFormat => VALID_FORMATS.has(f))
+}
+
 export async function metadataJsonToBook(
   json: MetadataJson,
   dirName: string,
   bookDir: string
 ): Promise<Book> {
-  // metadata.json doesn't carry file sizes — sum the book files on disk
-  const fileSizeBytes = await computeFileSizeBytes(bookDir)
+  // metadata.json doesn't carry file sizes — sum the book files on disk. The
+  // same listing says which claimed formats still have a file: one whose file
+  // is gone is left out, so the row does not offer a book it cannot open. A
+  // folder that cannot be listed says nothing, and the claim stands.
+  const onDisk = await readBookFiles(bookDir)
+  const fileSizeBytes = onDisk?.sizeBytes ?? null
+  const claimed = claimedFormats(json)
 
   return {
     id: json.id || dirName,
@@ -363,7 +373,7 @@ export async function metadataJsonToBook(
     seriesTotal: json.series?.total ?? null,
     coverThumbPath: json.cover?.thumb ?? null,
     coverFullPath: json.cover?.full ?? null,
-    formats: (json.formats ?? []).filter((f): f is BookFormat => VALID_FORMATS.has(f)),
+    formats: onDisk ? claimed.filter((f) => onDisk.formats.has(f)) : claimed,
     tags: json.tags ?? [],
     rating: json.rating ?? null,
     dateAdded: json.date_added ?? null,
@@ -417,6 +427,8 @@ export interface RebuildResult {
   gone: number
   /** Folders whose `metadata.json` could not be read or parsed. */
   unreadable: number
+  /** Books whose `metadata.json` claims a format with no file on disk; their formats were trimmed. */
+  filesMissing: number
 }
 
 /**
@@ -432,6 +444,14 @@ export interface RebuildResult {
  * and the row `previous` held for it is **carried forward unchanged** — a read
  * that failed says nothing about the book, so it must not cost the book its
  * place.
+ *
+ * **A book whose files are gone keeps its row and loses those formats.** The
+ * walk lists each folder anyway (for the size), so a format `metadata.json`
+ * claims with no file of its extension left is trimmed from the row, and the
+ * book is counted in `filesMissing`. `metadata.json` is not rewritten here —
+ * the recovery walk only reads the canonical record — but the next write of
+ * that book takes its formats from the row, so the trim lands there too. A
+ * folder that cannot be listed keeps the formats it claims.
  *
  * `isCanceled` is polled once per folder, which is where the walk's whole cost
  * is. On cancel this returns no books **without writing the catalog**: the single
@@ -458,6 +478,8 @@ export async function rebuildFromBookDirs(
   const dirs = entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
   const byId = new Map<string, Book>()
   const unreadable = new Set<string>()
+  // Keyed like `byId`, so a duplicate id's later folder decides this too
+  const trimmed = new Map<string, boolean>()
   let completed = 0
   for (const dir of dirs) {
     if (isCanceled?.()) break
@@ -472,6 +494,7 @@ export async function rebuildFromBookDirs(
         )
       }
       byId.set(book.id, book)
+      trimmed.set(book.id, book.formats.length < claimedFormats(json).length)
     } catch (err) {
       // No metadata.json is a folder with no book in it; anything else is a read
       // that failed, which is not the same thing
@@ -484,7 +507,7 @@ export async function rebuildFromBookDirs(
   // Re-read after the loop as well as inside it: a cancel that arrives while the
   // last folder is being read is still a cancel, and writing the catalog then
   // would be the one outcome the user asked not to have.
-  if (isCanceled?.()) return { books: [], gone: 0, unreadable: 0 }
+  if (isCanceled?.()) return { books: [], gone: 0, unreadable: 0, filesMissing: 0 }
   let gone = 0
   for (const book of previous) {
     if (byId.has(book.id)) continue
@@ -493,5 +516,9 @@ export async function rebuildFromBookDirs(
   }
   const books = [...byId.values()]
   await replaceCatalog(root, books)
-  return { books, gone, unreadable: unreadable.size }
+  const filesMissing = [...trimmed.values()].filter(Boolean).length
+  if (filesMissing > 0) {
+    console.warn(`[catalog] rebuild: ${filesMissing} book(s) are missing files they claim`)
+  }
+  return { books, gone, unreadable: unreadable.size, filesMissing }
 }

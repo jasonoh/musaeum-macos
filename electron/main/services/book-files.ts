@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import { extname, join } from 'path'
+import type { BookFormat } from '@shared/book.types'
 import { sanitizeTitle } from './sanitize'
 
 /** Only format files are named after the book; covers and metadata.json are not. */
@@ -71,15 +72,38 @@ export async function renameToTitle(bookDir: string, title: string): Promise<num
  * fallbacks depending on the call site.
  */
 export async function computeFileSizeBytes(bookDir: string): Promise<number | null> {
+  return (await readBookFiles(bookDir))?.sizeBytes ?? null
+}
+
+/** What one listing of a book's folder says about the files it holds. */
+export interface BookFilesOnDisk {
+  /** The formats a file is there for, found by extension (case aside), never by name. */
+  formats: Set<BookFormat>
+  /** Their summed size, or `null` when there are none. */
+  sizeBytes: number | null
+}
+
+/**
+ * List a book's folder once and report both its formats and their size — the
+ * rebuild walk needs both from the same listing, and over SMB a second
+ * `readdir` per folder is a second pass over the library.
+ *
+ * `null` means _cannot tell_ (the folder could not be listed, or a file could
+ * not be stat'd), never _empty_: a caller must not read it as "no files".
+ */
+export async function readBookFiles(bookDir: string): Promise<BookFilesOnDisk | null> {
   try {
+    const formats = new Set<BookFormat>()
     let total = 0
     for (const entry of await fs.readdir(bookDir)) {
-      if (!BOOK_EXTENSIONS.has(extname(entry).toLowerCase())) continue
+      const ext = extname(entry).toLowerCase()
+      if (!BOOK_EXTENSIONS.has(ext)) continue
       total += (await fs.stat(join(bookDir, entry))).size
+      formats.add(ext.slice(1) as BookFormat)
     }
-    return total > 0 ? total : null
+    return { formats, sizeBytes: total > 0 ? total : null }
   } catch (err) {
-    console.warn(`[files] cannot recompute size for ${bookDir}:`, err)
+    console.warn(`[files] cannot list the files of ${bookDir}:`, err)
     return null
   }
 }
