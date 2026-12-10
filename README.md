@@ -112,7 +112,7 @@ More: [`docs/getting-started.md`](docs/getting-started.md) covers first launch, 
 
 ## 📱 iOS companion
 
-A companion iPhone app lives in [its own repository](https://github.com/jasonoh/musaeum-ios) (SwiftUI over Readium, iOS 18). It browses, searches, filters, downloads and reads the same library, carries reading position back to the Mac, and can send a book into the library from the share sheet. It also scopes the list to a shelf and keeps a reading queue in its own order. It reads a PDF-only book as the Mac's reflowed EPUB, and it can ask the Mac's model about the page you're on.
+A companion iPhone app lives in [its own repository](https://github.com/jasonoh/musaeum-ios) (SwiftUI over Readium, iOS 18). It browses, searches, filters, downloads and reads the same library, carries reading position back to the Mac, and can send a book into the library from the share sheet. It also scopes the list to a shelf and keeps a reading queue in its own order. It reads a PDF-only book as the Mac's reflowed EPUB, or, when the Mac can't lay one out (a scan), as the original PDF page by page; and it can ask the Mac's model about the page you're on.
 
 - **No cloud in between.** The phone talks to your Mac over your tailnet. The server is **off by default**, bound to the tailnet address only, and answers 401 to anything without its bearer token.
 - Switch on **Settings → Phone access**, then enter the URL and token on the phone.
