@@ -4,6 +4,7 @@ import { useUIStore } from '@/stores/ui.store'
 import { TrashIcon } from '@/components/shared/icons'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { removeFromShelf } from '@/lib/shelf-membership'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * The trash entry points' first question while a shelf is open (D9, AC21).
@@ -55,10 +56,7 @@ export function ShelfRemoveDialog() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && requestShelfRemove(null)}
-    >
+    <ModalBackdrop label="Close this dialog" onDismiss={() => !busy && requestShelfRemove(null)}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -95,6 +93,6 @@ export function ShelfRemoveDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

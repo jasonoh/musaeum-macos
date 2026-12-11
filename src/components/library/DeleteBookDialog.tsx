@@ -5,6 +5,7 @@ import { useNASStore } from '@/stores/nas.store'
 import { selectedBookId, useUIStore } from '@/stores/ui.store'
 import { CheckIcon, SpinnerIcon, TrashIcon } from '@/components/shared/icons'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * Confirmation for destructive deletes. Multi-format books get a per-format
@@ -80,10 +81,7 @@ export function DeleteBookDialog() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && requestDelete(null)}
-    >
+    <ModalBackdrop label="Close this dialog" onDismiss={() => !busy && requestDelete(null)}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -172,6 +170,6 @@ export function DeleteBookDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

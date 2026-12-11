@@ -13,6 +13,7 @@ import {
   type BulkEditForm
 } from '@/lib/bulk-edit-form'
 import type { ReadStatus } from '@shared/book.types'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 const STATUSES: { value: ReadStatus; label: string }[] = [
   { value: 'unread', label: 'Unread' },
@@ -88,10 +89,7 @@ export function BulkEditDialog() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && requestBulkEdit(false)}
-    >
+    <ModalBackdrop label="Close the bulk edit" onDismiss={() => !busy && requestBulkEdit(false)}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -235,6 +233,6 @@ export function BulkEditDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

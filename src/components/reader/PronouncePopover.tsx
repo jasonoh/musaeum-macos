@@ -4,6 +4,7 @@ import type { TtsAudio } from '@shared/tts.types'
 import { pcmToFloat32 } from '@/lib/speech-player'
 import { notifyError } from '@/lib/notify'
 import { useReaderStore } from '@/stores/reader.store'
+import { DismissLayer } from '@/components/shared/Backdrop'
 import type { SelectionRect } from './SelectionChip'
 
 /**
@@ -148,7 +149,12 @@ export function PronouncePopover({ word, rect, onClose }: Props) {
     <>
       {/* Click-to-dismiss over the whole reader, transparent: the page stays visible while
           a respelling is being heard, and a click anywhere else puts the popover away. */}
-      <div className="fixed inset-0 z-10" onClick={onClose} onContextMenu={onClose} />
+      <DismissLayer
+        label="Close the pronunciation"
+        dismissOnContextMenu
+        onDismiss={onClose}
+        className="fixed inset-0 z-10"
+      />
       <div
         role="dialog"
         aria-label={`Pronounce “${word}”`}

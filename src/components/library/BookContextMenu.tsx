@@ -24,6 +24,7 @@ import {
   TrashIcon
 } from '@/components/shared/icons'
 import { orderedFormats } from '@shared/book.types'
+import { DismissLayer } from '@/components/shared/Backdrop'
 
 const MARGIN = 8
 
@@ -112,11 +113,13 @@ export function BookContextMenu() {
 
   if (contextMenuScope(book.id, selection) === 'selection') {
     return (
-      <div
-        className="fixed inset-0 z-50"
-        onClick={closeContextMenu}
-        onContextMenu={closeContextMenu}
-      >
+      <div className="fixed inset-0 z-50">
+        <DismissLayer
+          label="Close the menu"
+          dismissOnContextMenu
+          onDismiss={closeContextMenu}
+          className="absolute inset-0"
+        />
         <div
           ref={ref}
           role="menu"
@@ -196,7 +199,13 @@ export function BookContextMenu() {
   const holding = devices.filter((d) => onDevice[d.id]?.includes(book.id))
 
   return (
-    <div className="fixed inset-0 z-50" onClick={closeContextMenu} onContextMenu={closeContextMenu}>
+    <div className="fixed inset-0 z-50">
+      <DismissLayer
+        label="Close the menu"
+        dismissOnContextMenu
+        onDismiss={closeContextMenu}
+        className="absolute inset-0"
+      />
       <div
         ref={ref}
         role="menu"

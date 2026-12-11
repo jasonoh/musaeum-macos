@@ -4,6 +4,7 @@ import { useLibraryStore } from '@/stores/library.store'
 import { useUIStore } from '@/stores/ui.store'
 import { SpinnerIcon, TrashIcon } from '@/components/shared/icons'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * Confirmation for deleting a book's files off a connected device. The book
@@ -47,10 +48,7 @@ export function RemoveFromDeviceDialog() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && requestDeviceRemoval(null)}
-    >
+    <ModalBackdrop label="Close this dialog" onDismiss={() => !busy && requestDeviceRemoval(null)}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -91,6 +89,6 @@ export function RemoveFromDeviceDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

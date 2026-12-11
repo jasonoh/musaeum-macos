@@ -15,6 +15,7 @@ import { useLibraryStore } from '@/stores/library.store'
 import { CheckIcon, EyeIcon, SpinnerIcon } from '@/components/shared/icons'
 import { AI_PROVIDERS, endpointHint, hostOf, matchProvider, providerById } from '@/lib/ai-providers'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * The only way to change `app_config` from the UI. Everything here except the
@@ -394,10 +395,7 @@ export function SettingsModal() {
     : view?.resolved.aiModel.detail
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && close()}
-    >
+    <ModalBackdrop label="Close Settings" onDismiss={() => !busy && close()}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -753,7 +751,7 @@ export function SettingsModal() {
           </div>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }
 
