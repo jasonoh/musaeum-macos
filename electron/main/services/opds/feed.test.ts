@@ -338,6 +338,12 @@ describe('acquisition entries', () => {
     expect(xml).toContain('<summary type="text">Desc</summary>')
   })
 
+  it('names a co-authored book as one author element holding the joined string (AC24)', () => {
+    const xml = feedOf([{ ...makeBook('a', 'T'), author: 'Neil Gaiman & Terry Pratchett' }])
+    expect(xml.match(/<author>/g)).toHaveLength(2) // the feed's own, and the book's one
+    expect(xml).toContain('<author><name>Neil Gaiman &amp; Terry Pratchett</name></author>')
+  })
+
   it('missing author, publisher, description, language, dates and a null seriesIndex produce no empty elements', () => {
     const xml = feedOf([{ ...makeBook('a'), seriesName: 'S', seriesIndex: null }])
     const entry = xml.split('<entry>')[1]

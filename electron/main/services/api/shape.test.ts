@@ -452,6 +452,21 @@ describe('what the wire does not carry (D10)', () => {
     // …and the never-opened distinction survives as nulls rather than as zeros
     expect(empty.reading).toEqual({ status: 'unread', percent: null, updatedAt: null })
   })
+
+  it('carries a co-authored book as one joined author string, with the same field list (AC24)', () => {
+    // Multi-author editing (2026-12-10 design, D11) changes no wire byte: the
+    // list is an editor view over the one string, never an `authors` member
+    const co = bookPayload(
+      {
+        ...makeBook('co'),
+        author: 'Neil Gaiman & Terry Pratchett',
+        authorSort: 'Gaiman, Neil & Pratchett, Terry'
+      },
+      []
+    )
+    expect(co.author).toBe('Neil Gaiman & Terry Pratchett')
+    expect(keyPaths(co).sort()).toEqual(keyPaths(PAYLOADS.book).sort())
+  })
 })
 
 describe('the read path does not touch the NAS (AC16)', () => {

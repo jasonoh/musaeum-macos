@@ -1,5 +1,5 @@
 import type { Book } from '@shared/book.types'
-import { sortableAuthor, sortableTitle } from '@shared/book.types'
+import { legacySortableAuthor, sortableAuthor, sortableTitle } from '@shared/book.types'
 
 /**
  * The metadata editor's form model: a book as strings, the strings back to
@@ -51,9 +51,13 @@ export const EMPTY_FORM: FormState = {
  * starts blank — the placeholder tracks the title/author being typed and the
  * save re-derives it. Renaming a book therefore fixes its sort key instead of
  * stranding the old one. A genuinely custom key is shown and left alone.
+ *
+ * The author key also accepts the pre-multi-author derivation
+ * (`legacySortableAuthor`), so a co-authored book stored under the old key
+ * opens blank, re-sorts when its authors are edited, and is not a phantom edit.
  */
-function customOnly(stored: string | null, derived: string | null): string {
-  return stored && stored !== derived ? stored : ''
+function customOnly(stored: string | null, ...derived: (string | null)[]): string {
+  return stored && !derived.includes(stored) ? stored : ''
 }
 
 export function toForm(book: Book): FormState {
@@ -61,7 +65,11 @@ export function toForm(book: Book): FormState {
     title: book.title,
     sortTitle: customOnly(book.sortTitle, sortableTitle(book.title)),
     author: book.author ?? '',
-    authorSort: customOnly(book.authorSort, sortableAuthor(book.author)),
+    authorSort: customOnly(
+      book.authorSort,
+      sortableAuthor(book.author),
+      legacySortableAuthor(book.author)
+    ),
     seriesName: book.seriesName ?? '',
     seriesIndex: book.seriesIndex == null ? '' : String(book.seriesIndex),
     seriesTotal: book.seriesTotal == null ? '' : String(book.seriesTotal),
