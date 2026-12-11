@@ -5,7 +5,7 @@ import { rmSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AI_CONFIG_KEYS, getStatus } from '../ai'
+import { AI_CONFIG_KEYS, getStatus, type AskSink } from '../ai'
 import { closeDb, setConfig } from '../db'
 import {
   ASK_SECTION_TEXT_MAX_CHARS,
@@ -28,6 +28,46 @@ import {
  * is a failure here rather than a silent one on the phone.
  */
 
+/**
+ * `../ai` is the real module with two seams. `ask` records what reaches the
+ * relay's sink, so a case can wait for a late terminal it then proves was not
+ * forwarded. `cancel` can be held: in practice every hang-up reaches the sink
+ * as `done('canceled')`, which hides `runAsk`'s `hungUp` guards, and holding it
+ * lets the upstream finish on its own after the phone has gone — the race those
+ * guards exist for. With `holdCancel` off both are pass-throughs.
+ */
+const relay = vi.hoisted(() => ({ holdCancel: false, delivered: [] as string[] }))
+
+vi.mock('../ai', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../ai')>()
+  return {
+    ...real,
+    cancel: (requestId: string) => (relay.holdCancel ? false : real.cancel(requestId)),
+    ask: (
+      request: Parameters<typeof real.ask>[0],
+      options: Parameters<typeof real.ask>[1] = {}
+    ) => {
+      const sink = options.sink
+      if (!sink) return real.ask(request, options)
+      const recorded: AskSink = {
+        chunk: (delta) => {
+          relay.delivered.push('chunk')
+          sink.chunk(delta)
+        },
+        done: (reason) => {
+          relay.delivered.push(`done:${reason}`)
+          sink.done(reason)
+        },
+        error: (message) => {
+          relay.delivered.push('error')
+          sink.error(message)
+        }
+      }
+      return real.ask(request, { ...options, sink: recorded })
+    }
+  }
+})
+
 interface Seen {
   event: AskEventName
   data: Record<string, unknown>
@@ -48,6 +88,8 @@ beforeEach(() => {
   }
   servers = []
   seen = []
+  relay.holdCancel = false
+  relay.delivered = []
 })
 
 afterEach(async () => {
@@ -122,13 +164,14 @@ function request(overrides: Partial<AskWireRequest> = {}): AskWireRequest {
   }
 }
 
-function run(req: AskWireRequest, signal?: AbortSignal) {
+function run(req: AskWireRequest, signal?: AbortSignal, idleTimeoutMs?: number) {
   return runAsk({
     request: req,
     book: { title: 'A Tale of Two Cities', author: 'Charles Dickens' },
     status: getStatus(),
     emit: (event, data) => seen.push({ event, data: data as Record<string, unknown> }),
-    signal
+    signal,
+    idleTimeoutMs
   })
 }
 
@@ -438,5 +481,75 @@ describe('runAsk — hanging up', () => {
 
     expect(seen).toEqual([])
     expect(stub.bodies).toHaveLength(0)
+  })
+})
+
+describe('runAsk — a terminal that arrives after the hang-up', () => {
+  /** Streams one delta, hangs up with the cancel held, and hands back the open upstream. */
+  async function hangUpMidStream(): Promise<{ upstream: ServerResponse; before: number }> {
+    let upstream: ServerResponse | undefined
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(sse('one'))
+      upstream = res
+    })
+    configure(stub)
+    relay.holdCancel = true
+    const controller = new AbortController()
+
+    const finished = run(request(), controller.signal)
+    await vi.waitFor(() => expect(names()).toContain('delta'))
+    controller.abort()
+    await finished
+    return { upstream: upstream!, before: seen.length }
+  }
+
+  it('forwards no delta the model sends after the phone hung up', async () => {
+    const { upstream, before } = await hangUpMidStream()
+    upstream.write(sse('late'))
+    upstream.end('data: [DONE]\n\n')
+
+    await vi.waitFor(() => expect(relay.delivered).toContain('done:stop'))
+    expect(relay.delivered.filter((d) => d === 'chunk')).toHaveLength(2)
+    expect(seen.slice(before).map((s) => s.event)).not.toContain('delta')
+  })
+
+  it('forwards no done when the stream ends after the phone hung up', async () => {
+    const { upstream, before } = await hangUpMidStream()
+    upstream.end('data: [DONE]\n\n')
+
+    await vi.waitFor(() => expect(relay.delivered).toContain('done:stop'))
+    expect(seen.slice(before).map((s) => s.event)).not.toContain('done')
+  })
+
+  it('forwards no error when the upstream fails after the phone hung up', async () => {
+    const { upstream, before } = await hangUpMidStream()
+    upstream.destroy()
+
+    await vi.waitFor(() => expect(relay.delivered).toContain('error'))
+    expect(seen.slice(before).map((s) => s.event)).not.toContain('error')
+  })
+})
+
+describe('runAsk — the idle deadline', () => {
+  it('ends a stalled stream with a timeout at the deadline it is given', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(sse('one'))
+    })
+    configure(stub)
+
+    // The service's own default is two minutes; a run still open at 2 s did not
+    // receive the 80 ms it was given.
+    let timer: NodeJS.Timeout | undefined
+    const outcome = await Promise.race([
+      run(request(), undefined, 80).then(() => 'settled'),
+      new Promise<string>((resolve) => (timer = setTimeout(() => resolve('still open'), 2000)))
+    ])
+    clearTimeout(timer)
+
+    expect(outcome).toBe('settled')
+    expect(names()).toEqual(['disclosure', 'delta', 'done'])
+    expect(seen.at(-1)!.data).toEqual({ reason: 'timeout' })
   })
 })
