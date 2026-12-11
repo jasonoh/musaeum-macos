@@ -164,8 +164,14 @@ async function isMounted(root: string): Promise<boolean> {
   }
 }
 
+/**
+ * The two folders the app uses. `exports/` used to be created here too, as the
+ * original spec's device staging area, but nothing ever staged through it: a
+ * send converts and copies without a stop on the share. Dropped 2026-12-10 (the
+ * owner's call). An existing `exports/` is left where it is, never removed.
+ */
 async function ensureLibraryDirs(root: string): Promise<void> {
-  for (const dir of ['books', 'imports', 'exports']) {
+  for (const dir of ['books', 'imports']) {
     await fs.mkdir(join(root, dir), { recursive: true })
   }
 }

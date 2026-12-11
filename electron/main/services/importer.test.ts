@@ -680,7 +680,7 @@ describe('the import duplicate gate', () => {
     })
     await nas.setLibraryRoot(root)
     await writeCatalog(root, [])
-    // setLibraryRoot's health check creates books/ imports/ exports/
+    // setLibraryRoot's health check creates books/ and imports/
     inbox = join(root, 'imports')
     scriptSidecar(null)
   })

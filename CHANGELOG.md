@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-10
+
+### Changed
+
+- **A new library folder no longer gets an empty `exports` folder.** Musaeum used to create `books`, `imports` and `exports` in your library folder, but nothing ever used `exports`. Now it creates only the first two. An `exports` folder that's already there is left as it is; you can delete it yourself if it's empty.
+
 ## [0.12.0] — 2026-12-10
 
 ### Added
