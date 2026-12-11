@@ -335,7 +335,7 @@ app.on(
     },
     flush: () => readingState.flushPendingBeforeQuit(),
     teardown: () => {
-      sidecar.stop()
+      sidecar.shutdown()
       sealDb()
     },
     quit: () => app.quit()
