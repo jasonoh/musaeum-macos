@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useLibraryStore } from '@/stores/library.store'
 import { useNASStore } from '@/stores/nas.store'
@@ -75,5 +75,41 @@ describe('BookEditor blocked-save notice', () => {
     expect(screen.getByText(SAVE)).toBeTruthy()
     expect(screen.queryByText(DELETE)).toBeNull()
     expect(screen.queryByText(ACT)).toBeNull()
+  })
+})
+
+describe('BookEditor author list', () => {
+  // Keyed the current way: the legacy key's handling is `book-form`'s own case
+  const pair = 'Neil Gaiman & Terry Pratchett'
+  beforeEach(() => {
+    library.updateBook.mockReset()
+    library.updateBook.mockResolvedValue(undefined)
+    useLibraryStore.setState({
+      books: [
+        {
+          ...makeBook('b1', 'Good Omens'),
+          author: pair,
+          authorSort: 'Gaiman, Neil & Pratchett, Terry'
+        }
+      ],
+      load: vi.fn(async () => {})
+    })
+    mount(nasStatus('connected'))
+  })
+
+  it('sends the reordered author, with its re-derived key, on a ⌘↵ save (AC23)', () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Move author 2 up' }))
+    fireEvent.keyDown(window, { key: 'Enter', metaKey: true })
+    expect(library.updateBook).toHaveBeenCalledWith('b1', {
+      author: 'Terry Pratchett & Neil Gaiman',
+      authorSort: 'Pratchett, Terry & Gaiman, Neil'
+    })
+  })
+
+  it('disables Save and ignores ⌘↵ while a name would be read as two (AC21)', () => {
+    fireEvent.change(screen.getByLabelText('Author 1'), { target: { value: 'Barnes & Noble' } })
+    expect(save().disabled).toBe(true)
+    fireEvent.keyDown(window, { key: 'Enter', metaKey: true })
+    expect(library.updateBook).not.toHaveBeenCalled()
   })
 })

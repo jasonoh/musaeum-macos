@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/stores/library.store'
 import { useNASStore } from '@/stores/nas.store'
 import { useUIStore } from '@/stores/ui.store'
 import { LockIcon, SpinnerIcon } from '@/components/shared/icons'
+import { AuthorsField } from './AuthorsField'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { EMPTY_FORM, editsSince, toForm, type FormState } from '@/lib/book-form'
 
@@ -47,6 +48,8 @@ export function BookEditor() {
   const [opened] = useState<Book | null>(() => books.find((x) => x.id === bookId) ?? null)
   const [form, setForm] = useState<FormState>(() => (opened ? toForm(opened) : EMPTY_FORM))
   const [busy, setBusy] = useState(false)
+  // Reported by the author list; a name "Barnes & Noble" would be read back as two
+  const [authorsValid, setAuthorsValid] = useState(true)
   const [error, setError] = useState<string | null>(null)
   /**
    * The fields this book's fetches must not replace. Read when the panel opens
@@ -93,7 +96,7 @@ export function BookEditor() {
   }
 
   const save = async () => {
-    if (!book || !opened) return
+    if (!book || !opened || !authorsValid) return
     const updates = editsSince(opened, form)
     if (!Object.keys(updates).length) {
       close()
@@ -187,12 +190,15 @@ export function BookEditor() {
               onChange={set('sortTitle')}
               placeholder={sortableTitle(form.title.trim() || book.title)}
             />
-            <Field
-              label="Author"
+            <AuthorsField
               value={form.author}
               onChange={set('author')}
-              overridden={overriddenFor('author')}
-              onReleaseOverride={releaseOverride}
+              onValidityChange={setAuthorsValid}
+              chip={
+                overriddenFor('author') && (
+                  <OverrideChip field={overriddenFor('author')!} onRelease={releaseOverride} />
+                )
+              }
             />
             <Field
               label="Author sort"
@@ -312,7 +318,7 @@ export function BookEditor() {
               Cancel
             </button>
             <button
-              disabled={busy || !online || titleMissing}
+              disabled={busy || !online || titleMissing || !authorsValid}
               onClick={() => void save()}
               className="flex items-center gap-2 rounded-md bg-gold-500 px-3 py-1.5 text-[13px] font-semibold text-ink-950 hover:bg-gold-400 disabled:opacity-40"
             >

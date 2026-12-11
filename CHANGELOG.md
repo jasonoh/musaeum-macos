@@ -4,6 +4,10 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 
 ## [Unreleased] — 2026-12-11
 
+### Added
+
+- **You can give a book several authors in its editor.** The Author field is now a list: add a name, remove one, or move it up or down, and press Return in a name to start the next. Pasting _Neil Gaiman & Terry Pratchett_ fills two names at once. A name that would be read as two, such as _Barnes & Noble_, is pointed out and can't be saved as one author. Books with several authors also re-sort under the first author's surname when you edit them.
+
 ### Changed
 
 - **A book with more than one author sorts under the first author's surname.** A book by _Neil Gaiman & Terry Pratchett_ now files under G, with the second author breaking ties, instead of under N. Books already listed with several authors keep their old place until you next edit their authors.

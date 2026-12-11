@@ -46,6 +46,25 @@ describe('editsSince', () => {
   })
 })
 
+describe('author sort in the form (AC22)', () => {
+  const pair = 'Neil Gaiman & Terry Pratchett'
+  const legacy = { ...makeBook('b2', 'Good Omens'), author: pair, authorSort: pair }
+
+  it('opens a legacy-derived key blank, sends nothing untouched, and re-derives it per name when the author changes', () => {
+    expect(toForm(legacy).authorSort).toBe('')
+    expect(editsSince(legacy, toForm(legacy))).toEqual({})
+    const form = { ...toForm(legacy), author: 'Terry Pratchett & Neil Gaiman' }
+    expect(editsSince(legacy, form).authorSort).toBe('Pratchett, Terry & Gaiman, Neil')
+  })
+
+  it('shows a genuinely custom key and leaves it alone when the author changes', () => {
+    const custom = { ...legacy, authorSort: 'Custom' }
+    const form = { ...toForm(custom), author: 'Neil Gaiman' }
+    expect(form.authorSort).toBe('Custom')
+    expect(editsSince(custom, form)).not.toHaveProperty('authorSort')
+  })
+})
+
 // The component has no DOM harness (vitest here is Node), so which book the
 // save is measured against is decided by reading the source, as the theme
 // suite does. The helper above is the logic; this pins that the panel uses it
