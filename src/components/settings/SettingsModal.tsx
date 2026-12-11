@@ -9,6 +9,7 @@ import type {
 import { useNASStore } from '@/stores/nas.store'
 import { useUIStore } from '@/stores/ui.store'
 import { AppearanceSection } from './AppearanceSection'
+import { MetadataEngineRow } from './MetadataEngineRow'
 import { OpdsSection } from './OpdsSection'
 import { RestApiSection } from './RestApiSection'
 import { useLibraryStore } from '@/stores/library.store'
@@ -679,6 +680,7 @@ export function SettingsModal() {
                 fallbackNote="Auto-detected — the sidecar venv, or the newest Python 3 on PATH"
                 missingNote="No Python 3.11+ found — metadata hydration is disabled"
               />
+              <MetadataEngineRow />
             </Section>
 
             {/* The phone API's row, last because it is the newest surface and the

@@ -94,7 +94,8 @@ const api: MusaeumAPI = {
     save: (updates) => invoke('settings:save', updates),
     testGoogleBooksKey: (request) => invoke('settings:testGoogleBooksKey', request),
     chooseExecutable: (kind) => invoke('settings:chooseExecutable', kind),
-    getPythonEnv: () => invoke('settings:getPythonEnv')
+    getPythonEnv: () => invoke('settings:getPythonEnv'),
+    setUpPythonEnv: () => invoke('settings:setUpPythonEnv')
   },
   migration: {
     scanCalibreLibrary: (path) => invoke('migration:scanCalibreLibrary', path),
