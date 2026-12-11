@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { TITLEBAR_STRIP_HEIGHT } from '@shared/window-chrome'
 import type { ReaderPageTheme } from '@/lib/theme/reader-palette'
 import { PREF_RANGES, THEME_OPTIONS, TYPEFACE_OPTIONS, useReaderStore } from '@/stores/reader.store'
+import { DismissLayer } from '@/components/shared/Backdrop'
 
 /**
  * Where the panel floats: just under the reader's titlebar strip, keeping the
@@ -28,7 +29,13 @@ export function ReaderPrefsPopover({ onClose }: { onClose: () => void }) {
   const setPrefs = useReaderStore((s) => s.setPrefs)
 
   return (
-    <div className="fixed inset-0 z-10" onClick={onClose} onContextMenu={onClose}>
+    <div className="fixed inset-0 z-10">
+      <DismissLayer
+        label="Close Typography"
+        dismissOnContextMenu
+        onDismiss={onClose}
+        className="absolute inset-0"
+      />
       <div
         role="dialog"
         aria-label="Typography"

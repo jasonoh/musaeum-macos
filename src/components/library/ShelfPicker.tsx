@@ -7,6 +7,7 @@ import { CheckIcon, PlusIcon, SpinnerIcon } from '@/components/shared/icons'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { addToShelf, removeFromShelf } from '@/lib/shelf-membership'
 import { reportShelfFailure } from '@/lib/shelf-feedback'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * *Add to Shelf…* (D9, AC19) — a dialog rather than a flyout submenu (R2), so
@@ -86,10 +87,7 @@ export function ShelfPicker() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => requestShelfPicker(null)}
-    >
+    <ModalBackdrop label="Close the shelf picker" onDismiss={() => requestShelfPicker(null)}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -170,6 +168,6 @@ export function ShelfPicker() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

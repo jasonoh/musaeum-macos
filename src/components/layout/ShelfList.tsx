@@ -17,6 +17,7 @@ import {
   type ShelfSendPlan
 } from '@/lib/shelf-send'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
+import { DismissLayer, ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * Which row's name is being typed. Local: it is about this column, not the app.
@@ -414,11 +415,13 @@ export function ShelfList() {
       {manual.map(renderRow)}
 
       {menu && (
-        <div
-          className="fixed inset-0 z-50"
-          onClick={() => setMenu(null)}
-          onContextMenu={() => setMenu(null)}
-        >
+        <div className="fixed inset-0 z-50">
+          <DismissLayer
+            label="Close the menu"
+            dismissOnContextMenu
+            onDismiss={() => setMenu(null)}
+            className="absolute inset-0"
+          />
           <div
             ref={menuRef}
             role="menu"
@@ -468,10 +471,7 @@ export function ShelfList() {
       )}
 
       {sendConfirm && (
-        <div
-          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-          onClick={() => setSendConfirm(null)}
-        >
+        <ModalBackdrop label="Close this dialog" onDismiss={() => setSendConfirm(null)}>
           <div
             ref={sendDialogRef}
             tabIndex={-1}
@@ -507,14 +507,11 @@ export function ShelfList() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {confirming && (
-        <div
-          className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-          onClick={() => setConfirming(null)}
-        >
+        <ModalBackdrop label="Close this dialog" onDismiss={() => setConfirming(null)}>
           <div
             ref={dialogRef}
             tabIndex={-1}
@@ -547,7 +544,7 @@ export function ShelfList() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
     </div>
   )

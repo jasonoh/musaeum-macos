@@ -10,6 +10,7 @@ import { LockIcon, SpinnerIcon } from '@/components/shared/icons'
 import { AuthorsField } from './AuthorsField'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { EMPTY_FORM, editsSince, toForm, type FormState } from '@/lib/book-form'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * Direct metadata editing — the manual counterpart to hydration, for the cases
@@ -136,10 +137,7 @@ export function BookEditor() {
   const titleMissing = !form.title.trim()
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && close()}
-    >
+    <ModalBackdrop label="Close the editor" onDismiss={() => !busy && close()}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -328,7 +326,7 @@ export function BookEditor() {
           </div>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }
 

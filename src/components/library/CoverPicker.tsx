@@ -23,6 +23,7 @@ import {
   SearchIcon,
   SpinnerIcon
 } from '@/components/shared/icons'
+import { ModalBackdrop } from '@/components/shared/Backdrop'
 
 /**
  * Choosing which jacket a book wears.
@@ -456,10 +457,7 @@ export function CoverPicker() {
   if (!book) return null
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-scrim/80 p-8 backdrop-blur-xs"
-      onClick={() => !busy && !uploading && close()}
-    >
+    <ModalBackdrop label="Close the cover picker" onDismiss={() => !busy && !uploading && close()}>
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -655,6 +653,6 @@ export function CoverPicker() {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   )
 }

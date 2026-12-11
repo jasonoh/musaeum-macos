@@ -16,6 +16,7 @@ import { importBooksFromDialog } from '@/lib/add-books'
 import { shelfSortOptions } from '@/lib/queue-order'
 import type { BookSort, SortField } from '@shared/book.types'
 import { sortLabel } from '@shared/book.types'
+import { DismissLayer } from '@/components/shared/Backdrop'
 
 /** Curated shortcuts; labels come from the shared map so both sort UIs agree. */
 const SORT_OPTIONS: BookSort[] = [
@@ -79,7 +80,11 @@ function AddBooksControl() {
         <>
           {/* Click anywhere else to dismiss — the same shape the book context
               menu uses, so one habit covers both menus */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <DismissLayer
+            label="Close the menu"
+            onDismiss={() => setOpen(false)}
+            className="fixed inset-0 z-40"
+          />
           <div
             role="menu"
             aria-label="Add Books"

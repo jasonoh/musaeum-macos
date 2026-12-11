@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Fixed
+
+- **Selecting text in a dialog no longer closes it.** If you dragged to select text in a field and let go outside the dialog, over the dimmed background, the dialog took that as a click outside and closed. In the metadata editor that threw away any changes you hadn't saved. Now only a click that starts and ends on the background closes a dialog, and this works the same way in every dialog in the app.
+
 ## [0.14.2] — 2026-12-11
 
 ### Fixed

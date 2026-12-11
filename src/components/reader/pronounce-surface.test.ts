@@ -133,7 +133,9 @@ describe('the popover (AC25)', () => {
   it('floats like the chip: fixed, no-drag, at the selection’s own rect, click-to-dismiss', () => {
     expect(POPOVER).toMatch(/className="app-no-drag fixed/)
     expect(POPOVER).toContain('rect.top + rect.height + GAP')
-    expect(POPOVER).toMatch(/<div className="fixed inset-0 z-10" onClick=\{onClose\}/)
+    expect(POPOVER).toMatch(
+      /<DismissLayer[^>]*onDismiss=\{onClose\}[^>]*className="fixed inset-0 z-10"/
+    )
   })
 
   it('reports a refusal on the app’s toast surface rather than swallowing it', () => {
