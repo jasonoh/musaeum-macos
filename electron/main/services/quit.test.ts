@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBeforeQuitHandler } from './quit'
 
-/** Enough microtask turns for the handler's chain to reach `quit()`. */
+/**
+ * Enough microtask turns for the handler's chain to settle, and then one task:
+ * `quit()` is deliberately scheduled as a task, not run in the chain.
+ */
 async function settle() {
-  for (let i = 0; i < 6; i++) await Promise.resolve()
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 function makeEvent() {
@@ -177,5 +181,38 @@ describe('createBeforeQuitHandler', () => {
     } finally {
       errorSpy.mockRestore()
     }
+  })
+
+  /**
+   * Electron's `Browser::Quit()`, modelled: `is_quitting_ = HandleBeforeQuit()`.
+   * Started from a native task (SIGTERM), Node drains microtasks when the
+   * `before-quit` emit returns — before the assignment lands. Called from JS
+   * (the handshake's own `quit()`), nothing drains and the assignment is
+   * immediate. Measured live 2026-12-11: a `quit()` inside that drain is
+   * overwritten, and the app stays up with no windows.
+   */
+  it('finishes a quit that Electron started from a native task (SIGTERM)', async () => {
+    let isQuitting = false
+    const teardown = vi.fn()
+    const handler = createBeforeQuitHandler({
+      quiesce: vi.fn(),
+      flush: () => Promise.resolve(),
+      teardown,
+      quit: () => {
+        if (isQuitting) return
+        const event = makeEvent()
+        handler(event)
+        isQuitting = event.preventDefault.mock.calls.length === 0
+      }
+    })
+
+    const signalled = makeEvent()
+    handler(signalled)
+    for (let i = 0; i < 20; i++) await Promise.resolve() // the drain inside Quit()
+    isQuitting = signalled.preventDefault.mock.calls.length === 0
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(isQuitting).toBe(true)
+    expect(teardown).toHaveBeenCalledTimes(1)
   })
 })

@@ -21,6 +21,19 @@
  * that throws synchronously is a rejection like any other. Without the hop,
  * that throw escaped with `flushing` already true and `flushed` still false —
  * and every later ⌘Q took the early return, so the app could never quit.
+ *
+ * **The second quit() waits for a task.** Electron's `Browser::Quit()` is
+ * `is_quitting_ = HandleBeforeQuit()`, and when the quit starts from a native
+ * task — SIGTERM, SIGINT, SIGHUP, or anything else that does not begin in JS
+ * — Node drains the microtask queue when the `before-quit` emit returns,
+ * which is *inside* that assignment. A flush that settles at once (nothing
+ * pending) used to run this chain to `quit()` right there: the inner call set
+ * `is_quitting_` and closed the windows, then the outer call stored its own
+ * answer over it (`false`, the first event having been prevented), so the
+ * closed window raised `window-all-closed` instead of `will-quit` and the app
+ * stayed running with no windows. Measured 2026-12-11 with `kill -TERM` on
+ * the main process, on Electron 44.12.1 and 45.7.0 alike; a `setTimeout`
+ * lands after the outer call has returned.
  */
 
 export interface QuitFlushDeps {
@@ -54,7 +67,8 @@ export function createBeforeQuitHandler(deps: QuitFlushDeps): (event: Preventabl
         .catch((err) => console.error('[quit] flush failed:', err))
         .finally(() => {
           flushed = true
-          deps.quit()
+          // A task, not a microtask: see "The second quit() waits for a task" above
+          setTimeout(() => deps.quit(), 0)
         })
       return
     }
