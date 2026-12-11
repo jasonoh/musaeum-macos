@@ -343,6 +343,8 @@ interface MusaeumAPI {
     deleteBook(id: string): Promise<void>
     deleteFormats(id: string, formats: BookFormat[]): Promise<{ bookDeleted: boolean }>
     deleteBooks(ids: string[]): Promise<BulkDeleteResult>  // batched; partial-tolerant
+    bulkEdit(ids: string[], ops: BulkEditOps): Promise<void> // starts a background job (add/remove tags, series, read status); progress on bulkEditProgress; refused offline or while a bulk edit/refresh runs
+    cancelBulkEdit(): Promise<void> // stops after the book in flight
     getFacets(scope?: ShelfScope): Promise<LibraryFacets>  // filter sidebar counts; one shelf's, when scoped
     refreshLibrary(): Promise<CatalogSyncOutcome>  // re-read catalog.json into cache; drops entries whose folder is gone
     rebuildCatalog(): Promise<CatalogSyncOutcome>  // recovery: walk metadata.json files
@@ -446,6 +448,7 @@ interface MusaeumAPI {
     libraryChanged(cb): Unsubscribe              // any book data changed → reload
     catalogRebuildProgress(cb): Unsubscribe      // {completed, total} during rebuild
     bulkHydrateProgress(cb): Unsubscribe         // bulk re-hydrate; running:false ends it
+    bulkEditProgress(cb): Unsubscribe // bulk edit; BulkEditProgress, running:false ends it
     menuCommand(cb): Unsubscribe                 // native menu → UI action
     pythonEnvProgress(cb): Unsubscribe           // first-run venv bootstrap
     themeChanged(cb): Unsubscribe                // the active theme changed (slice 3)
