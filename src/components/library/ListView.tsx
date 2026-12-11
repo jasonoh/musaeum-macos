@@ -277,7 +277,10 @@ function ariaSort(active: boolean, direction: 'asc' | 'desc'): 'ascending' | 'de
 function Spacer({ height }: { height: number }) {
   if (height <= 0) return null
   return (
-    <tr aria-hidden>
+    // Hidden so a screen reader does not count an empty row. S6825 is wrong
+    // here: a plain <tr> takes no focus, but ARIA classes `row` as a widget,
+    // so the rule reads every <tr> as focusable.
+    <tr aria-hidden /* NOSONAR S6825: a spacer <tr> takes no focus */>
       <td colSpan={COLUMNS.length} style={{ height, padding: 0, border: 0 }} />
     </tr>
   )

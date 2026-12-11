@@ -55,6 +55,9 @@ export function applyRebuildProgress(
   return { ...sync, kind: 'rebuild', completed: p.completed, total: p.total }
 }
 
+/** A settled run with nothing to report: the default for `settleCatalogSync` */
+const NOTHING_TO_REPORT = { gone: 0, unreadable: 0, filesMissing: 0 } as const
+
 /**
  * The job's result, in place. `kind` is carried over from the running state
  * rather than taken from the caller: a refresh that turned into a rebuild must
@@ -66,11 +69,7 @@ export function settleCatalogSync(
   fallbackKind: CatalogSyncKind,
   outcome: 'done' | 'canceled' | 'failed',
   books: number | null,
-  report: { gone: number; unreadable: number; filesMissing: number } = {
-    gone: 0,
-    unreadable: 0,
-    filesMissing: 0
-  }
+  report: { gone: number; unreadable: number; filesMissing: number } = NOTHING_TO_REPORT
 ): CatalogSyncState {
   const done = outcome === 'done'
   return {
