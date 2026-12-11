@@ -24,7 +24,7 @@ const FIELD_ORDER = Object.keys(HYDRATED_FIELD_LABELS) as HydratedField[]
 const MAX_NAMED_FIELDS = 3
 const MAX_DETAIL = 180
 
-function truncate(text: string, max = MAX_DETAIL): string {
+export function truncate(text: string, max = MAX_DETAIL): string {
   const oneLine = text.replace(/\s+/g, ' ').trim()
   return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine
 }

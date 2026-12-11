@@ -3,6 +3,7 @@ import { useLibraryStore } from '@/stores/library.store'
 import { useShelvesStore } from '@/stores/shelves.store'
 import { useUIStore } from '@/stores/ui.store'
 import { describeBulkHydrate } from '@/lib/metadata-feedback'
+import { describeBulkEdit } from '@/lib/bulk-edit-feedback'
 
 /** How long a finished import card stays up, and one that carries a note. */
 export const CARD_LINGER_MS = 5_000
@@ -15,6 +16,7 @@ export function useLibrary(): void {
   const removeImportJob = useLibraryStore((s) => s.removeImportJob)
   const setCatalogRebuildProgress = useLibraryStore((s) => s.setCatalogRebuildProgress)
   const setBulkHydrate = useLibraryStore((s) => s.setBulkHydrate)
+  const setBulkEdit = useLibraryStore((s) => s.setBulkEdit)
   const reconcileScope = useLibraryStore((s) => s.reconcileScope)
   const loadShelves = useShelvesStore((s) => s.load)
   const invalidateShelves = useShelvesStore((s) => s.invalidate)
@@ -22,6 +24,7 @@ export function useLibrary(): void {
   const notify = useUIStore((s) => s.notify)
   const books = useLibraryStore((s) => s.books)
   const pruneSelection = useUIStore((s) => s.pruneSelection)
+  const includeInSelection = useUIStore((s) => s.includeInSelection)
 
   // Selection is pruned to what is actually loaded. Without this, selecting
   // twelve books and then typing a search leaves them selected but invisible,
@@ -77,6 +80,22 @@ export function useLibrary(): void {
           if (summary) notify(summary)
         }
       }),
+      window.Musaeum.on.bulkEditProgress((p) => {
+        setBulkEdit(p.running ? p : null)
+        if (!p.running) {
+          // The edit may have dropped books from a filtered view, so the count
+          // rides in the toast. Failures join the selection as the retry set;
+          // nothing already selected leaves it.
+          const summary = describeBulkEdit(p)
+          if (summary) notify(summary)
+          if (p.failedIds.length > 0) {
+            includeInSelection(
+              p.failedIds,
+              useLibraryStore.getState().books.map((b) => b.id)
+            )
+          }
+        }
+      }),
       window.Musaeum.on.importProgress((progress) => {
         upsertImportJob(progress)
         if (progress.step === 'done' || progress.step === 'error' || progress.step === 'skipped') {
@@ -103,6 +122,8 @@ export function useLibrary(): void {
     removeImportJob,
     setCatalogRebuildProgress,
     setBulkHydrate,
+    setBulkEdit,
+    includeInSelection,
     setConflictCount,
     notify
   ])

@@ -12,6 +12,7 @@ export function StatusBar() {
   const importJobs = useLibraryStore((s) => s.importJobs)
   const transfers = useDeviceStore((s) => s.transfers)
   const bulkHydrate = useLibraryStore((s) => s.bulkHydrate)
+  const bulkEdit = useLibraryStore((s) => s.bulkEdit)
   const sync = useLibraryStore((s) => s.catalogSync)
   const cancelRefresh = useLibraryStore((s) => s.cancelRefresh)
   const dismissCatalogSync = useLibraryStore((s) => s.dismissCatalogSync)
@@ -57,6 +58,20 @@ export function StatusBar() {
               running job with no way to stop it. */}
           <button
             onClick={() => void window.Musaeum.metadata.cancelRehydrate()}
+            className="underline underline-offset-2 hover:text-gold-300"
+          >
+            Cancel
+          </button>
+        </span>
+      )}
+      {bulkEdit && (
+        <span className="flex items-center gap-1.5 text-gold-400">
+          <SpinnerIcon className="h-3 w-3" />
+          <span className="tabular-nums">
+            Editing metadata {bulkEdit.completed}/{bulkEdit.total}…
+          </span>
+          <button
+            onClick={() => void window.Musaeum.library.cancelBulkEdit()}
             className="underline underline-offset-2 hover:text-gold-300"
           >
             Cancel

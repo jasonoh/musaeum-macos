@@ -5,6 +5,7 @@ import {
   clear,
   contextMenuScope,
   extendTo,
+  include,
   modifiersFrom,
   prune,
   selectAll,
@@ -204,5 +205,20 @@ describe('selectedId', () => {
     expect(selectedId(one)).toBe('a')
     expect(selectedId(EMPTY_SELECTION)).toBeNull()
     expect(selectedId(applyClick(one, 'b', TOGGLE, ORDER))).toBeNull()
+  })
+})
+
+describe('include', () => {
+  const sel: Selection = { ids: new Set(['a']), anchor: 'a', cursor: 'b' }
+
+  it('adds loaded ids, ignores unloaded ones, and keeps what was selected', () => {
+    const next = include(sel, ['c', 'zz'], ORDER)
+    expect(ids(next).sort()).toEqual(['a', 'c'])
+    expect(next.anchor).toBe('a')
+    expect(next.cursor).toBe('b')
+  })
+
+  it('returns the same object when nothing is added', () => {
+    expect(include(sel, ['a', 'zz'], ORDER)).toBe(sel)
   })
 })
