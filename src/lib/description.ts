@@ -20,8 +20,9 @@
  * survive as a newline. Inline tags are emphasis inside a paragraph, and an
  * opening tag would turn one boundary into a blank line, so neither breaks.
  */
+// `\s*(?:\/\s*)?>`, not `\s*\/?\s*>`, as in the Python (Sonar S8786)
 const BLOCK_BREAK =
-  /<\s*(?:br|hr|\/p|\/div|\/li|\/ul|\/ol|\/tr|\/h[1-6]|\/blockquote|\/section)\s*\/?\s*>/gi
+  /<\s*(?:br|hr|\/p|\/div|\/li|\/ul|\/ol|\/tr|\/h[1-6]|\/blockquote|\/section)\s*(?:\/\s*)?>/gi
 
 /** A tag has to look like one, so "5 < 6 and 7 > 2" is left alone. */
 const TAG = /<\/?[a-zA-Z][^>]*>/g
@@ -84,8 +85,20 @@ export function descriptionText(raw: string | null | undefined): string {
     text = decodeEntities(text.replace(BLOCK_BREAK, '\n').replace(TAG, ''))
     if (text === before) break
   }
+  // Spaces and tabs off each line's ends, per line as in the Python (Sonar S8786)
   return text
-    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .split('\n')
+    .map(trimSpacesAndTabs)
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+}
+
+/** Only spaces and tabs: `trim()` would also take characters the Python keeps */
+function trimSpacesAndTabs(line: string): string {
+  let start = 0
+  let end = line.length
+  while (start < end && (line[start] === ' ' || line[start] === '\t')) start++
+  while (end > start && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
+  return line.slice(start, end)
 }

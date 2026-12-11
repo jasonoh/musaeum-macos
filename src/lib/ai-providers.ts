@@ -85,7 +85,11 @@ export const AI_PROVIDERS: AiProvider[] = [
  * hand and never mean anything to a server.
  */
 function normalize(value: string): string {
-  return value.trim().replace(/\/+$/, '').toLowerCase()
+  const trimmed = value.trim()
+  let end = trimmed.length
+  // A loop, not `/\/+$/`: that rescans a run of slashes from each start (Sonar S8786)
+  while (end > 0 && trimmed[end - 1] === '/') end--
+  return trimmed.slice(0, end).toLowerCase()
 }
 
 /**

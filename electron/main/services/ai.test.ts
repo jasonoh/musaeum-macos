@@ -269,6 +269,11 @@ describe('resolution', () => {
     })
   })
 
+  it('drops every trailing slash, not just the last', () => {
+    setConfig(AI_CONFIG_KEYS.baseUrl, 'http://127.0.0.1:8080/v1///')
+    expect(resolveBaseUrl().value).toBe('http://127.0.0.1:8080/v1')
+  })
+
   it('falls back to the environment, then to a blank', () => {
     vi.stubEnv(AI_ENV_KEYS.model, 'from-env')
     expect(resolveModel()).toEqual({ value: 'from-env', source: 'env' })

@@ -174,16 +174,25 @@ export function normalizeTokens(text: string | null | undefined): string[] {
     .filter((token) => token.length >= MIN_TOKEN_LENGTH && !STOPWORDS.has(token))
 }
 
-/** Strips the wrapping a model may add around a value: bold, backticks, quotes. */
-const WRAP = /^[\s*_`"'“”‘’]+|[\s*_`"'“”‘’]+$/g
+/** One character of the wrapping a model may add around a value: bold, backticks, quotes. */
+const WRAP_CHAR = /^[\s*_`"'“”‘’]$/
 
+/**
+ * Strips that wrapping from both ends. A loop, not `[…]+$`, which rescanned a
+ * long run of those characters from each start in it (Sonar S8786).
+ */
 function unwrap(text: string): string {
-  return text.replace(WRAP, '').replace(/\s+/g, ' ').trim()
+  let start = 0
+  let end = text.length
+  while (start < end && WRAP_CHAR.test(text[start]!)) start++
+  while (end > start && WRAP_CHAR.test(text[end - 1]!)) end--
+  return text.slice(start, end).replace(/\s+/g, ' ').trim()
 }
 
 /** A key line, tolerating leading list markers, quotes, bold and backticks. */
 function keyValue(line: string, key: 'recall' | 'opening'): string | null {
-  const match = line.match(new RegExp(`^[\\s>*_\`#"-]*\\**${key}\\**\\s*[:：]\\s*(.*)$`, 'i'))
+  // The leading class already takes `*`, so no `\**` after it (see KEY_LINE)
+  const match = line.match(new RegExp(`^[\\s>*_\`#"-]*${key}\\**\\s*[:：]\\s*(.*)$`, 'i'))
   return match ? match[1]! : null
 }
 
@@ -194,7 +203,9 @@ function keyValue(line: string, key: 'recall' | 'opening'): string | null {
  * from eating prose: a line of book text that happens to end in a colon has
  * nothing after it, and a sentence is far longer than a field name.
  */
-const KEY_LINE = /^[\s*_`>#'"-]*\**[A-Za-z][A-Za-z_' -]{0,14}\**\s*[:：]\s*\S/
+// The leading class already takes `*`; a `\**` after it could split a run of
+// asterisks any way, quadratic on a long one (Sonar S8786)
+const KEY_LINE = /^[\s*_`>#'"-]*[A-Za-z][A-Za-z_' -]{0,14}\**\s*[:：]\s*\S/
 
 /** How many lines a wrapped opening may run on for. A model wraps; it does not essay. */
 const MAX_OPENING_LINES = 2

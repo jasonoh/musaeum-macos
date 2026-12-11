@@ -143,7 +143,10 @@ export function isLoopback(value: string): boolean {
 }
 
 function withoutTrailingSlash(value: string): string {
-  return value.replace(/\/+$/, '')
+  // A loop, not `/\/+$/`: that rescans a run of slashes from each start (Sonar S8786)
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end--
+  return value.slice(0, end)
 }
 
 function hostOf(value: string): string {

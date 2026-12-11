@@ -12,6 +12,7 @@ paragraphs onto one line), and a `<` that is arithmetic rather than markup has
 to survive.
 """
 
+import time
 from extractors.html_text import html_to_text
 
 
@@ -74,3 +75,31 @@ def test_whitespace_is_tidied():
 def test_empty_and_none_are_empty():
     assert html_to_text("") == ""
     assert html_to_text(None) == ""
+
+
+# Sonar S8786: patterns that backtracked over a long run of one character. The
+# old pattern took each input below over a second in CPython (measured
+# 2026-12-11); the rewrite takes about a millisecond, so the bound sits far
+# from both.
+BOUND_S = 0.25
+
+
+def _elapsed(run) -> float:
+    start = time.perf_counter()
+    run()
+    return time.perf_counter() - start
+
+
+def test_an_unclosed_block_tag_over_a_long_run_of_whitespace_is_linear():
+    # Form feeds, which `\\s` takes and the per-line tidy does not, so this
+    # times the tag pattern alone
+    assert _elapsed(lambda: html_to_text("<br" + "\f" * 20_000)) < BOUND_S
+    assert html_to_text("a<br  /  >b<br/>c<br >d") == "a\nb\nc\nd"
+
+
+def test_a_long_run_of_spaces_without_a_newline_is_linear():
+    assert _elapsed(lambda: html_to_text(" " * 40_000 + "x")) < BOUND_S
+
+
+def test_each_line_loses_its_spaces_and_tabs_at_both_ends_and_nothing_else():
+    assert html_to_text("a \t \n\t  b  \t\n \u2003c") == "a\nb\n\u2003c"

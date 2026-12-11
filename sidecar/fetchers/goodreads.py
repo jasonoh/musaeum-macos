@@ -63,15 +63,31 @@ def _from_next_data(soup: BeautifulSoup) -> Optional[dict]:
     return None
 
 
+def _split_series_number(text: str) -> Optional[tuple[str, str]]:
+    """'The Expanse #1' → ('The Expanse', '1'); None without a trailing number.
+
+    What `^(.*?)\\s*#([\\d.]+)\\s*$` matched, without the regex: its lazy
+    name and the whitespace after it could split a run of spaces any way,
+    quadratic on a long one (Sonar S8786). The name may not span a line, as
+    `.` could not.
+    """
+    head, sep, tail = text.rpartition("#")
+    name, number = head.rstrip(), tail.rstrip()
+    if sep and "\n" not in name and re.fullmatch(r"[\d.]+", number):
+        return name, number
+    return None
+
+
 def _from_series_link(soup: BeautifulSoup) -> Optional[dict]:
     """Fallback: anchor to /series/… with text like 'The Expanse #1'."""
     link = soup.find("a", href=re.compile(r"/series/"))
     if not link:
         return None
     text = link.get_text(" ", strip=True)
-    m = re.match(r"^(.*?)\s*#([\d.]+)\s*$", text)
-    if m:
-        return {"name": m.group(1).strip("() "), "index": _parse_index(m.group(2))}
+    numbered = _split_series_number(text)
+    if numbered:
+        name, number = numbered
+        return {"name": name.strip("() "), "index": _parse_index(number)}
     return {"name": text.strip("() "), "index": 1.0} if text else None
 
 

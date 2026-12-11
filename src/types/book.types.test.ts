@@ -323,3 +323,32 @@ describe('splitAuthors', () => {
     expect(splitAuthors('')).toEqual([])
   })
 })
+
+/**
+ * Sonar S8786: patterns that backtracked over a long run of one character.
+ * Each input below took the old pattern well over a second in Electron's own
+ * V8 (measured 2026-12-11, 50k characters: 0.3–1.4 s, quadratic), and takes
+ * the rewrite about a millisecond, so the bound sits far from both.
+ */
+const LONG = 100_000
+const BOUND_MS = 250
+
+function elapsedMs(run: () => unknown): number {
+  const start = performance.now()
+  run()
+  return performance.now() - start
+}
+
+describe('linear time on a long run of spaces (Sonar S8786)', () => {
+  it('sortableTitle: an article, then spaces that never reach a title', () => {
+    const title = 'The' + ' '.repeat(LONG) + '\n'
+    expect(elapsedMs(() => sortableTitle(title))).toBeLessThan(BOUND_MS)
+    expect(sortableTitle('The   Hobbit')).toBe('Hobbit, The')
+  })
+
+  it('splitAuthors: spaces between two names with no separator in them', () => {
+    const author = 'a' + ' '.repeat(LONG) + 'b'
+    expect(elapsedMs(() => splitAuthors(author))).toBeLessThan(BOUND_MS)
+    expect(splitAuthors('  A  &  B ;C and   D  ')).toEqual(['A', 'B', 'C', 'D'])
+  })
+})

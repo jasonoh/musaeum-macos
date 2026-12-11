@@ -54,7 +54,11 @@ INK_THRESHOLD = 245
 
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "￾": "-"})
 _TOKEN = re.compile(r"[0-9A-Za-zÀ-ÖØ-öø-ÿ]+(?:'[A-Za-z]+)?")
-_LINE_HYPHEN = re.compile(r"(\w)[-‐‑]\s*[\r\n]+\s*(\w)")
+# A word broken across a line: a hyphen, then whitespace holding at least one
+# line break. Written as "spaces, the first break, then any whitespace" so each
+# run of whitespace splits one way only; `\s*[\r\n]+\s*` overlapped three ways
+# and was cubic on a run of blank lines (2000 after a hyphen: 24 s; Sonar S8786)
+_LINE_HYPHEN = re.compile(r"(\w)[-‐‑][^\S\r\n]*[\r\n]\s*(\w)")
 _TAG = re.compile(r"<[^>]+>")
 _HEAD = re.compile(r"<head\b.*?</head>", re.S | re.I)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

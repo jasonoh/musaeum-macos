@@ -492,7 +492,8 @@ export function seriesDisplay(name: string, index: number | null): string {
 
 /** "The Great Gatsby" → "Great Gatsby, The" */
 export function sortableTitle(title: string): string {
-  const m = title.match(/^(The|A|An)\s+(.+)$/i)
+  // `\S` starts the rest, so the whitespace run splits one way only (Sonar S8786)
+  const m = title.match(/^(The|A|An)\s+(\S.*)$/i)
   return m ? `${m[2]}, ${m[1]}` : title
 }
 
@@ -536,7 +537,9 @@ const NAME_SUFFIXES = new Set(['jr', 'jr.', 'sr', 'sr.', 'i', 'ii', 'iii', 'iv',
 export function splitAuthors(author: string | null | undefined): string[] {
   if (!author) return []
   const names: string[] = []
-  for (const part of author.split(/\s*(?:&|;|\band\b)\s*/i)) {
+  // No `\s*` around the separator: every piece is trimmed below, and a leading
+  // `\s*` rescanned a long run of spaces from each start in it (Sonar S8786)
+  for (const part of author.split(/&|;|\band\b/i)) {
     const commas = part.split(',')
     for (const piece of commas.length > 2 ? commas : [part]) {
       const name = piece.trim().replace(/\s+/g, ' ')

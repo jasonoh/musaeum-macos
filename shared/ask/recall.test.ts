@@ -166,3 +166,38 @@ describe('normalization', () => {
     expect(normalizeTokens(null)).toEqual([])
   })
 })
+
+/**
+ * Sonar S8786: patterns that backtracked over a long run of one character.
+ * Each input below took the old pattern well over a second in Electron's own
+ * V8 (measured 2026-12-11, 50k characters: 0.3–1.4 s, quadratic), and takes
+ * the rewrite about a millisecond, so the bound sits far from both.
+ */
+const LONG = 100_000
+const BOUND_MS = 250
+
+function elapsedMs(run: () => unknown): number {
+  const start = performance.now()
+  run()
+  return performance.now() - start
+}
+
+describe('linear time on a long run of asterisks (Sonar S8786)', () => {
+  it('a line that is only asterisks is no key', () => {
+    const reply = '*'.repeat(LONG)
+    expect(elapsedMs(() => parseProbe(reply))).toBeLessThan(BOUND_MS)
+  })
+
+  it('a run of asterisks after the opening is a wrapped line, not a new key', () => {
+    const reply = 'RECALL: yes\nOPENING: It was\n' + '*'.repeat(LONG) + 'x'
+    expect(elapsedMs(() => parseProbe(reply))).toBeLessThan(BOUND_MS)
+  })
+
+  it('unwraps a value with a run of asterisks inside it', () => {
+    const reply = 'RECALL: yes\nOPENING: x' + '*'.repeat(LONG) + 'x'
+    expect(elapsedMs(() => parseProbe(reply))).toBeLessThan(BOUND_MS)
+    expect(parseProbe('RECALL: **yes**\nOPENING: “*It was a dark night.*”')).toMatchObject({
+      recall: true
+    })
+  })
+})
