@@ -13,7 +13,7 @@
 
 | Layer             | Technology                       |
 | ----------------- | -------------------------------- |
-| Shell             | Electron 44                      |
+| Shell             | Electron 45                      |
 | UI                | React + TypeScript               |
 | Styling           | Tailwind CSS                     |
 | State             | Zustand                          |

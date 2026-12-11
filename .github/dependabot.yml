@@ -12,7 +12,8 @@ updates:
     # Major versions we cannot take yet (2026-12-05); each is a tasks.md item
     # under "Toolchain majors", which is the reminder these rules silence.
     ignore:
-      # The stack is fixed at Electron 44 (CLAUDE.md → Stack).
+      # The stack is fixed at Electron 45 (CLAUDE.md → Stack); a major is a
+      # deliberate upgrade PR, not a Dependabot bump.
       - dependency-name: electron
         update-types: [version-update:semver-major]
       # typescript-eslint supports TypeScript < 6.1 only.
