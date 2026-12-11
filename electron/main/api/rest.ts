@@ -713,7 +713,7 @@ const MAX_RELAY_ASKS = 2
  * How often a silent stream gets a comment line, so a cold local model does not
  * trip the client's idle timer.
  */
-const ASK_HEARTBEAT_MS = 15_000
+export const ASK_HEARTBEAT_MS = 15_000
 
 /**
  * `POST /api/ai/ask` — the relay (phone-ask D3). Thin by construction: the body

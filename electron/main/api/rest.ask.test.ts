@@ -1,6 +1,7 @@
-import { rmSync } from 'fs'
+import { readFileSync, rmSync } from 'fs'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { join } from 'path'
 import { app } from 'electron'
@@ -10,7 +11,7 @@ import { AI_CONFIG_KEYS } from '../services/ai'
 import { ASK_BODY_MAX_BYTES } from '../services/api/ask'
 import * as db from '../services/db'
 import { setMainWindow } from '../services/events'
-import { createRestApiServer } from './rest'
+import { ASK_HEARTBEAT_MS, createRestApiServer } from './rest'
 
 /**
  * `POST /api/ai/ask` over a real socket, against a stub OpenAI-compatible
@@ -191,6 +192,52 @@ describe('POST /api/ai/ask — refusals before the stream', () => {
     const res = await post(body)
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'bad request' })
+  })
+
+  it('answers a body that never finishes, and never asks the model', async () => {
+    // A raw socket, because `fetch` cannot lie about `Content-Length`. The reading
+    // route has this case of its own; this one decides that the ask route passes
+    // the same bound (`deps.bodyTimeoutMs`) to `readJsonBody` rather than waiting
+    // on a client that declared more than it sent.
+    const up = await stub(answering('x'))
+    const lying = createRestApiServer(
+      { enabled: true, port: 0, bind: '127.0.0.1', token: TOKEN },
+      { bodyTimeoutMs: 150 }
+    )
+    await new Promise<void>((resolve) => lying.listen(0, '127.0.0.1', resolve))
+    const { port } = lying.address() as AddressInfo
+
+    const socket = connect(port, '127.0.0.1')
+    await new Promise<void>((resolve) => socket.on('connect', () => resolve()))
+    socket.write(
+      `POST /api/ai/ask HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${TOKEN}\r\n` +
+        'Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{"book'
+    )
+    const answer = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('no answer within 2s of a 150ms body timeout')),
+        2_000
+      )
+      let text = ''
+      socket.on('data', (chunk: Buffer) => {
+        text += chunk.toString()
+        if (text.includes('\r\n\r\n')) {
+          clearTimeout(timer)
+          resolve(text)
+        }
+      })
+      socket.on('error', (err) => {
+        clearTimeout(timer)
+        reject(err)
+      })
+    })
+
+    expect(answer).toContain('400 Bad Request')
+    expect(up.requests).toEqual([])
+
+    socket.destroy()
+    lying.closeAllConnections()
+    await new Promise<void>((resolve) => lying.close(() => resolve()))
   })
 
   it('holds the body to its cap: one byte past is a 400, and the upstream is never called', async () => {
@@ -374,6 +421,70 @@ describe('POST /api/ai/ask — the stream', () => {
       expect(text).toContain(': ping')
     })
     controller.abort()
+  })
+})
+
+describe('POST /api/ai/ask — the heartbeat interval', () => {
+  it('is the 15 seconds the contract states', () => {
+    // The case above runs at the 40 ms seam; this one pins the number a phone's
+    // idle timer is set against, to the sentence a client author reads
+    const doc = readFileSync(join(process.cwd(), 'docs', 'rest-api.md'), 'utf8')
+    const stated = /`: ping`, every (\d+) seconds/.exec(doc)?.[1]
+    expect(ASK_HEARTBEAT_MS).toBe(15_000)
+    expect(Number(stated) * 1000).toBe(ASK_HEARTBEAT_MS)
+  })
+
+  it('is what a server built with no seam beats at', async () => {
+    // Only `setInterval` is faked: the sockets and every other timer stay real, so
+    // the stream is a real one and only the beat's clock is under the test's hand
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const plain = createRestApiServer({ enabled: true, port: 0, bind: '127.0.0.1', token: TOKEN })
+    try {
+      await new Promise<void>((resolve) => plain.listen(0, '127.0.0.1', resolve))
+      const { port } = plain.address() as AddressInfo
+      await stub((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        // silence
+      })
+      const controller = new AbortController()
+      const res = await fetch(`http://127.0.0.1:${port}/api/ai/ask`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify(ASK),
+        signal: controller.signal
+      })
+      expect(res.status).toBe(200)
+      const reader = res.body!.getReader()
+      let text = ''
+      // One read in flight at a time, carried across drains: a read that lost the
+      // race to the quiet timer still takes the next chunk, so dropping it would
+      // drop the very ping this case is waiting for
+      let pending: ReturnType<typeof reader.read> | null = null
+      const drain = async (ms: number): Promise<void> => {
+        const quiet = new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))
+        for (;;) {
+          pending ??= reader.read()
+          const chunk = await Promise.race([pending, quiet])
+          if (chunk === null) return
+          pending = null
+          if (chunk.done) return
+          text += new TextDecoder().decode(chunk.value)
+        }
+      }
+
+      await drain(150) // the disclosure, and the model's silence
+      vi.advanceTimersByTime(ASK_HEARTBEAT_MS - 1)
+      await drain(150)
+      expect(text).not.toContain(': ping')
+      vi.advanceTimersByTime(1)
+      await drain(150)
+      expect(text).toContain(': ping')
+      controller.abort()
+    } finally {
+      vi.useRealTimers()
+      plain.closeAllConnections()
+      await new Promise<void>((resolve) => plain.close(() => resolve()))
+    }
   })
 })
 
