@@ -41,6 +41,8 @@ const {
   ensurePythonEnv,
   getPythonEnvState,
   findBaseInterpreter,
+  lineReader,
+  pipProgress,
   managedVenvDir,
   meetsMinimum,
   needsBootstrap,
@@ -249,6 +251,83 @@ describe('ensurePythonEnv', () => {
     await ensurePythonEnv(vi.fn())
 
     expect(getPythonEnvState()).toBeNull()
+  })
+})
+
+// pip's lines as pip 24 prints them, captured from a real install of
+// sidecar/requirements.txt on 2026-12-11 (the paths shortened)
+const PIP = {
+  collecting: 'Collecting Pillow==13.0.0 (from -r /app/sidecar/requirements.txt (line 6))',
+  collectingDependency:
+    'Collecting charset_normalizer<4,>=2 (from requests==2.34.2->-r /app/sidecar/requirements.txt (line 3))',
+  metadata: '  Downloading pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl.metadata (9.1 kB)',
+  wheel: 'Downloading onnxruntime-1.32.0-cp312-cp312-macosx_14_0_arm64.whl (14.1 MB)',
+  cached: 'Using cached pycparser-3.12-py3-none-any.whl (62 kB)',
+  installing: 'Installing collected packages: isbnlib, flatbuffers, urllib3',
+  done: 'Successfully installed Pillow-13.0.0 isbnlib-3.10.14'
+}
+
+describe('pipProgress', () => {
+  it('names each package it finds, counting up', () => {
+    const step = pipProgress()
+    expect(step(PIP.collecting)).toBe('Finding packages: Pillow (1 so far)')
+    expect(step(PIP.collectingDependency)).toBe('Finding packages: charset_normalizer (2 so far)')
+  })
+
+  it('names a wheel it downloads, with its size', () => {
+    expect(pipProgress()(PIP.wheel)).toBe('Downloading onnxruntime (14.1 MB)')
+  })
+
+  it('passes over the lines that change nothing worth showing', () => {
+    const step = pipProgress()
+    // A metadata fetch belongs to finding packages; a cached wheel is instant
+    expect(step(PIP.metadata)).toBeNull()
+    expect(step(PIP.cached)).toBeNull()
+    expect(step(PIP.done)).toBeNull()
+    expect(step('')).toBeNull()
+  })
+
+  it('counts what it installs, for the long last step', () => {
+    expect(pipProgress()(PIP.installing)).toBe('Installing 3 packages…')
+  })
+})
+
+describe('lineReader', () => {
+  it('hands on whole lines, however the pipe split them', () => {
+    const lines: string[] = []
+    const read = lineReader((line) => lines.push(line))
+    const bytes = Buffer.from('Collecting é\nDownloading x (1 kB)\nInstall')
+    // Split inside the two-byte é, and again mid-line
+    read(bytes.subarray(0, 12))
+    read(bytes.subarray(12, 20))
+    read(bytes.subarray(20))
+    expect(lines).toEqual(['Collecting é', 'Downloading x (1 kB)'])
+  })
+})
+
+describe('the install reports what pip is doing', () => {
+  it('turns pip’s output into steps as it arrives, then is ready', async () => {
+    writeRequirements()
+    // A managed venv whose "python" plays pip: the venv step is skipped, and
+    // `-m pip install` prints lines a real install prints. What each line
+    // means is pipProgress's cases; this pins that pip's output reaches them
+    touch(
+      MANAGED_PYTHON,
+      ['#!/bin/sh', `printf '%s\\n' '${PIP.collecting}' '${PIP.cached}' '${PIP.done}'`].join('\n') +
+        '\n'
+    )
+    chmodSync(MANAGED_PYTHON, 0o755)
+    const progress = vi.fn()
+
+    const result = await ensurePythonEnv(progress)
+
+    expect(result).toEqual({ ok: true, python: MANAGED_PYTHON })
+    expect(progress.mock.calls.map(([p]) => (p as { detail?: string }).detail)).toEqual([
+      'This happens once, and needs a network connection',
+      'Finding packages: Pillow (1 so far)',
+      undefined
+    ])
+    expect(readFileSync(MARKER, 'utf8').trim()).toBe(currentHash())
   })
 })
 

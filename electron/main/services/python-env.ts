@@ -3,6 +3,7 @@ import { createHash } from 'crypto'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
+import { StringDecoder } from 'string_decoder'
 import type { PythonEnvProgress } from '@shared/settings.types'
 import { getConfig } from './db'
 import { isPackaged } from './runtime'
@@ -285,20 +286,35 @@ async function bootstrap(
       await run(base, ['-m', 'venv', venvDir])
     }
 
+    const installing = 'Installing metadata dependencies…'
     onProgress({
       stage: 'installing',
-      message: 'Installing metadata dependencies…',
+      message: installing,
       detail: 'This happens once, and needs a network connection'
     })
-    await run(python, [
-      '-m',
-      'pip',
-      'install',
-      '--disable-pip-version-check',
-      '--no-input',
-      '-r',
-      requirementsFile()
-    ])
+    // pip's own lines, read as they arrive, become the step on show: a first
+    // install takes a minute or more, and one unchanging line for all of it
+    // looked stuck. Only a change is reported, so ~100 lines are ~40 events
+    const step = pipProgress()
+    let shown = ''
+    await run(
+      python,
+      [
+        '-m',
+        'pip',
+        'install',
+        '--disable-pip-version-check',
+        '--no-input',
+        '-r',
+        requirementsFile()
+      ],
+      (line) => {
+        const detail = step(line)
+        if (!detail || detail === shown) return
+        shown = detail
+        onProgress({ stage: 'installing', message: installing, detail })
+      }
+    )
 
     // Last, so an interrupted install is retried rather than recorded as done
     writeFileSync(markerFile(), `${requirementsHash()}\n`)
@@ -325,9 +341,70 @@ function noInterpreterMessage(): string {
   )
 }
 
-function run(cmd: string, args: string[]): Promise<void> {
+/**
+ * What pip is doing, from one line of its output, in words for someone
+ * waiting on it; null for a line that changes nothing worth showing.
+ *
+ * pip names no total in advance (it finds dependencies as it goes: 11 pinned
+ * packages became 29 on 2026-12-11), so this counts up rather than claiming a
+ * percentage it cannot know. Three phases, read from pip 24's own lines:
+ * `Collecting <spec> (from …)` while it resolves, `Downloading <file> (<size>)`
+ * per wheel it fetches (a `.metadata` download belongs to resolving, and a
+ * cached wheel takes no time worth naming), and `Installing collected
+ * packages: a, b, …`, the long silent last step. Plain string handling, not a
+ * regex, so a long line costs one pass.
+ */
+export function pipProgress(): (line: string) => string | null {
+  let found = 0
+  return (line) => {
+    const text = line.trim()
+    if (line.startsWith('Collecting ')) {
+      found++
+      return `Finding packages: ${projectName(text.slice('Collecting '.length))} (${found} so far)`
+    }
+    if (text.startsWith('Downloading ')) {
+      const rest = text.slice('Downloading '.length)
+      const space = rest.indexOf(' ')
+      const file = space < 0 ? rest : rest.slice(0, space)
+      if (file.endsWith('.metadata')) return null
+      const size = space < 0 ? '' : ` ${rest.slice(space + 1).trim()}`
+      return `Downloading ${file.split('-')[0]}${size}`
+    }
+    if (line.startsWith('Installing collected packages: ')) {
+      const names = text.slice('Installing collected packages: '.length).split(',')
+      const count = names.filter((name) => name.trim()).length
+      return `Installing ${count} package${count === 1 ? '' : 's'}…`
+    }
+    return null
+  }
+}
+
+/** `charset_normalizer<4,>=2 (from requests…)` → `charset_normalizer` */
+function projectName(spec: string): string {
+  let end = 0
+  while (end < spec.length && /[\w.-]/.test(spec[end]!)) end++
+  return end > 0 ? spec.slice(0, end) : spec
+}
+
+/**
+ * Hand each complete line of a stream to `onLine`, holding a partial one until
+ * the chunk that ends it: a pipe splits output wherever it likes, mid-line and
+ * mid-character.
+ */
+export function lineReader(onLine: (line: string) => void): (chunk: Buffer) => void {
+  const decoder = new StringDecoder('utf8')
+  let partial = ''
+  return (chunk) => {
+    const lines = (partial + decoder.write(chunk)).split('\n')
+    partial = lines.pop() ?? ''
+    for (const line of lines) onLine(line)
+  }
+}
+
+function run(cmd: string, args: string[], onLine?: (line: string) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    if (onLine) proc.stdout.on('data', lineReader(onLine))
 
     // Keep only the tail: pip prints hundreds of lines and the failure is at
     // the end, but an unbounded buffer of it has no business in memory
