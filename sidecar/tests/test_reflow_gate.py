@@ -1,3 +1,4 @@
+import time
 import io
 import zipfile
 from collections import Counter
@@ -299,3 +300,29 @@ def test_outline_entries_keep_every_depth_and_drop_printer_marks(tmp_path):
     ]
     # an entry past the pages being read (a `--limit` run) is skipped, not an error
     assert outline_entries(path, pages=1) == [Entry("Model Architecture", 0, 0, 700.0), Entry("Encoder", 1, 0, None)]
+
+
+# Sonar S8786: patterns that backtracked over a long run of one character. The
+# old pattern took each input below over a second in CPython (measured
+# 2026-12-11); the rewrite takes about a millisecond, so the bound sits far
+# from both.
+BOUND_S = 0.25
+
+
+def _elapsed(run) -> float:
+    start = time.perf_counter()
+    run()
+    return time.perf_counter() - start
+
+
+def test_a_hyphen_before_a_long_run_of_blank_lines_is_linear():
+    # The old pattern was cubic here: 1000 newlines took 3 s, 2000 took 24 s
+    text = "a-" + "\n" * 1200
+    assert _elapsed(lambda: gate.tokens(text)) < BOUND_S
+
+
+def test_a_word_broken_across_lines_rejoins_however_the_break_is_spaced():
+    assert gate.tokens("inter-\nnational") == ["international"]
+    assert gate.tokens("inter- \t\r\n\n  national") == ["international"]
+    # A hyphen with no line break after it is a hyphen
+    assert gate.tokens("well- known") == ["well", "known"]

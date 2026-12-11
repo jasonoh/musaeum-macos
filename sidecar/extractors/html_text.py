@@ -25,8 +25,11 @@ from typing import Optional
 # survive as a newline here. Inline tags (`i`, `b`, `strong`, `span`, `a`) are
 # emphasis *inside* a paragraph and are dropped without a break; so is an
 # opening tag, which would otherwise turn one boundary into a blank line.
+# `\s*(?:/\s*)?>`, not `\s*/?\s*>`: the two `\s*` either side of an optional
+# slash could share a run of spaces any way, quadratic on `<br` and no `>`
+# (Sonar S8786).
 _BLOCK_BREAK = re.compile(
-    r"(?i)<\s*(?:br|hr|/p|/div|/li|/ul|/ol|/tr|/h[1-6]|/blockquote|/section)\s*/?\s*>"
+    r"(?i)<\s*(?:br|hr|/p|/div|/li|/ul|/ol|/tr|/h[1-6]|/blockquote|/section)\s*(?:/\s*)?>"
 )
 
 # A tag has to *look* like one — `<` then a letter (or `</` then a letter) —
@@ -65,6 +68,9 @@ def html_to_text(fragment: Optional[str]) -> str:
             break
 
     text = text.replace("\xa0", " ")  # &nbsp; is a space, not a line character
-    text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)  # no trailing spaces per line
+    # No spaces or tabs at either end of a line. Per line rather than
+    # `[ \t]*\n[ \t]*`, which rescanned a long run of spaces from every start
+    # in it (Sonar S8786); the ends of the whole text are stripped below anyway.
+    text = "\n".join(line.strip(" \t") for line in text.split("\n"))
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()

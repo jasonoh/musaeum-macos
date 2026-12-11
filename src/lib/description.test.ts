@@ -74,3 +74,30 @@ describe('descriptionText', () => {
     expect(descriptionText('')).toBe('')
   })
 })
+
+/**
+ * Sonar S8786: patterns that backtracked over a long run of one character.
+ * Each input below took the old pattern well over a second in Electron's own
+ * V8 (measured 2026-12-11, 50k characters: 0.3–1.4 s, quadratic), and takes
+ * the rewrite about a millisecond, so the bound sits far from both.
+ */
+const LONG = 100_000
+const BOUND_MS = 250
+
+function elapsedMs(run: () => unknown): number {
+  const start = performance.now()
+  run()
+  return performance.now() - start
+}
+
+describe('linear time and per-line trimming (Sonar S8786)', () => {
+  it('a block tag that never closes, over a long run of spaces', () => {
+    const raw = '<br' + ' '.repeat(LONG)
+    expect(elapsedMs(() => descriptionText(raw))).toBeLessThan(BOUND_MS)
+    expect(descriptionText('a<br  /  >b<br/>c<br >d')).toBe('a\nb\nc\nd')
+  })
+
+  it('takes every space and tab off both ends of each line, and nothing else', () => {
+    expect(descriptionText('a \t \n\t  b  \t\n \u2003c')).toBe('a\nb\n\u2003c')
+  })
+})
