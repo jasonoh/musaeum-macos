@@ -122,7 +122,7 @@ def write_pdf(path, pages: list[Page], outline: Optional[list[OutlineItem]] = No
         for item in outline:
             parent = parents.get(item.depth - 1) if item.depth > 0 else None
             fit = Fit.xyz(0, item.top, None) if item.top is not None else Fit.fit()
-            parents[item.depth] = writer.add_outline_item(item.title, item.page, parent=parent, fit=fit)
+            parents[item.depth] = writer.add_outline_item(title=item.title, page_number=item.page, parent=parent, fit=fit)
         with open(path, "wb") as fh:
             writer.write(fh)
     return str(path)
