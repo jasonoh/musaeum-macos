@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Fixed
+
+- **Quitting while Musaeum is still setting up its metadata engine no longer ends in an error.** On a first launch the app spends a minute or so installing what its metadata engine needs. A quit that arrived during that minute stopped the install, and the install's failure then tried to start the engine again after the app had already closed its library database. Nothing was lost, but the app was left logging an unhandled error from a half-closed state. Once a quit has begun, the engine now stays stopped, and a restart the engine had already scheduled after a crash is cancelled too.
+
 ## [0.14.1] — 2026-12-11
 
 ### Fixed

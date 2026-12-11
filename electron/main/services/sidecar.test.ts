@@ -157,3 +157,26 @@ describe('restartWhenIdle (triage item 16)', () => {
     expect(spawned).toHaveLength(2)
   })
 })
+
+describe('quitting (a start that lands after teardown)', () => {
+  it('starts nothing after shutdown, and never reads the config', async () => {
+    const { resolvePython } = await import('./python-env')
+    sidecar.shutdown()
+    vi.mocked(resolvePython).mockClear()
+
+    // The first-run bootstrap settling after quit's teardown calls exactly this
+    expect(sidecar.start()).toBe(false)
+    expect(resolvePython).not.toHaveBeenCalled()
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('cancels a crash-restart that was already scheduled when it stops', () => {
+    vi.useFakeTimers()
+    sidecar.start()
+    spawned[0]!.emit('exit', 1)
+    sidecar.stop()
+
+    vi.advanceTimersByTime(10_000)
+    expect(spawned).toHaveLength(1)
+  })
+})

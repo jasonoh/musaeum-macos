@@ -28,6 +28,13 @@ let nextId = 1
 let restartCount = 0
 /** A Settings change is waiting for the calls in flight to settle (`restartWhenIdle`). */
 let restartRequested = false
+/** The crash path's delayed respawn, kept so `stop()` can cancel it. */
+let restartTimer: NodeJS.Timeout | null = null
+/**
+ * Set once by `shutdown()` and never cleared: the app is quitting and the
+ * database is about to be sealed, so nothing may spawn a sidecar again.
+ */
+let shutDown = false
 const pending = new Map<string, PendingCall>()
 const notificationHandlers = new Map<string, Set<(params: unknown) => void>>()
 
@@ -85,6 +92,10 @@ export function assertAvailable(): void {
 
 export function start(): boolean {
   if (proc) return true
+  // Checked before `resolvePython()`, which reads `app_config`: a start that
+  // arrives after quit's teardown (the first-run bootstrap settling late, say)
+  // would otherwise throw `database sealed for quit` as an unhandled rejection
+  if (shutDown) return false
   const { path: python } = resolvePython()
   if (!python) {
     console.error('[sidecar] no python interpreter found')
@@ -129,7 +140,10 @@ export function start(): boolean {
     // Restart with a cap so a crash-looping sidecar doesn't spin forever
     if (restartCount < 3) {
       restartCount++
-      setTimeout(() => start(), 1_000 * restartCount)
+      restartTimer = setTimeout(() => {
+        restartTimer = null
+        start()
+      }, 1_000 * restartCount)
     }
   })
 
@@ -147,10 +161,23 @@ function failPending(message: string): void {
 export function stop(): void {
   restartCount = 99 // suppress auto-restart during shutdown
   restartRequested = false
+  // A crash-restart already scheduled would bring a stopped sidecar back
+  if (restartTimer) clearTimeout(restartTimer)
+  restartTimer = null
   const p = proc
   proc = null
   p?.kill()
   failPending('Sidecar process stopped')
+}
+
+/**
+ * Stop for good, as the app quits: unlike `stop()`, no later `start()` (or
+ * `restart()`, or `assertAvailable()`) spawns again. Quit's teardown calls
+ * this just before it seals the database.
+ */
+export function shutdown(): void {
+  shutDown = true
+  stop()
 }
 
 /**
