@@ -86,7 +86,7 @@ Dev database: `~/Library/Application Support/Musaeum/musaeum.db` (WAL — safe t
 
 | Layer            | Technology                        |
 |------------------|-----------------------------------|
-| Shell            | Electron 44                       |
+| Shell            | Electron 45                       |
 | UI               | React + TypeScript                |
 | Styling          | Tailwind CSS                      |
 | State            | Zustand                           |
