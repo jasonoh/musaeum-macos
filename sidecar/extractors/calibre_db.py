@@ -27,7 +27,12 @@ def read_calibre_db(calibre_path: str) -> dict:
                    (SELECT name FROM series s
                       JOIN books_series_link l ON l.series = s.id
                       WHERE l.book = b.id) AS series_name,
-                   (SELECT group_concat(a.name, ' & ') FROM authors a
+                   -- Calibre stores a comma inside an author's name as `|`
+                   -- ("Karp, Harvey" is `Karp| Harvey`), because its own
+                   -- author field splits on commas. Read back, it is a comma
+                   -- again: before this, 51 of the owner's books migrated as
+                   -- "Appelo| Jurgen" (census, 2026-12-11)
+                   (SELECT group_concat(replace(a.name, '|', ','), ' & ') FROM authors a
                       JOIN books_authors_link l ON l.author = a.id
                       WHERE l.book = b.id) AS authors,
                    (SELECT name FROM publishers p

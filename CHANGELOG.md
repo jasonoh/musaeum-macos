@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Fixed
+
+- **Author names from a Calibre library keep their commas.** Calibre stores a comma inside an author's name as `|`, and the migration copied that form as it was, so a name like _Appelo, Jurgen_ arrived as _Appelo| Jurgen_. A migration or PDF top-up now reads it back as a comma. Books already migrated keep their current author until they are corrected.
+
 ## [0.15.0] — 2026-12-11
 
 ### Added
