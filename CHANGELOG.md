@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Changed
+
+- **A book with more than one author sorts under the first author's surname.** A book by _Neil Gaiman & Terry Pratchett_ now files under G, with the second author breaking ties, instead of under N. Books already listed with several authors keep their old place until you next edit their authors.
+
 ## [0.13.0] — 2026-12-11
 
 ### Added

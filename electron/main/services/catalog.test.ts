@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
+import { sortableAuthor } from '@shared/book.types'
 import {
   CATALOG_VERSION,
   catalogPath,
@@ -468,6 +469,24 @@ describe('metadataJsonToBook', () => {
     expect(book.formats).toEqual(['epub'])
     expect(book.readStatus).toBe('unread')
     expect(book.fileSizeBytes).toBe(7)
+  })
+})
+
+describe('a co-authored book (AC25)', () => {
+  it('is written as one authors element and read back to the same author string', async () => {
+    const author = 'Neil Gaiman & Terry Pratchett'
+    const dir = await writeBookDir('co-1', '{}')
+    await writeMetadataJson(dir, {
+      ...makeBook('co-1', 'Good Omens'),
+      author,
+      authorSort: sortableAuthor(author)
+    })
+    const json = JSON.parse(await fs.readFile(join(dir, 'metadata.json'), 'utf8')) as MetadataJson
+    expect(json.authors).toEqual([{ name: author, sort: 'Gaiman, Neil & Pratchett, Terry' }])
+
+    const book = await metadataJsonToBook(json, 'co-1', dir)
+    expect(book.author).toBe(author)
+    expect(book.authorSort).toBe('Gaiman, Neil & Pratchett, Terry')
   })
 })
 

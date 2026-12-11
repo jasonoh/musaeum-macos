@@ -546,8 +546,51 @@ export function splitAuthors(author: string | null | undefined): string[] {
   return names
 }
 
-/** "Seth Dickinson" → "Dickinson, Seth" */
+/** The separator a co-authored book's single author string is joined with. */
+const AUTHOR_JOINER = ' & '
+
+/**
+ * Names → the one author string a book stores ("A & B"). The schema keeps one
+ * string, so this is the only way a list of names is ever written; the
+ * `metadata.json` `authors` array stays one element.
+ */
+export function joinAuthors(names: readonly string[]): string {
+  return names
+    .map((n) => n.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join(AUTHOR_JOINER)
+}
+
+/**
+ * True when `name` is exactly one author name as `splitAuthors` reads it, so a
+ * name entered in a single-name field can never be re-split into two on the
+ * way back out ("Barnes & Noble", "A; B" and "A, B, C" are refused;
+ * "Pratchett, Terry" and "Martin Luther King, Jr." are accepted).
+ */
+export function isOneAuthorName(name: string): boolean {
+  const names = splitAuthors(name)
+  return names.length === 1 && names[0] === name.trim().replace(/\s+/g, ' ')
+}
+
+/**
+ * "Seth Dickinson" → "Dickinson, Seth"; a co-authored string keys each name
+ * and joins them: "Neil Gaiman & Terry Pratchett" → "Gaiman, Neil & Pratchett, Terry".
+ */
 export function sortableAuthor(name: string | null | undefined): string | null {
+  if (!name) return null
+  const names = splitAuthors(name)
+  if (names.length >= 2) {
+    return names.map((n) => legacySortableAuthor(n)).join(AUTHOR_JOINER)
+  }
+  return legacySortableAuthor(name)
+}
+
+/**
+ * The derivation `sortableAuthor` had before co-authors were keyed per name
+ * (a multi-author string passed through unchanged). Exists only so a stored key
+ * that equals it can be recognized as "not custom"; nothing else may call it.
+ */
+export function legacySortableAuthor(name: string | null | undefined): string | null {
   if (!name) return null
   const clean = name.trim().replace(/\s+/g, ' ')
   // Already inverted, or a multi-author string we'd only mangle by reordering

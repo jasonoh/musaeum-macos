@@ -6,6 +6,9 @@ import {
   defaultSortDirection,
   isBookFile,
   isBookSort,
+  isOneAuthorName,
+  joinAuthors,
+  legacySortableAuthor,
   primaryFormat,
   orderedFormats,
   readableFormat,
@@ -133,9 +136,20 @@ describe('sortableAuthor', () => {
     expect(sortableAuthor('Martin Luther King Jr.')).toBe('King Jr., Martin Luther')
   })
 
+  it('keys each name of a co-authored string and joins them with " & " (AC20)', () => {
+    expect(sortableAuthor('Neil Gaiman & Terry Pratchett')).toBe('Gaiman, Neil & Pratchett, Terry')
+    expect(sortableAuthor('A One; B Two')).toBe('One, A & Two, B')
+    expect(sortableAuthor('A One, B Two, C Three')).toBe('One, A & Two, B & Three, C')
+  })
+
+  it('legacySortableAuthor keeps the pre-co-author key, which M2 reads as "not custom"', () => {
+    expect(legacySortableAuthor('Neil Gaiman & Terry Pratchett')).toBe(
+      'Neil Gaiman & Terry Pratchett'
+    )
+  })
+
   it('passes through names it would only mangle', () => {
     expect(sortableAuthor('Dickinson, Seth')).toBe('Dickinson, Seth')
-    expect(sortableAuthor('Neil Gaiman & Terry Pratchett')).toBe('Neil Gaiman & Terry Pratchett')
     expect(sortableAuthor('Homer')).toBe('Homer')
     expect(sortableAuthor(null)).toBeNull()
     expect(sortableAuthor('   ')).toBeNull()
@@ -255,6 +269,33 @@ describe('readerTarget', () => {
 
   it('is null for a book with nothing to open', () => {
     expect(readerTarget(book([]))).toBeNull()
+  })
+})
+
+describe('joinAuthors', () => {
+  it('trims, drops empties and joins with " & ", so accepted names round-trip through splitAuthors (AC21)', () => {
+    expect(joinAuthors([' A  One ', '', '  ', 'B Two'])).toBe('A One & B Two')
+    for (const names of [
+      ['Neil Gaiman', 'Terry Pratchett'],
+      ['Pratchett, Terry', 'Gaiman, Neil'],
+      ['Martin Luther King, Jr.', 'Ursula K. Le Guin', 'Homer']
+    ]) {
+      expect(splitAuthors(joinAuthors(names))).toEqual(names)
+    }
+  })
+})
+
+describe('isOneAuthorName (AC21)', () => {
+  it('refuses a string the splitter would read as several names', () => {
+    for (const name of ['Barnes & Noble', 'Smith and Sons', 'A; B', 'A, B, C']) {
+      expect(isOneAuthorName(name), name).toBe(false)
+    }
+  })
+
+  it('accepts a single name, inverted or suffixed', () => {
+    for (const name of ['Pratchett, Terry', 'Martin Luther King, Jr.', 'Homer']) {
+      expect(isOneAuthorName(name), name).toBe(true)
+    }
   })
 })
 
