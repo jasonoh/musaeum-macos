@@ -2,6 +2,7 @@ import { promises as fs } from 'fs'
 import { extname, join } from 'path'
 import type { BulkHydrateProgress } from '@shared/metadata.types'
 import { READABLE_FORMATS } from '@shared/book.types'
+import { assertBulkJobIdle, clearBulkJob, markBulkJob } from './bulk-job-gate'
 import * as db from './db'
 import { broadcast } from './events'
 import * as importer from './importer'
@@ -85,13 +86,16 @@ export function cancelBulkHydrate(): void {
  * Progress and completion arrive as `bulkHydrateProgress` events.
  */
 export function startBulkHydrate(ids: string[]): void {
-  if (running) throw new Error('A metadata refresh is already running')
+  // One bulk writer at a time, in either direction: a fetch begun before an
+  // edit's claim existed would overwrite it (see `bulk-job-gate.ts`)
+  assertBulkJobIdle('hydrate')
   nas.assertOnline()
   // Same reason as the single-book path: once the job is running its only
   // channel is progress events, and every book would report as a bare failure
   sidecar.assertAvailable()
   running = true
   canceled = false
+  markBulkJob('hydrate')
   current = run(ids)
 }
 
@@ -160,6 +164,7 @@ async function run(ids: string[]): Promise<void> {
   } finally {
     running = false
     canceled = false
+    clearBulkJob('hydrate')
     progress.running = false
     if (hydrated > 0) {
       librarySync.writeFullCatalog()
@@ -177,4 +182,5 @@ export function resetForTests(): void {
   running = false
   canceled = false
   current = Promise.resolve()
+  clearBulkJob('hydrate')
 }

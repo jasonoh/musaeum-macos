@@ -839,7 +839,7 @@ export function setOwnedFields(
  * `services/reading-state.ts` is the only caller, on both the manual decision
  * (`noteStatusChange`) and the reader's automatic advance (`saveProgress`).
  */
-export function touchReadStatusAt(id: string, at: string): void {
+export function touchReadStatusAt(id: string, at: string | null): void {
   getDb().prepare('UPDATE books SET read_status_at = ? WHERE id = ?').run(at, id)
 }
 

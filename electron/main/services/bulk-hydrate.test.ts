@@ -10,6 +10,7 @@ import * as sidecar from './sidecar'
 import { writeCatalog } from './catalog'
 import { closeDb, insertBook } from './db'
 import * as events from './events'
+import * as bulkEdit from './bulk-edit'
 import * as importer from './importer'
 import * as librarySync from './library-sync'
 import * as nas from './nas-manager'
@@ -47,6 +48,7 @@ beforeEach(async () => {
   }
   librarySync.resetForTests()
   resetForTests()
+  bulkEdit.resetForTests()
   root = mkdtempSync(join(tmpdir(), 'musaeum-bulk-hydrate-'))
   await nas.setLibraryRoot(root)
   await writeCatalog(root, [])

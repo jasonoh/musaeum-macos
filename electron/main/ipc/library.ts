@@ -1,9 +1,11 @@
 import { dialog } from 'electron'
 import type { Book, BookFilters, BookFormat, BookSort, DuplicateDecision } from '@shared/book.types'
 import { bookFileFilter } from '@shared/book.types'
+import type { BulkEditOps } from '@shared/bulk-edit.types'
 import type { HydratedField } from '@shared/metadata.types'
 import type { ShelfScope } from '@shared/shelf.types'
 import * as bookDelete from '../services/book-delete'
+import * as bulkEdit from '../services/bulk-edit'
 import * as db from '../services/db'
 import * as fieldOverrides from '../services/field-overrides'
 import * as importer from '../services/importer'
@@ -47,6 +49,16 @@ export function registerLibraryHandlers(): void {
   handle('library:deleteBook', (id: string) => bookDelete.deleteBook(id))
 
   handle('library:deleteBooks', (ids: string[]) => bookDelete.deleteBooks(ids))
+
+  // Validates and starts; the job runs in the background and reports through
+  // `bulkEditProgress`
+  handle('library:bulkEdit', (ids: string[], ops: BulkEditOps) => {
+    bulkEdit.startBulkEdit(ids, ops)
+  })
+
+  handle('library:cancelBulkEdit', () => {
+    bulkEdit.cancelBulkEdit()
+  })
 
   handle('library:deleteFormats', (id: string, formats: BookFormat[]) =>
     bookDelete.deleteFormats(id, formats)

@@ -1,3 +1,4 @@
+import type { BulkEditOps, BulkEditProgress } from './bulk-edit.types'
 import type {
   AiChunkEvent,
   AiDoneEvent,
@@ -153,6 +154,15 @@ export interface MusaeumAPI {
      * `failed` names the books that survived and why.
      */
     deleteBooks(ids: string[]): Promise<BulkDeleteResult>
+    /**
+     * Start a bulk edit of tags, series and read status (bulk edit D3/D4). Returns
+     * once the job is validated; progress and the final report arrive as
+     * `bulkEditProgress`. Refused offline, and while a bulk edit or a bulk
+     * refresh is running.
+     */
+    bulkEdit(ids: string[], ops: BulkEditOps): Promise<void>
+    /** Stop the bulk edit after the book in flight. */
+    cancelBulkEdit(): Promise<void>
     /**
      * Delete individual format files. Selecting every format deletes the book
      * outright — `bookDeleted` tells the caller that happened.
@@ -564,6 +574,7 @@ export interface MusaeumAPI {
     libraryChanged(cb: () => void): Unsubscribe
     catalogRebuildProgress(cb: (p: { completed: number; total: number }) => void): Unsubscribe
     bulkHydrateProgress(cb: (p: BulkHydrateProgress) => void): Unsubscribe
+    bulkEditProgress(cb: (p: BulkEditProgress) => void): Unsubscribe
     deviceContentsChanged(cb: (deviceId: string) => void): Unsubscribe
     menuCommand(cb: (command: MenuCommand) => void): Unsubscribe
     pythonEnvProgress(cb: (progress: PythonEnvProgress) => void): Unsubscribe
@@ -590,6 +601,7 @@ export const EVENT_CHANNELS = {
   libraryChanged: 'event:library-changed',
   catalogRebuildProgress: 'event:catalog-rebuild-progress',
   bulkHydrateProgress: 'event:bulk-hydrate-progress',
+  bulkEditProgress: 'event:bulk-edit-progress',
   deviceContentsChanged: 'event:device-contents-changed',
   menuCommand: 'event:menu-command',
   pythonEnvProgress: 'event:python-env-progress',
