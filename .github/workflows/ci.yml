@@ -48,6 +48,16 @@ jobs:
       - run: npm run test:coverage
       - run: python -m venv sidecar/.venv && sidecar/.venv/bin/pip install -r sidecar/requirements.txt -r sidecar/requirements-dev.txt
       - run: sidecar/.venv/bin/python -m pytest sidecar/tests -q --cov=sidecar --cov-report=xml:sidecar/coverage.xml
+      # The sidecar as a packaged app ships it, on a machine that never saw the dev
+      # venv: pack the app as a directory from the build above (no DMG), then build
+      # a clean venv from the *bundle's* requirements.txt alone and run the
+      # bundle's sidecar under launchd's PATH (scripts/check-bundled-sidecar.sh
+      # says what each step catches). pytest cannot: it runs the repo's copy,
+      # with requirements-dev.txt installed beside it. helpers/bin holds the
+      # reflow and voice helpers, gitignored build outputs electron-builder's
+      # extraResources needs to exist; they are not what this checks.
+      - run: mkdir -p helpers/bin && npx electron-builder --dir
+      - run: scripts/check-bundled-sidecar.sh dist/mac-arm64/Musaeum.app "$(command -v python3)"
       # SonarQube Cloud (sonar-project.properties). Runs here rather than in its
       # own job so the coverage reports' paths resolve on the machine that wrote
       # them. Needs `fetch-depth: 0` above to tell new code from old.
