@@ -24,6 +24,7 @@ import { resultSetKey } from '@/lib/resultSetIdentity'
 import { scopeToDevice } from '@/lib/device-scope'
 import { useDeviceStore } from '@/stores/device.store'
 import type { BulkHydrateProgress } from '@shared/metadata.types'
+import type { BulkEditProgress } from '@shared/bulk-edit.types'
 
 export type FacetKind = 'authors' | 'series' | 'tags' | 'formats' | 'readStatus'
 
@@ -71,6 +72,9 @@ interface LibraryState {
   /** Live bulk re-hydration progress, or null when no job is running. */
   bulkHydrate: BulkHydrateProgress | null
   setBulkHydrate(p: BulkHydrateProgress | null): void
+  /** The running bulk metadata edit, or null. */
+  bulkEdit: BulkEditProgress | null
+  setBulkEdit(p: BulkEditProgress | null): void
 
   /**
    * Where a queue drag would land, painted by the open row or card. Session-only
@@ -254,6 +258,7 @@ export const useLibraryStore = create<LibraryState>()(
         importJobs: {},
         catalogSync: null,
         bulkHydrate: null,
+        bulkEdit: null,
         dropMark: null,
         reorderGen: 0,
 
@@ -462,6 +467,10 @@ export const useLibraryStore = create<LibraryState>()(
 
         setBulkHydrate(p) {
           set({ bulkHydrate: p })
+        },
+
+        setBulkEdit(p) {
+          set({ bulkEdit: p })
         },
 
         setDropMark(mark) {

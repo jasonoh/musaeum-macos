@@ -7,6 +7,7 @@ import {
   applyClick,
   clear,
   extendTo,
+  include,
   prune,
   selectAll,
   selectedId,
@@ -148,6 +149,8 @@ interface UIState {
   clearSelection(): void
   /** Drop selected books that are no longer in the loaded library. */
   pruneSelection(existing: string[]): void
+  /** Add these ids (those among `loaded`) to the selection; nothing is removed. */
+  includeInSelection(ids: string[], loaded: string[]): void
   openModal(modal: ActiveModal): void
   setConflictCount(count: number): void
   setDraggingFiles(dragging: boolean): void
@@ -237,6 +240,8 @@ export const useUIStore = create<UIState>()(
       selectAllBooks: () => set((s) => ({ selection: selectAll(s.selection, bookOrder()) })),
       clearSelection: () => set({ selection: clear() }),
       pruneSelection: (existing) => set((s) => ({ selection: prune(s.selection, existing) })),
+      includeInSelection: (ids, loaded) =>
+        set((s) => ({ selection: include(s.selection, ids, loaded) })),
       openModal: (modal) => set({ modal }),
       setConflictCount: (conflictCount) => set({ conflictCount }),
       setDraggingFiles: (isDraggingFiles) => set({ isDraggingFiles }),

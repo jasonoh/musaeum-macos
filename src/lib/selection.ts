@@ -99,6 +99,23 @@ export function prune(sel: Selection, existing: readonly string[]): Selection {
 }
 
 /**
+ * Add ids to the selection, keeping only those that are loaded and leaving what
+ * is already selected alone. Returns the *same object* when nothing is added.
+ * Anchor and cursor stay where they were: this is a result being surfaced, not
+ * a gesture of the user's.
+ */
+export function include(
+  sel: Selection,
+  ids: readonly string[],
+  loaded: readonly string[]
+): Selection {
+  const have = new Set(loaded)
+  const add = ids.filter((id) => have.has(id) && !sel.ids.has(id))
+  if (add.length === 0) return sel
+  return { ids: new Set([...sel.ids, ...add]), anchor: sel.anchor, cursor: sel.cursor }
+}
+
+/**
  * What a right-click's menu acts on: the whole selection when the click landed
  * inside one of several, and just the book clicked otherwise.
  *

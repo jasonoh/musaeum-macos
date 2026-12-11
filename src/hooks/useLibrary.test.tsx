@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ImportProgress } from '@shared/book.types'
 import type { ShelfSummary } from '@shared/shelf.types'
 import { useLibraryStore } from '@/stores/library.store'
+import type { BulkEditProgress } from '@shared/bulk-edit.types'
 import { useShelvesStore } from '@/stores/shelves.store'
+import { useUIStore } from '@/stores/ui.store'
 import { CARD_LINGER_MS, NOTED_CARD_LINGER_MS, useLibrary } from './useLibrary'
 
 /**
@@ -50,6 +52,14 @@ const onImportProgress = (cb: (p: ImportProgress) => void) => {
   return () => undefined
 }
 
+/** The `bulkEditProgress` listener the hook registered, and its release. */
+let bulkEditProgress: ((p: BulkEditProgress) => void) | null
+const releaseBulkEdit = vi.fn()
+const onBulkEditProgress = (cb: (p: BulkEditProgress) => void) => {
+  bulkEditProgress = cb
+  return releaseBulkEdit
+}
+
 /** Every other `on.*` the hook subscribes to: registered, never fired here. */
 const quiet = () => () => undefined
 
@@ -76,6 +86,8 @@ async function changeShelves() {
 beforeEach(() => {
   shelvesChanged = null
   importProgress = null
+  bulkEditProgress = null
+  releaseBulkEdit.mockClear()
   releaseShelves.mockClear()
   onChanged.mockClear()
   for (const spy of [load, loadShelves, reconcileScope, invalidate]) spy.mockClear()
@@ -89,6 +101,7 @@ beforeEach(() => {
       conflictQueueUpdated: quiet,
       catalogRebuildProgress: quiet,
       bulkHydrateProgress: quiet,
+      bulkEditProgress: onBulkEditProgress,
       importProgress: onImportProgress
     }
   })
@@ -99,6 +112,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   useLibraryStore.setState(useLibraryStore.getInitialState(), true)
   useShelvesStore.setState(useShelvesStore.getInitialState(), true)
+  useUIStore.setState(useUIStore.getInitialState(), true)
 })
 
 describe('startup', () => {
@@ -213,5 +227,62 @@ describe('a finished import card (importProgress)', () => {
     expect(await lingerOf(job({ step: 'error', error: 'boom', metadataUnreadable: true }))).toBe(
       'short'
     )
+  })
+})
+
+describe('bulkEditProgress (B4)', () => {
+  const progress = (extra: Partial<BulkEditProgress>): BulkEditProgress => ({
+    completed: 0,
+    total: 3,
+    changed: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    failedIds: [],
+    running: true,
+    ...extra
+  })
+  const notify = vi.fn()
+
+  beforeEach(() => {
+    notify.mockClear()
+    useUIStore.setState({ notify })
+  })
+
+  it('holds the running job in the store, and clears it with one toast at the end', async () => {
+    await mount()
+    act(() => bulkEditProgress!(progress({ completed: 1, changed: 1 })))
+    expect(useLibraryStore.getState().bulkEdit?.completed).toBe(1)
+    expect(notify).not.toHaveBeenCalled()
+
+    act(() => bulkEditProgress!(progress({ completed: 3, changed: 3, running: false })))
+    expect(useLibraryStore.getState().bulkEdit).toBeNull()
+    expect(notify).toHaveBeenCalledTimes(1)
+    expect(notify.mock.calls[0]![0].message).toBe('Edited 3 books')
+  })
+
+  it('adds the failed books to the selection and keeps what was selected (AC17)', async () => {
+    const book = (id: string) => ({ id }) as never
+    useLibraryStore.setState({ books: [book('a'), book('b'), book('c')] })
+    useUIStore.getState().selectBook('a')
+    await mount()
+    act(() =>
+      bulkEditProgress!(
+        progress({
+          completed: 3,
+          failed: 2,
+          failedIds: ['b', 'gone'],
+          lastError: 'x',
+          running: false
+        })
+      )
+    )
+    expect([...useUIStore.getState().selection.ids].sort()).toEqual(['a', 'b'])
+  })
+
+  it('lets go of the subscription on unmount', async () => {
+    const { unmount } = await mount()
+    unmount()
+    expect(releaseBulkEdit).toHaveBeenCalledTimes(1)
   })
 })

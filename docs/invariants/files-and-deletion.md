@@ -49,15 +49,16 @@ Entry points, all funneling into one `DeleteBookDialog` (mounted in `App.tsx`, k
 
 ## Bulk actions
 
-Three, and deliberately not symmetric — the services under them are not.
+Four, and deliberately not symmetric — the services under them are not.
 
 - **Delete** — `book-delete.deleteBooks(ids)`. Not a loop over `deleteBook`: that removes each book from the catalog individually, and every one of those enqueues a whole-file rewrite of `catalog.json` over SMB plus a `libraryChanged` broadcast that reloads the library. This does the per-book work with no catalog contact and finishes with one `writeFullCatalog()`. A single failure never aborts the rest; the result carries `failed` and those books stay selected so the report doubles as the retry.
 - **Send to device** — no main-process work at all. `sendToDevice` returns as soon as the job is enqueued and the transfer queue is already serial, so `device.store.sendBooksToDevice` loops the existing IPC and `StatusBar` counts the jobs for free. Books already on the device are skipped, using the same scanned presence map the card badge uses.
 - **Re-hydrate** — `services/bulk-hydrate.ts`, a real job: sequential (the sidecar's thread pool would otherwise fan out concurrent hydrations at rate-limited APIs), cancellable, and batched via a `batched` option on `importer.hydrate` that suppresses its per-book `upsertCatalog` and `libraryChanged` so the job can write the catalog once at the end. Canceling stops the loop, not the book in flight. Progress and Cancel live in `StatusBar`, because the job outlives the selection; the run's outcome arrives as a toast when it ends (see `docs/invariants/refresh-feedback.md`).
+- **Edit tags, series and read status** — `services/bulk-edit.ts`, the re-hydrate's sibling and never run beside it (`services/bulk-job-gate.ts`): it takes operations, not values, and computes each book's patch from its row at write time, so a book that already matches is not written and gains no claim. A book is wholly written or unchanged — a failed `metadata.json` write restores its row — and the failed ones are added to the selection as the retry set. The modal is `BulkEditDialog`; progress, Cancel and the closing toast are the re-hydrate's. Design: `docs/superpowers/specs/2026-12-10-bulk-and-multi-author-edit-design.md`.
 
 `findHydratableFile` is shared between the bulk job and the single-book `metadata:rehydrateBook` handler so the two cannot disagree about what a book can be hydrated from. PDF-only books have nothing, and are skipped, not failed.
 
-The surface is `SelectionPanel` (the detail slot, same 360px width so the grid never re-flows when the selection changes size), a selection-scoped context menu, and `DeleteSelectionDialog`. Per-book actions are *absent* from the multi-selection menu rather than disabled — silently applying "Read" to one book of twelve is worse than not offering it.
+The surface is `SelectionPanel` (the detail slot, same 360px width so the grid never re-flows when the selection changes size), a selection-scoped context menu, and `DeleteSelectionDialog`. Per-book actions (the full metadata editor among them) are *absent* from the multi-selection menu rather than disabled — silently applying "Read" to one book of twelve is worse than not offering it.
 
 ---
 
