@@ -64,6 +64,8 @@
 }
 ```
 
+The `authors` array has only ever held one element: a co-authored book is one element whose `name` is the names joined with " & " (and whose `sort` is each name's key joined the same way), so the array is _not_ evidence of multi-author support, and writers must keep it at one element.
+
 This is the canonical data contract (iOS companion depends on it). The writer is `importer.writeMetadataJson`.
 
 **`cover` (decided 2026-12-09)** — the two fixed filenames, or `null` when the book has no cover. **A cover's provenance is not recorded**: the sidecar reports `source`, `width` and `height` with the cover it writes, and the main process deliberately keeps only the paths, so neither the `books` row nor this file carries them. Which candidate a book is wearing is decided by byte identity against `cover_full.jpg` (the cover picker's `applied`, `src/types/metadata.types.ts`), never by a stored source. No client reads them: the REST payload's `cover` is `{ thumb, full, version }` (`docs/rest-api.md`). An earlier version of this example showed the three fields as if they were written; they never were.
