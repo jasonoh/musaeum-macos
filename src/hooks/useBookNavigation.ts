@@ -84,6 +84,7 @@ export function useBookNavigation({
   const contextMenu = useUIStore((s) => s.contextMenu)
   const deletingBookId = useUIStore((s) => s.deletingBookId)
   const deletingSelection = useUIStore((s) => s.deletingSelection)
+  const bulkEditing = useUIStore((s) => s.bulkEditing)
   const editingBookId = useUIStore((s) => s.editingBookId)
   const removingFromDevice = useUIStore((s) => s.removingFromDevice)
   const readerBookId = useReaderStore((s) => s.bookId)
@@ -136,6 +137,7 @@ export function useBookNavigation({
       contextMenu ||
       deletingBookId ||
       deletingSelection ||
+      bulkEditing ||
       editingBookId ||
       removingFromDevice ||
       readerBookId
@@ -216,6 +218,7 @@ export function useBookNavigation({
     contextMenu,
     deletingBookId,
     deletingSelection,
+    bulkEditing,
     editingBookId,
     removingFromDevice,
     readerBookId,

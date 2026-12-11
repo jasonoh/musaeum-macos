@@ -124,4 +124,13 @@ describe('Enter in the library', () => {
     enter(document.body)
     expect(openBook).not.toHaveBeenCalled()
   })
+
+  it('leaves Escape to the bulk edit dialog, which closes itself', () => {
+    useUIStore.setState({ bulkEditing: true })
+    render(<Probe />)
+    select('enter-a', 'enter-b')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(useUIStore.getState().selection.ids.size).toBe(2)
+    useUIStore.setState({ bulkEditing: false })
+  })
 })

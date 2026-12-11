@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDeviceStore } from '@/stores/device.store'
 import { useLibraryStore } from '@/stores/library.store'
@@ -77,5 +77,17 @@ describe('SelectionPanel blocked-action notice', () => {
     expect(screen.getByText(ACT)).toBeTruthy()
     expect(screen.queryByText(DELETE)).toBeNull()
     expect(screen.queryByText(SAVE)).toBeNull()
+  })
+})
+
+describe('SelectionPanel bulk edit entry', () => {
+  it('opens the bulk edit dialog, and is disabled offline like the other actions', () => {
+    mount(nasStatus('connected'))
+    fireEvent.click(button(/Edit tags/))
+    expect(useUIStore.getState().bulkEditing).toBe(true)
+    useUIStore.setState({ bulkEditing: false })
+    cleanup()
+    mount(nasStatus('missing'))
+    expect(button(/Edit tags/).disabled).toBe(true)
   })
 })

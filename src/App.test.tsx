@@ -40,6 +40,7 @@ const STUBBED = [
   ['@/components/library/BookEditor', 'BookEditor'],
   ['@/components/library/CoverPicker', 'CoverPicker'],
   ['@/components/library/DeleteBookDialog', 'DeleteBookDialog'],
+  ['@/components/library/BulkEditDialog', 'BulkEditDialog'],
   ['@/components/library/DeleteSelectionDialog', 'DeleteSelectionDialog'],
   ['@/components/library/ImportOverlay', 'ImportOverlay'],
   ['@/components/library/RemoveFromDeviceDialog', 'RemoveFromDeviceDialog'],
@@ -87,6 +88,7 @@ vi.mock('@/components/library/BookDetail', () => ({ BookDetail: none }))
 vi.mock('@/components/library/BookEditor', () => ({ BookEditor: none }))
 vi.mock('@/components/library/CoverPicker', () => ({ CoverPicker: none }))
 vi.mock('@/components/library/DeleteBookDialog', () => ({ DeleteBookDialog: none }))
+vi.mock('@/components/library/BulkEditDialog', () => ({ BulkEditDialog: none }))
 vi.mock('@/components/library/DeleteSelectionDialog', () => ({ DeleteSelectionDialog: none }))
 vi.mock('@/components/library/ImportOverlay', () => ({ ImportOverlay: none }))
 vi.mock('@/components/library/RemoveFromDeviceDialog', () => ({ RemoveFromDeviceDialog: none }))
