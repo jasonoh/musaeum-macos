@@ -98,6 +98,8 @@ interface UIState {
   deletingBookId: string | null
   /** Whether the bulk delete confirmation is open. */
   deletingSelection: boolean
+  /** Whether the bulk metadata edit modal is open for the selection. */
+  bulkEditing: boolean
   /** Book whose metadata editor is open. */
   editingBookId: string | null
   /** Book whose cover picker is open. */
@@ -153,6 +155,7 @@ interface UIState {
   closeContextMenu(): void
   requestDelete(bookId: string | null): void
   requestSelectionDelete(open: boolean): void
+  requestBulkEdit(open: boolean): void
   requestEdit(bookId: string | null): void
   requestCoverPicker(bookId: string | null): void
   requestDeviceRemoval(target: DeviceRemovalTarget | null): void
@@ -210,6 +213,7 @@ export const useUIStore = create<UIState>()(
       contextMenu: null,
       deletingBookId: null,
       deletingSelection: false,
+      bulkEditing: false,
       editingBookId: null,
       coverPickerBookId: null,
       removingFromDevice: null,
@@ -269,6 +273,7 @@ export const useUIStore = create<UIState>()(
         }
         set({ deletingSelection: open, contextMenu: null })
       },
+      requestBulkEdit: (bulkEditing) => set({ bulkEditing, contextMenu: null }),
       requestEdit: (editingBookId) => set({ editingBookId, contextMenu: null }),
       // Both entry points (the detail panel's cover, the context menu) open the
       // one dialog, so the menu has to go the way every other dialog's does

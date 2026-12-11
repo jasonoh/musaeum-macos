@@ -9,6 +9,7 @@ import {
   BookIcon,
   CloseIcon,
   DeviceIcon,
+  PencilIcon,
   RefreshIcon,
   SendIcon,
   SortArrowIcon,
@@ -30,6 +31,7 @@ export function SelectionPanel() {
   const selectedIds = useUIStore((s) => s.selection.ids)
   const clearSelection = useUIStore((s) => s.clearSelection)
   const requestSelectionDelete = useUIStore((s) => s.requestSelectionDelete)
+  const requestBulkEdit = useUIStore((s) => s.requestBulkEdit)
   const books = useLibraryStore((s) => s.books)
   const online = useNASStore((s) => s.status?.state === 'connected')
   const label = useNASStore((s) => s.status?.copy.label ?? undefined)
@@ -135,6 +137,15 @@ export function SelectionPanel() {
         >
           <RefreshIcon className="h-4 w-4" />
           Refresh metadata
+        </button>
+        <button
+          disabled={!online}
+          title={online ? undefined : label}
+          onClick={() => requestBulkEdit(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-md border border-ink-600 px-3 py-2 text-[13px] text-parchment-dim hover:bg-ink-800 hover:text-parchment disabled:opacity-40"
+        >
+          <PencilIcon className="h-4 w-4" />
+          Edit tags / series / status…
         </button>
         {/* The selection is the scope: the picker is the same dialog one card's
             menu opens, and for a bulk scope nothing is ticked (D9) */}

@@ -8,6 +8,7 @@ import { BookDetail } from '@/components/library/BookDetail'
 import { BookEditor } from '@/components/library/BookEditor'
 import { CoverPicker } from '@/components/library/CoverPicker'
 import { DeleteBookDialog } from '@/components/library/DeleteBookDialog'
+import { BulkEditDialog } from '@/components/library/BulkEditDialog'
 import { DeleteSelectionDialog } from '@/components/library/DeleteSelectionDialog'
 import { ImportOverlay } from '@/components/library/ImportOverlay'
 import { RemoveFromDeviceDialog } from '@/components/library/RemoveFromDeviceDialog'
@@ -47,6 +48,7 @@ export default function App() {
   const modal = useUIStore((s) => s.modal)
   const deletingBookId = useUIStore((s) => s.deletingBookId)
   const deletingSelection = useUIStore((s) => s.deletingSelection)
+  const bulkEditing = useUIStore((s) => s.bulkEditing)
   const editingBookId = useUIStore((s) => s.editingBookId)
   const coverPickerBookId = useUIStore((s) => s.coverPickerBookId)
 
@@ -70,6 +72,7 @@ export default function App() {
       {/* Keyed so each book opens the dialog with a fresh format selection */}
       {deletingBookId && <DeleteBookDialog key={deletingBookId} />}
       {deletingSelection && <DeleteSelectionDialog />}
+      {bulkEditing && <BulkEditDialog />}
       {/* Keyed so the form re-initializes from whichever book is being edited */}
       {editingBookId && <BookEditor key={editingBookId} />}
       {/* Keyed so each book opens the picker with its own gather in flight, and

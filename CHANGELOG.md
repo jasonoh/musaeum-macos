@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Added
+
+- **You can edit tags, series and read status on many books at once.** Select two or more books and choose **Edit tags / series / status…** in the selection panel. You can add tags, remove any of the tags the selected books carry (each shows how many books have it), set or clear a series, and set the read status; only the parts you fill in are changed. Before you apply, the dialog says what will happen, for example _Adds Sci-Fi to 41 of 44 books; 3 already have it_. A book that already has a tag keeps its own spelling of it, and a book moved into a different series loses its old number in that series. Tags and series you set this way are locked like an edit in the book's editor, so a later metadata refresh won't replace them; the padlock in the editor releases them. The selection stays after you apply, and the library updates when the edit finishes.
+
 ## [0.12.1] — 2026-12-10
 
 ### Changed
