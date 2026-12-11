@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Fixed
+
+- **A long error in a message no longer runs out of its box.** A file path or other long run of characters without spaces in a message's detail, such as the reason a bulk edit couldn't write a book, now wraps inside the message instead of spilling past its right edge.
+
 ## [0.14.0] — 2026-12-11
 
 ### Added
