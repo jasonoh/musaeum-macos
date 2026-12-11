@@ -8,6 +8,10 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 
 - **You can retry the metadata engine's setup without relaunching Musaeum.** The first time Musaeum runs, it installs what its metadata engine needs, which takes a minute and a network connection. If that failed, because you were offline or had no suitable Python, the only way to try again was to quit and reopen the app. Settings → Tools now shows the failure and its reason with a **Try again** button, and the metadata engine starts using the new setup as soon as it succeeds. If Python was missing, install it and press **Try again**.
 
+### Changed
+
+- **The metadata engine's first-run setup now shows what it's doing.** The install can take a minute or more, and the status bar used to show the same line, _Installing metadata dependencies…_, the whole time, so it could look stuck. It now shows each step beside that line as it happens: the packages it finds, each download with its size, and the final install with how many packages it's putting in. Settings → Tools shows the same steps.
+
 ## [0.14.3] — 2026-12-11
 
 ### Fixed

@@ -116,19 +116,24 @@ export function StatusBar() {
         </span>
       )}
       {/* First launch only: the packaged app builds its Python environment
-          before metadata features work. `title` carries the detail — pip's
-          failure line is far too long for a 28px bar. */}
+          before metadata features work. While it runs, the step pip is on
+          shows beside the message, so a minute-long install visibly moves; a
+          failure's detail stays in `title`, since pip's failure line is far
+          too long for a 28px bar. */}
       {pythonEnv && (
         <span
           title={pythonEnv.detail}
           className={
             pythonEnv.stage === 'failed'
               ? 'flex items-center gap-1.5 text-danger-400'
-              : 'flex items-center gap-1.5 text-gold-400'
+              : 'flex min-w-0 items-center gap-1.5 text-gold-400'
           }
         >
-          {pythonEnv.stage !== 'failed' && <SpinnerIcon className="h-3 w-3" />}
-          {pythonEnv.message}
+          {pythonEnv.stage !== 'failed' && <SpinnerIcon className="h-3 w-3 shrink-0" />}
+          <span className="shrink-0">{pythonEnv.message}</span>
+          {pythonEnv.stage !== 'failed' && pythonEnv.detail && (
+            <span className="truncate text-parchment-faint">{pythonEnv.detail}</span>
+          )}
         </span>
       )}
       {loading && <span className="ml-auto">Loading…</span>}
