@@ -23,7 +23,10 @@ function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
       className={`pointer-events-auto flex w-[380px] animate-slide-up items-start gap-2.5 rounded-lg border bg-ink-850/95 px-3.5 py-2.5 shadow-cover-lift backdrop-blur-xs ${tone.border}`}
     >
       <ToastIcon kind={toast.kind} className={`mt-0.5 h-4 w-4 shrink-0 ${tone.icon}`} />
-      <div className="min-w-0 flex-1">
+      {/* `wrap-anywhere`: a detail is often a raw error, and a path or an id in
+          one has no space to break at — without it the line runs out of the
+          card (seen 2026-12-11 with an EACCES path in a bulk-edit report) */}
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="text-[13px] leading-5 text-parchment">{toast.message}</p>
         {toast.detail && (
           <p className="mt-0.5 text-[11.5px] leading-4 text-parchment-dim">{toast.detail}</p>
