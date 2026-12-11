@@ -150,6 +150,8 @@ describe('sortableAuthor', () => {
 
   it('passes through names it would only mangle', () => {
     expect(sortableAuthor('Dickinson, Seth')).toBe('Dickinson, Seth')
+    // A one-letter tail is an initial, not a suffix
+    expect(sortableAuthor('Thomas, D.')).toBe('Thomas, D.')
     expect(sortableAuthor('Homer')).toBe('Homer')
     expect(sortableAuthor(null)).toBeNull()
     expect(sortableAuthor('   ')).toBeNull()
@@ -350,5 +352,31 @@ describe('linear time on a long run of spaces (Sonar S8786)', () => {
     const author = 'a' + ' '.repeat(LONG) + 'b'
     expect(elapsedMs(() => splitAuthors(author))).toBeLessThan(BOUND_MS)
     expect(splitAuthors('  A  &  B ;C and   D  ')).toEqual(['A', 'B', 'C', 'D'])
+  })
+})
+
+describe('sortableAuthor: a suffix or credential after the comma', () => {
+  it('keys the name by its surname, as the same name without the comma', () => {
+    expect(sortableAuthor('Frederick P. Brooks, Jr.')).toBe('Brooks Jr., Frederick P.')
+    expect(sortableAuthor('Frederick P. Brooks, Jr.')).toBe(
+      sortableAuthor('Frederick P. Brooks Jr.')
+    )
+    expect(sortableAuthor('William H. Draper, III')).toBe('Draper III, William H.')
+  })
+
+  it('reads a credential however it is spelled', () => {
+    expect(sortableAuthor('Harvey Karp, M. D.')).toBe('Karp M. D., Harvey')
+    expect(sortableAuthor('Peter Attia, MD')).toBe('Attia MD, Peter')
+    expect(sortableAuthor('John Gottman, Ph.D.')).toBe('Gottman Ph.D., John')
+  })
+
+  it('keys each co-author the same way', () => {
+    expect(sortableAuthor('Stephen M. Kosslyn, PhD & G. Wayne Miller')).toBe(
+      'Kosslyn PhD, Stephen M. & Miller, G. Wayne'
+    )
+  })
+
+  it('keeps a one-word name with its suffix', () => {
+    expect(sortableAuthor('Prince, Jr.')).toBe('Prince Jr.')
   })
 })

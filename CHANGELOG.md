@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-11
+
+### Fixed
+
+- **Authors with a suffix or credential sort under their surname.** A name written with a comma before a suffix, such as _Frederick P. Brooks, Jr._, _Harvey Karp, M. D._ or _John Gottman, Ph.D._, was read as a reversed "Surname, First" name and sorted under the first name. It now sorts under the surname, in the same place as the name written without the comma. A book already in the library moves to its new place the next time it's edited or its metadata is fetched again.
+
 ## [0.15.1] — 2026-12-11
 
 ### Fixed
