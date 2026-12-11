@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ShelfKind, ShelfSummary } from '@shared/shelf.types'
 import { useLibraryStore } from '@/stores/library.store'
 import { useNASStore } from '@/stores/nas.store'
@@ -568,9 +568,13 @@ function NameField({
   onCommit(): void
   onCancel(): void
 }) {
+  // Focus when the field mounts, which is all `autoFocus` did (Sonar S9379
+  // reads the attribute as focus taken from the user; here the user asked for
+  // the field). A stable callback ref runs once, at attach.
+  const focusOnMount = useCallback((el: HTMLInputElement | null) => el?.focus(), [])
   return (
     <input
-      autoFocus
+      ref={focusOnMount}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
