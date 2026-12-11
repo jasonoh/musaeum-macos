@@ -5,6 +5,7 @@ import type {
   GoogleBooksProbeRequest
 } from '@shared/settings.types'
 import { probeGoogleBooksKey } from '../services/google-books-probe'
+import { setUpPythonEnvAgain } from '../services/metadata-engine'
 import { getPythonEnvState } from '../services/python-env'
 import * as settings from '../services/settings'
 import { handle } from './handle'
@@ -25,6 +26,7 @@ export function registerSettingsHandlers(): void {
     settings.saveSettingsAndApply(updates)
   )
   handle('settings:getPythonEnv', () => getPythonEnvState())
+  handle('settings:setUpPythonEnv', () => setUpPythonEnvAgain())
   handle('settings:testGoogleBooksKey', (request: GoogleBooksProbeRequest) =>
     probeGoogleBooksKey(request)
   )

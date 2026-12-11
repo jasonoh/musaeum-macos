@@ -378,6 +378,13 @@ export interface MusaeumAPI {
      * this is how a late mount learns the metadata engine never started.
      */
     getPythonEnv(): Promise<PythonEnvProgress | null>
+    /**
+     * Run the metadata engine's setup again after it failed (Settings → Tools →
+     * Try again), restarting the sidecar on success. Answers whether the engine
+     * is ready; progress and the reason for a failure arrive on
+     * `pythonEnvProgress`, as at launch.
+     */
+    setUpPythonEnv(): Promise<boolean>
   }
 
   migration: {

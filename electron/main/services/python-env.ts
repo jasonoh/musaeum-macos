@@ -320,8 +320,8 @@ function noInterpreterMessage(): string {
   const [major, minor] = MIN_PYTHON
   return (
     `No Python ${major}.${minor} or newer found. Install one ` +
-    `(\`brew install python@3.12\`) and reopen Musaeum, or point Settings at an ` +
-    `interpreter that already has the sidecar's packages.`
+    `(\`brew install python@3.12\`), then press Try again in Settings → Tools, ` +
+    `or point Settings at an interpreter that already has the sidecar's packages.`
   )
 }
 
