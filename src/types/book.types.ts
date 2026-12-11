@@ -583,9 +583,58 @@ export function sortableAuthor(name: string | null | undefined): string | null {
   if (!name) return null
   const names = splitAuthors(name)
   if (names.length >= 2) {
-    return names.map((n) => legacySortableAuthor(n)).join(AUTHOR_JOINER)
+    return names.map((n) => nameSortKey(n)).join(AUTHOR_JOINER)
   }
-  return legacySortableAuthor(name)
+  return nameSortKey(name)
+}
+
+/**
+ * What may follow a name's one comma without making it an inverted name:
+ * "Frederick P. Brooks, Jr.", "Harvey Karp, M. D.", "John Gottman, Ph.D.".
+ * Compared with spaces and dots dropped, so "M. D.", "M.D." and "MD" are one
+ * entry. No single letter: "Thomas, D." is a surname and an initial.
+ */
+const COMMA_SUFFIXES = new Set([
+  'jr',
+  'sr',
+  'ii',
+  'iii',
+  'iv',
+  'md',
+  'phd',
+  'jd',
+  'edd',
+  'psyd',
+  'dds',
+  'dvm',
+  'rn',
+  'mba',
+  'esq'
+])
+
+/**
+ * One name's key. A name whose one comma is followed by a suffix or a
+ * credential is not inverted ("Frederick P. Brooks, Jr." is Brooks, not
+ * Frederick), so it is keyed like the same name without the comma, the
+ * suffix after the surname: "Brooks Jr., Frederick P.", which is also what
+ * "Frederick P. Brooks Jr." keys to. Every other name keys as before.
+ * On the owner's library (2026-12-11) that was 19 books, every one of them
+ * among the 51 repaired from Calibre's `|` that day, all sorting under a
+ * first name until this.
+ */
+function nameSortKey(name: string): string | null {
+  const clean = name.trim().replace(/\s+/g, ' ')
+  const comma = clean.indexOf(',')
+  if (comma > 0 && comma === clean.lastIndexOf(',')) {
+    const head = clean.slice(0, comma).trim()
+    const tail = clean.slice(comma + 1).trim()
+    if (head && COMMA_SUFFIXES.has(tail.replace(/[\s.]/g, '').toLowerCase())) {
+      const key = legacySortableAuthor(head)!
+      const split = key.indexOf(',')
+      return split < 0 ? `${key} ${tail}` : `${key.slice(0, split)} ${tail}${key.slice(split)}`
+    }
+  }
+  return legacySortableAuthor(clean)
 }
 
 /**

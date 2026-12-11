@@ -57,6 +57,16 @@ describe('author sort in the form (AC22)', () => {
     expect(editsSince(legacy, form).authorSort).toBe('Pratchett, Terry & Gaiman, Neil')
   })
 
+  it('opens a suffixed name stored under its pre-suffix key blank, so a save re-keys it', () => {
+    // Before suffixes were read, "Frederick P. Brooks, Jr." keyed to itself;
+    // that stored key must still read as derived, not as the user's own
+    const name = 'Frederick P. Brooks, Jr.'
+    const stored = { ...makeBook('b3', 'The Mythical Man-Month'), author: name, authorSort: name }
+    expect(toForm(stored).authorSort).toBe('')
+    const form = { ...toForm(stored), author: 'Fred Brooks, Jr.' }
+    expect(editsSince(stored, form).authorSort).toBe('Brooks Jr., Fred')
+  })
+
   it('shows a genuinely custom key and leaves it alone when the author changes', () => {
     const custom = { ...legacy, authorSort: 'Custom' }
     const form = { ...toForm(custom), author: 'Neil Gaiman' }
