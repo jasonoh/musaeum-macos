@@ -2,7 +2,7 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
-## [Unreleased] — 2026-12-11
+## [0.13.0] — 2026-12-11
 
 ### Added
 
