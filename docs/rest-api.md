@@ -422,7 +422,7 @@ The book's PDF laid out as an EPUB (`{book}/derived/reflow.epub`, produced by th
 | **404** | Not eligible (see above), or the PDF is gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **503** | The share is not mounted (`Retry-After: 5`), or the byte budget is spent (`Retry-After: 1`) — a 202 holds no byte slot.                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
-A pass can take minutes (a 535-page book measured 176 s); the client keeps polling. Hanging up does not cancel it.
+A pass can take minutes (a 535-page book measured 176 s); the client keeps polling. Hanging up does not cancel it. The Mac lays out at most two books at once, so a 202 can also carry `phase: "queued"`, with `0`/`0`, while this book waits for another book's pass to finish; the polling is the same.
 
 ### `PUT /api/books/{id}/reading`
 

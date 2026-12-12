@@ -338,3 +338,141 @@ describe('the service’s view of a pass (D8)', () => {
     expect(wireStatus('b18')).toBeNull()
   })
 })
+
+describe('the cap across books', () => {
+  /** Every `call` gets its own promise, settled by the test, in call order. */
+  function deferCalls(): Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> {
+    const pending: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = []
+    vi.mocked(sidecar.call).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          pending.push({ resolve, reject })
+        }) as never
+    )
+    return pending
+  }
+
+  /** Let every queued stat, realpath and promise hop settle. */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+  }
+
+  /**
+   * Start each book only once the one before it has reached the cap: the
+   * lookups before it are async, so books started together arrive in any order.
+   */
+  async function startInOrder<T>(
+    ids: string[],
+    run: (id: string) => Promise<T>
+  ): Promise<Array<Promise<T>>> {
+    const runs: Array<Promise<T>> = []
+    for (const id of ids) {
+      runs.push(run(id))
+      await settle()
+    }
+    return runs
+  }
+
+  function bookIdsCalled(): string[] {
+    return vi
+      .mocked(sidecar.call)
+      .mock.calls.map((c) => (c[1] as Record<string, string>).book_id ?? '')
+  }
+
+  it('holds a third book until a running pass settles, and says so', async () => {
+    for (const id of ['c1', 'c2', 'c3']) await seedPdf(id)
+    const pending = deferCalls()
+
+    const runs = await startInOrder(['c1', 'c2', 'c3'], ensure)
+    await settle()
+    expect(bookIdsCalled()).toEqual(['c1', 'c2'])
+    expect(wireStatus('c3')?.phase).toBe('queued')
+    expect(events.broadcast).toHaveBeenCalledWith('reflowProgress', {
+      bookId: 'c3',
+      phase: 'queued',
+      completed: 0,
+      total: 0
+    })
+
+    pending[0]!.resolve(PRODUCED)
+    await settle()
+    expect(bookIdsCalled()).toEqual(['c1', 'c2', 'c3'])
+    expect(wireStatus('c3')?.phase).toBe('start')
+
+    pending[1]!.resolve(PRODUCED)
+    pending[2]!.resolve(PRODUCED)
+    await Promise.all(runs)
+  })
+
+  it('frees the slot when a pass rejects', async () => {
+    for (const id of ['d1', 'd2', 'd3']) await seedPdf(id)
+    const pending = deferCalls()
+
+    const runs = await startInOrder(['d1', 'd2', 'd3'], (id) => ensure(id).catch(() => null))
+    await settle()
+    pending[0]!.reject(new Error('sidecar exited'))
+    await settle()
+    expect(bookIdsCalled()).toEqual(['d1', 'd2', 'd3'])
+
+    pending[1]!.resolve(PRODUCED)
+    pending[2]!.resolve(PRODUCED)
+    await Promise.all(runs)
+  })
+
+  it('keeps the slot across the retry, so a later book does not cut in', async () => {
+    for (const id of ['e1', 'e2', 'e3']) await seedPdf(id)
+    const pending = deferCalls()
+
+    const runs = await startInOrder(['e1', 'e2', 'e3'], ensure)
+    await settle()
+    pending[0]!.resolve({ status: 'fallback', verdict: 'unstable_layout', reason: 'pages failed' })
+    await settle()
+    expect(bookIdsCalled()).toEqual(['e1', 'e2', 'e1'])
+
+    pending[2]!.resolve(PRODUCED)
+    await settle()
+    expect(bookIdsCalled()).toEqual(['e1', 'e2', 'e1', 'e3'])
+
+    pending[1]!.resolve(PRODUCED)
+    pending[3]!.resolve(PRODUCED)
+    await Promise.all(runs)
+  })
+
+  it('lets a book whose artifact is newer than its PDF skip the queue', async () => {
+    for (const id of ['f1', 'f2']) await seedPdf(id)
+    const dir = await seedPdf('f3')
+    await fs.mkdir(join(dir, 'derived'))
+    await fs.writeFile(join(dir, 'derived', 'reflow.epub'), 'PK')
+    const old = new Date(Date.now() - 60_000)
+    await fs.utimes(join(dir, 'Some Old Title.pdf'), old, old)
+    const pending = deferCalls()
+
+    const runs = await startInOrder(['f1', 'f2', 'f3'], ensure)
+    await settle()
+    expect(bookIdsCalled()).toEqual(['f1', 'f2', 'f3'])
+
+    for (const p of pending) p.resolve(PRODUCED)
+    await Promise.all(runs)
+  })
+
+  it('queues a book whose artifact is older than its PDF', async () => {
+    for (const id of ['g1', 'g2']) await seedPdf(id)
+    const dir = await seedPdf('g3')
+    await fs.mkdir(join(dir, 'derived'))
+    const epub = join(dir, 'derived', 'reflow.epub')
+    await fs.writeFile(epub, 'PK')
+    const old = new Date(Date.now() - 60_000)
+    await fs.utimes(epub, old, old)
+    const pending = deferCalls()
+
+    const runs = await startInOrder(['g1', 'g2', 'g3'], ensure)
+    await settle()
+    expect(bookIdsCalled()).toEqual(['g1', 'g2'])
+
+    pending[0]!.resolve(PRODUCED)
+    pending[1]!.resolve(PRODUCED)
+    await settle()
+    pending[2]!.resolve(PRODUCED)
+    await Promise.all(runs)
+  })
+})

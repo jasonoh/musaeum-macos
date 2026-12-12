@@ -1,6 +1,7 @@
+import { promises as fs } from 'fs'
 import { dirname } from 'path'
 import type { ReflowProgress, ReflowResult } from '@shared/book.types'
-import { resolveBookFile } from './book-bytes'
+import { resolveBookFile, resolveReflowFile } from './book-bytes'
 import * as events from './events'
 import * as sidecar from './sidecar'
 
@@ -26,6 +27,11 @@ import * as sidecar from './sidecar'
  *   *making* a second call for a pass already in flight, which is what AC6's
  *   "does not start a second pass" means from this side.
  * - **A refusal is retried once, and only when a retry can help** (R4).
+ * - **At most `MAX_CONCURRENT_PASSES` books lay out at once.** A pass holds one
+ *   of the sidecar's four shared threads for minutes, and hydration, covers and
+ *   Kindle conversion queue behind whatever holds the rest; a hydration call
+ *   waits out its own 120 s default there. A book whose artifact is already
+ *   current skips the queue, so a cached open stays instant.
  *
  * Progress is re-broadcast on the app's own channel rather than handed to the
  * caller: the frames arrive on the sidecar's notification stream whether or not
@@ -78,6 +84,17 @@ const refusals = new Map<string, { reason: string; until: number }>()
 export const REFUSAL_TTL_MS = 60_000
 let subscribed = false
 
+/**
+ * Two of the sidecar's four shared threads. The other two stay free for
+ * hydration, covers and Kindle conversion, so a reader opening PDFs on the Mac
+ * while the phone downloads one cannot take every thread for minutes.
+ */
+export const MAX_CONCURRENT_PASSES = 2
+/** Passes holding a slot now. */
+let running = 0
+/** Passes waiting for a slot, first come first served. Each resolves holding one. */
+const waiting: Array<() => void> = []
+
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
@@ -125,6 +142,8 @@ export function resetForTests(): void {
   latest.clear()
   refusals.clear()
   subscribed = false
+  running = 0
+  waiting.length = 0
 }
 
 /**
@@ -189,6 +208,72 @@ async function pass(bookId: string): Promise<ReflowResult> {
   if (!pdf) throw new Error('This book has no PDF file to reflow')
 
   const bookDir = dirname(pdf)
+  if (await artifactLooksCurrent(bookId, pdf)) return attempt(bookDir, pdf, bookId)
+
+  // The slot covers the retry too: a book that gave its slot up between
+  // attempts would queue its own retry behind a book that arrived after it.
+  await acquireSlot(bookId)
+  try {
+    return await attempt(bookDir, pdf, bookId)
+  } finally {
+    releaseSlot()
+  }
+}
+
+/**
+ * True when `derived/reflow.epub` exists and is at least as new as the PDF, so
+ * the sidecar will most likely answer `cached` in moments.
+ *
+ * A guess, made without the stamp: only the sidecar knows the converter and
+ * helper versions D9 compares (the owner's 2026-12-08 call keeps that check
+ * there). So the guess can be wrong in one direction, after a converter or
+ * helper version bump, or a PDF replaced by an older-dated copy, and then that
+ * book's pass runs outside the cap. That costs one uncapped pass per book
+ * opened; the other direction, a cached book waiting minutes behind other
+ * books' passes, would cost every open.
+ */
+async function artifactLooksCurrent(bookId: string, pdf: string): Promise<boolean> {
+  const epub = await resolveReflowFile(bookId)
+  if (!epub) return false
+  try {
+    const [source, artifact] = await Promise.all([fs.stat(pdf), fs.stat(epub)])
+    return artifact.mtimeMs >= source.mtimeMs
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Take a slot, or wait for one. A wait is announced as a `queued` frame, both to
+ * the reader and to the wire's 202, and its end as `start`. The pass's own
+ * deadline starts at its sidecar call, so time spent here never counts against
+ * `REFLOW_TIMEOUT_MS`.
+ */
+async function acquireSlot(bookId: string): Promise<void> {
+  if (running < MAX_CONCURRENT_PASSES) {
+    running++
+    return
+  }
+  announce(bookId, 'queued')
+  await new Promise<void>((resolve) => waiting.push(resolve))
+  announce(bookId, 'start')
+}
+
+/** Hand the slot to the longest waiter, or give it back. */
+function releaseSlot(): void {
+  const next = waiting.shift()
+  if (next) next()
+  else running--
+}
+
+function announce(bookId: string, phase: string): void {
+  const frame = { phase, completed: 0, total: 0 }
+  latest.set(bookId, frame)
+  events.broadcast('reflowProgress', { bookId, ...frame } satisfies ReflowProgress)
+}
+
+/** One pass, retried once when the verdict is one a retry can heal (R4). */
+async function attempt(bookDir: string, pdf: string, bookId: string): Promise<ReflowResult> {
   const first = await ask(bookDir, pdf, bookId)
   if (first.status !== 'fallback' || !RETRY_VERDICTS.has(first.verdict)) return first
 

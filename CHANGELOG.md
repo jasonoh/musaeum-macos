@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased]
+
+### Changed
+
+- **At most two PDFs are prepared for reading at once.** Preparing a PDF to read like an EPUB takes minutes and shares the Mac's background workers with fetching metadata, covers and Kindle conversion, so opening several PDFs, on the Mac or the phone, could hold up everything else. A third PDF now waits its turn, and the reader says "Waiting for another book to finish…" while it does. A PDF already prepared still opens straight away.
+
 ## [0.15.2] — 2026-12-11
 
 ### Fixed
