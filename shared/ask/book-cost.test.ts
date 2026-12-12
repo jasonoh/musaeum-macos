@@ -41,8 +41,11 @@ describe('book cost', () => {
   })
   it('suggests first send plus ten follow-ups, rounded up to a quarter', () =>
     expect(suggestBudgetUsd(0.56, 0.07)).toBe(1.5))
-  it('does not bump an exact quarter to the next step', () =>
-    expect(suggestBudgetUsd(0.25, 0)).toBe(0.25))
+  it('does not bump an exact quarter to the next step', () => {
+    expect(suggestBudgetUsd(0.25, 0)).toBe(0.25)
+    // (0.029 + 10 × 0.0221) / 0.25 is 1.0000000000000002 in floating point
+    expect(suggestBudgetUsd(0.029, 0.0221)).toBe(0.25)
+  })
   it('suggests zero for a zero cost', () => expect(suggestBudgetUsd(0, 0)).toBe(0))
   it('gates with the safety factor and the answer reserve', () => {
     expect(fitsContext({ ...sonnet, contextWindow: 100_000 }, 87_185)).toEqual({
@@ -55,7 +58,7 @@ describe('book cost', () => {
     })
   })
   it('never fits a model with no known window', () =>
-    expect(fitsContext({ ...sonnet, contextWindow: null }, 1).fits).toBe(false))
+    expect(fitsContext({ ...sonnet, contextWindow: null }, 1)).toEqual({ fits: false, overBy: 0 }))
   it('derives the book character cap from the window', () =>
     expect(bookCharCap(1_000_000)).toBe(4_400_000))
   it('prices reported usage with cached tokens split out', () => {

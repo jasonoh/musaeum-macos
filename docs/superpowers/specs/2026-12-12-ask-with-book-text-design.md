@@ -1,7 +1,7 @@
 # Design: Ask with the book's own text (chapters up to the whole book, Mac first)
 
 **Date:** 2026-12-12
-**Status:** Draft for the owner's review. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not.
+**Status:** Draft for the owner's review. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not. **Slice 1 (the main process and the shared modules) is built on branch `feat/ask-book-text-slice1`, in review; slice 2 (the reader) is next.**
 **Scope:** The reader's Ask panel on the Mac gains an explicit, user-chosen rung that sends the book's own text — a chapter selection up to the whole book — when the selected model's context window can hold it, under a per-conversation spending budget. The phone is a later slice with its own short design.
 **Depends on:** `docs/superpowers/specs/2026-09-19-reader-ai-panel-design.md` (every decision there that this document does not name still holds), `docs/superpowers/specs/2026-10-13-phone-ask-design.md` (the shared `shared/ask/` home and `ai.ask`'s sink option).
 **Amends:** the AI-panel spec's D5 thesis ("the pointer is an index, the referent is verbatim") gains one explicit, opt-in exception, and its _L2, closed 2026-12-09_ note gains a pointer here. The amendment is written into that spec in the same change that lands slice 1.
