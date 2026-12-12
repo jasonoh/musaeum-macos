@@ -1,5 +1,7 @@
 import zipfile
 
+import pytest
+
 from extractors.book_sections import book_sections
 from tests.azw3_kf8 import build_epub, xhtml
 from tests.test_azw3_epub import ADOBE_ENCRYPTION, replace_member
@@ -73,7 +75,51 @@ def test_an_empty_spine_document_is_an_empty_section_not_a_failure(tmp_path):
 def test_a_drm_book_is_a_refusal_not_a_raise(tmp_path):
     path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))])
     replace_member(path, "META-INF/encryption.xml", ADOBE_ENCRYPTION.encode())
-    assert set(book_sections(str(path))) == {"error"}
+    out = book_sections(str(path))
+    assert set(out) == {"error"}
+    assert out["error"]
+
+
+def _rebuild_without(path, drop: str) -> None:
+    with zipfile.ZipFile(path) as z:
+        members = {n: z.read(n) for n in z.namelist() if n != drop}
+    with zipfile.ZipFile(path, "w") as z:
+        for n, d in members.items():
+            z.writestr(n, d)
+
+
+def test_a_zip_with_no_container_xml_is_a_refusal_not_a_raise(tmp_path):
+    path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))])
+    _rebuild_without(path, "META-INF/container.xml")
+    out = book_sections(str(path))
+    assert set(out) == {"error"}
+    assert out["error"]
+
+
+def test_a_malformed_opf_is_a_refusal_not_a_raise(tmp_path):
+    path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))])
+    with zipfile.ZipFile(path) as z:
+        opf = next(n for n in z.namelist() if n.endswith(".opf"))
+    replace_member(path, opf, b"<package><metadata></package")
+    out = book_sections(str(path))
+    assert set(out) == {"error"}
+    assert out["error"]
+
+
+def test_a_meta_charset_decodes_a_chapter_with_no_xml_declaration(tmp_path):
+    # iso-8859-2, not windows-1252: the cp1252 fallback would also read "café", so only a different
+    # charset (0xE8 is "č" here, "è" in cp1252) proves the <meta> is what chose the decoding.
+    body = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="iso-8859-2"/><title>t</title></head>'
+        "<body><p>čaj</p></body></html>"
+    )
+    path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", "<p/>")])
+    replace_member(path, "OEBPS/c1.xhtml", body.encode("iso-8859-2"))
+    with zipfile.ZipFile(path) as z:
+        raw = z.read("OEBPS/c1.xhtml")
+    assert b"<?xml" not in raw
+    assert pytest.raises(UnicodeDecodeError, raw.decode, "utf-8")
+    assert book_sections(str(path))["sections"][0]["text"] == "čaj"
 
 
 def test_the_rpc_is_registered():

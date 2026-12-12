@@ -6,6 +6,7 @@ book is a line the caller reports, not a failed frame.
 """
 
 import zipfile
+from xml.etree.ElementTree import ParseError
 
 from lxml import etree
 
@@ -34,7 +35,7 @@ def book_sections(path: str) -> dict:
     try:
         epub = read_epub(path)
         sections = [{"href": p, "text": _section_text(epub.files[p], p)} for p in epub.spine]
-    except (ValueError, zipfile.BadZipFile) as e:
+    except (ValueError, KeyError, ParseError, zipfile.BadZipFile) as e:  # OSError stays raised: transient I/O
         return {"error": str(e)}
     toc: list[dict] = []
     _flatten(epub.toc, 0, toc)

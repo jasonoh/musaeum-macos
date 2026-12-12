@@ -429,7 +429,7 @@ A pass can take minutes (a 535-page book measured 176 s); the client keeps polli
 
 ### `GET /api/books/{id}/ask/chapters`
 
-The book's chapters and what each would cost to send, with the Mac's model and figures, so the phone's book rung can offer a picker and price a selection before it asks. **JSON, GET-only.** It answers from what the Mac already holds: **it never fetches the model catalog** — `figures` and `priceSource` are the cached ones, and a book rung that needs fresher prices asks the Mac to refresh them.
+The book's chapters and what each would cost to send, with the Mac's model and figures, so the phone's book rung can offer a picker and price a selection before it asks. **JSON, GET-only.** It answers from what the Mac already holds: **it never fetches the model catalog** — `figures` and `priceSource` are the cached ones, and the route reports the Mac's cached figures; they refresh when the Mac's own Ask panel or Settings → AI fetches the catalog.
 
 It reads the book's **EPUB**, else the PDF's **produced reflow** (`derived/reflow.epub`). **It never starts a reflow:** a PDF-only book whose reflow has not been made answers `404 no text` rather than waiting minutes on a layout pass, and nothing is written to the book's folder.
 

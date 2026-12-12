@@ -57,6 +57,8 @@ A new sidecar RPC, `book_sections`, reads an EPUB with the AZW3 writer's existin
 
 The text is not foliate's, so a selection can estimate a few percent differently on the phone than the same selection on the Mac. That is the estimate's existing ±20% tolerance, not a new risk (parent _Known limits_), and recorded below.
 
+> **Amended 2026-12-12 (slice 3a):** a refusal is answered as a result `{ "error": … }` rather than a JSON-RPC error (the `tts_synthesize` convention), and section text is the raw `body.textContent` (no collapsing or trimming), matching the Mac reader's `measureBook`; a spine document that cannot be parsed is an empty section.
+
 ### P2 — The chapter list is a read route
 
 `GET /api/books/{id}/ask/chapters` answers what the phone's picker needs, all computed on the Mac:
