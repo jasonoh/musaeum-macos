@@ -19,7 +19,9 @@ const sonnet: ModelFigures = {
   source: 'catalog',
   catalogFetchedAt: null,
   candidates: [],
-  localHint: null
+  localHint: null,
+  overridden: [],
+  catalogFailed: false
 }
 
 describe('book cost', () => {
@@ -71,4 +73,13 @@ describe('book cost', () => {
     expect(canPrice({ ...sonnet, inputPerMTok: null })).toBe(false)
     expect(canPrice({ ...sonnet, contextWindow: null })).toBe(false)
   })
+})
+
+describe('figures with undefined fields', () => {
+  const blank = { ...sonnet } as Partial<ModelFigures> as ModelFigures
+  delete (blank as Partial<ModelFigures>).inputPerMTok
+  delete (blank as Partial<ModelFigures>).contextWindow
+  it('cannot price what has no input price or window', () => expect(canPrice(blank)).toBe(false))
+  it('does not fit an unknown window', () =>
+    expect(fitsContext(blank, 10)).toEqual({ fits: false, overBy: 0 }))
 })

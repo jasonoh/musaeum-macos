@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { CatalogEntry } from '@shared/ai-figures.types'
-import { matchCatalogModel, normalizeModelId, parseCatalog, resolveFigures } from './model-figures'
+import {
+  matchCatalogModel,
+  normalizeCatalogEntry,
+  normalizeModelId,
+  parseCatalog,
+  resolveFigures
+} from './model-figures'
 
 const cat = (id: string): CatalogEntry => ({
   id,
@@ -43,10 +49,33 @@ describe('parseCatalog', () => {
     ])
   })
 
+  it('reads a blank price string as unknown, not free', () => {
+    const [e] = parseCatalog({ data: [{ id: 'a/b', pricing: { prompt: '  ', completion: '' } }] })
+    expect(e?.inputPerMTok).toBeNull()
+    expect(e?.outputPerMTok).toBeNull()
+  })
+
   it("reads OpenRouter's negative variable-price marker as unknown", () => {
     const [e] = parseCatalog({ data: [{ id: 'a/b', pricing: { prompt: '-1', completion: '0' } }] })
     expect(e?.inputPerMTok).toBeNull()
     expect(e?.outputPerMTok).toBe(0)
+  })
+})
+
+describe('normalizeCatalogEntry', () => {
+  it('keeps an object with a string id and nulls figures that are not finite numbers >= 0', () => {
+    expect(normalizeCatalogEntry(null)).toBeNull()
+    expect(normalizeCatalogEntry({ id: 3 })).toBeNull()
+    expect(
+      normalizeCatalogEntry({ id: 'c/d', inputPerMTok: 'x', outputPerMTok: -1, contextWindow: 0 })
+    ).toEqual({
+      id: 'c/d',
+      contextWindow: null,
+      inputPerMTok: null,
+      outputPerMTok: null,
+      cachedInputPerMTok: null
+    })
+    expect(normalizeCatalogEntry({ id: 'a/b', inputPerMTok: 0 })?.inputPerMTok).toBe(0)
   })
 })
 
@@ -122,6 +151,16 @@ describe('resolveFigures', () => {
       contextWindow: 32768,
       inputPerMTok: 0,
       source: 'manual'
+    })
+  })
+
+  it('lists the overridden fields in order and none when nothing is typed', () => {
+    expect(resolveFigures(base).overridden).toEqual([])
+    expect(
+      resolveFigures({ ...base, override: { outputPerMTok: 1, contextWindow: 5 } })
+    ).toMatchObject({
+      overridden: ['contextWindow', 'outputPerMTok'],
+      catalogFailed: false
     })
   })
 

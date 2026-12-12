@@ -536,7 +536,7 @@ export interface MusaeumAPI {
      * stored config could not report on a key just pasted.
      */
     test(request: AiProbeRequest): Promise<AiProbeResult>
-    /** The selected model's context window and prices from typed figures and the cached catalog; never touches the network. */
+    /** The selected model's context window and prices from typed figures and the cached catalog; never fetches the catalog (a loopback endpoint may be asked for its context size). */
     getFigures(): Promise<ModelFigures>
     /** Same, but refreshes the catalog first when it is over a day old (never for a local endpoint) — the picker opening or Settings' Fetch prices. */
     fetchFigures(): Promise<ModelFigures>

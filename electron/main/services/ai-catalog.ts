@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
-import { parseCatalog } from '@ask/model-figures'
 import type { CatalogEntry } from '@shared/ai-figures.types'
+import { normalizeCatalogEntry, parseCatalog } from '@ask/model-figures'
 
 /**
  * OpenRouter's public model list, cached in `userData` — the data source behind
@@ -41,39 +41,89 @@ export function readCachedCatalog(): CachedCatalog | null {
     if (typeof raw !== 'object' || raw === null) return null
     const { fetchedAt, entries } = raw as { fetchedAt?: unknown; entries?: unknown }
     if (typeof fetchedAt !== 'number' || !Array.isArray(entries)) return null
-    return { fetchedAt, entries: entries as CatalogEntry[] }
+    // Validated, not cast: an older build's shape or a hand edit must not throw
+    // in `normalizeModelId` or read a missing price as free.
+    return {
+      fetchedAt,
+      entries: entries.flatMap((e) => {
+        const entry = normalizeCatalogEntry(e)
+        return entry ? [entry] : []
+      })
+    }
   } catch {
     return null
   }
 }
 
+let tmpCounter = 0
+
 function writeCache(cache: CachedCatalog): void {
   const path = cachePath()
   mkdirSync(app.getPath('userData'), { recursive: true })
-  const tmp = `${path}.tmp`
-  writeFileSync(tmp, JSON.stringify(cache))
-  renameSync(tmp, path)
+  // Unique per write, so two writers can never rename each other's half file.
+  const tmp = `${path}.${process.pid}.${++tmpCounter}.tmp`
+  try {
+    writeFileSync(tmp, JSON.stringify(cache))
+    renameSync(tmp, path)
+  } catch (err) {
+    rmSync(tmp, { force: true })
+    throw err
+  }
+}
+
+export interface CatalogOutcome {
+  catalog: CachedCatalog | null
+  /** True when a fetch was needed and failed — the catalog is then the stale cache, or null. */
+  failed: boolean
+}
+
+let inflight: Promise<CatalogOutcome> | null = null
+
+/** Same as `ensureCatalog`, plus whether the fetch failed; concurrent callers share one fetch. */
+export function ensureCatalogOutcome(
+  opts: { now?: number; fetchImpl?: typeof fetch } = {}
+): Promise<CatalogOutcome> {
+  const cached = readCachedCatalog()
+  const now = opts.now ?? Date.now()
+  if (cached && now - cached.fetchedAt < CATALOG_MAX_AGE_MS) {
+    return Promise.resolve({ catalog: cached, failed: false })
+  }
+  inflight ??= fetchCatalog(now, cached, opts.fetchImpl).finally(() => {
+    inflight = null
+  })
+  return inflight
 }
 
 export async function ensureCatalog(
   opts: { now?: number; fetchImpl?: typeof fetch } = {}
 ): Promise<CachedCatalog | null> {
-  const now = opts.now ?? Date.now()
-  const cached = readCachedCatalog()
-  if (cached && now - cached.fetchedAt < CATALOG_MAX_AGE_MS) return cached
+  return (await ensureCatalogOutcome(opts)).catalog
+}
+
+async function fetchCatalog(
+  now: number,
+  cached: CachedCatalog | null,
+  fetchImpl: typeof fetch = fetch
+): Promise<CatalogOutcome> {
+  let fresh: CachedCatalog
   try {
     const url = process.env.MUSAEUM_AI_CATALOG_URL || CATALOG_URL
-    const res = await (opts.fetchImpl ?? fetch)(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    })
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const entries = parseCatalog(await res.json())
     if (entries.length === 0) throw new Error('no models in the response')
-    const fresh = { entries, fetchedAt: now }
-    writeCache(fresh)
-    return fresh
+    fresh = { entries, fetchedAt: now }
   } catch (err) {
     console.warn(`[ai] catalog fetch failed: ${err instanceof Error ? err.message : String(err)}`)
-    return cached
+    return { catalog: cached, failed: true }
   }
+  // The data is good even when the disk is not: a failed write must not throw it away.
+  try {
+    writeCache(fresh)
+  } catch (err) {
+    console.warn(
+      `[ai] catalog cache write failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+  }
+  return { catalog: fresh, failed: false }
 }

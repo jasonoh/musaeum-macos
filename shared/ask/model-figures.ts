@@ -10,6 +10,7 @@
  */
 import type {
   CatalogEntry,
+  FigureKey,
   FiguresSource,
   ModelFigures,
   ModelOverride
@@ -26,8 +27,30 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  */
 function perMTok(v: unknown): number | null {
   const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN
-  if (v === '' || !Number.isFinite(n) || n < 0) return null
+  // `Number('  ')` is 0: a blank price is no price, not a free model.
+  if ((typeof v === 'string' && v.trim() === '') || !Number.isFinite(n) || n < 0) return null
   return Number((n * 1e6).toPrecision(12))
+}
+
+/** A cached figure: a finite number ≥ 0, else unknown (an older cache shape reads as null, never as free). */
+function figureOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null
+}
+
+/**
+ * One already-converted entry (the cache's shape), kept only when it has an id;
+ * a cache written by hand or by an older build must not throw or price a model at $0.
+ */
+export function normalizeCatalogEntry(raw: unknown): CatalogEntry | null {
+  if (!isRecord(raw) || typeof raw.id !== 'string' || raw.id === '') return null
+  const ctx = raw.contextWindow
+  return {
+    id: raw.id,
+    contextWindow: typeof ctx === 'number' && Number.isFinite(ctx) && ctx > 0 ? ctx : null,
+    inputPerMTok: figureOrNull(raw.inputPerMTok),
+    outputPerMTok: figureOrNull(raw.outputPerMTok),
+    cachedInputPerMTok: figureOrNull(raw.cachedInputPerMTok)
+  }
 }
 
 /** Reads the catalog body; skips malformed rows, never throws. */
@@ -37,14 +60,14 @@ export function parseCatalog(body: unknown): CatalogEntry[] {
   for (const row of body.data) {
     if (!isRecord(row) || typeof row.id !== 'string' || row.id === '') continue
     const pricing = isRecord(row.pricing) ? row.pricing : {}
-    const ctx = row.context_length
-    out.push({
+    const entry = normalizeCatalogEntry({
       id: row.id,
-      contextWindow: typeof ctx === 'number' && Number.isFinite(ctx) && ctx > 0 ? ctx : null,
+      contextWindow: row.context_length,
       inputPerMTok: perMTok(pricing.prompt),
       outputPerMTok: perMTok(pricing.completion),
       cachedInputPerMTok: perMTok(pricing.input_cache_read)
     })
+    if (entry) out.push(entry)
   }
   return out
 }
@@ -73,7 +96,6 @@ export function matchCatalogModel(
   return { entry: null, candidates: hits.map((e) => e.id) }
 }
 
-type FigureKey = 'contextWindow' | 'inputPerMTok' | 'outputPerMTok' | 'cachedInputPerMTok'
 const KEYS: FigureKey[] = ['contextWindow', 'inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
 
 /** Manual entry, then a local endpoint, then the catalog; each override field wins on its own. */
@@ -110,20 +132,23 @@ export function resolveFigures(input: {
   }
 
   const figures = { ...base }
-  let manual = false
+  const overridden: FigureKey[] = []
   for (const k of KEYS) {
     const v = override?.[k]
     if (v !== undefined && v !== null) {
       figures[k] = v
-      manual = true
+      overridden.push(k)
     }
   }
+  const manual = overridden.length > 0
 
   return {
     ...figures,
     source: manual ? 'manual' : source,
     catalogFetchedAt: catalog ? catalog.fetchedAt : null,
     candidates,
-    localHint: input.localHint
+    localHint: input.localHint,
+    overridden,
+    catalogFailed: false
   }
 }

@@ -11,7 +11,7 @@ import { DEFAULT_THRESHOLD_USD, bookCharCap } from '@ask/book-cost'
 import { resolveFigures } from '@ask/model-figures'
 import type { ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import type { ResolvedSetting, SettingSource } from '@shared/settings.types'
-import { ensureCatalog, readCachedCatalog } from './ai-catalog'
+import { ensureCatalogOutcome, readCachedCatalog } from './ai-catalog'
 import { getConfig } from './db'
 import { broadcast } from './events'
 
@@ -620,6 +620,9 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const consume = (events: SseEvent[]): boolean => {
     for (const event of events) {
       const outcome = readChunk(event.data)
+      // A provider may send usage unasked; off a book request it is dropped, so
+      // `aiDone.usage` is null there by rule, not by the provider's manners.
+      if (request.book === true && 'usage' in outcome && outcome.usage) usage = outcome.usage
       if (outcome.kind === 'delta') {
         emitChunk(requestId, entry, outcome.text)
       } else if (outcome.kind === 'done') {
@@ -632,8 +635,6 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
         }
         reason = reason ?? outcome.reason
         return true
-      } else if (outcome.kind === 'usage') {
-        usage = outcome.usage
       } else if (outcome.kind === 'error') {
         failure = outcome.message
         return true
@@ -786,11 +787,11 @@ function parseEventBlock(block: string): SseEvent | null {
 }
 
 export type ChunkOutcome =
-  | { kind: 'delta'; text: string }
-  | { kind: 'done'; reason: AskDoneReason }
+  | { kind: 'delta'; text: string; usage?: AiUsage }
+  | { kind: 'done'; reason: AskDoneReason; usage?: AiUsage }
   | { kind: 'error'; message: string }
   | { kind: 'usage'; usage: AiUsage }
-  | { kind: 'ignore' }
+  | { kind: 'ignore'; usage?: AiUsage }
 
 /**
  * One SSE payload, read as an OpenAI-compatible chat chunk.
@@ -825,20 +826,20 @@ export function readChunk(data: string): ChunkOutcome {
   if (message) return { kind: 'error', message }
 
   const choice = body.choices?.[0]
-  // The final usage chunk usually has empty `choices`, so it is read before the
-  // no-choice bail-out.
-  if (!choice) {
-    const usage = readUsage(body.usage)
-    return usage ? { kind: 'usage', usage } : { kind: 'ignore' }
-  }
+  // The final usage chunk usually has empty `choices`, but some compatible APIs
+  // put it on the chunk that also carries the finish reason: read it whatever
+  // the choice says, so it rides along with the outcome rather than being dropped.
+  const usage = readUsage(body.usage)
+  const withUsage = usage ? { usage } : {}
+  if (!choice) return usage ? { kind: 'usage', usage } : { kind: 'ignore' }
 
   // Text first: a chunk that carries both a token and a finish reason is a
   // token, and the reason arrives again on its own. Dropping content to label
   // the ending would be the worse of the two mistakes.
   const content = choice.delta?.content
-  if (typeof content === 'string' && content) return { kind: 'delta', text: content }
-  if (choice.finish_reason === 'length') return { kind: 'done', reason: 'length' }
-  return { kind: 'ignore' }
+  if (typeof content === 'string' && content) return { kind: 'delta', text: content, ...withUsage }
+  if (choice.finish_reason === 'length') return { kind: 'done', reason: 'length', ...withUsage }
+  return { kind: 'ignore', ...withUsage }
 }
 
 /** Defensive: a usage object whose counts are not numbers is no usage, and a missing cached count is zero. */
@@ -1062,16 +1063,20 @@ function figuresFor(
   model: string,
   baseUrl: string,
   catalog: ReturnType<typeof readCachedCatalog>,
-  localHint: number | null
+  localHint: number | null,
+  catalogFailed = false
 ): ModelFigures {
-  return resolveFigures({
-    modelId: model,
-    isLocal: isLoopback(baseUrl),
-    endpointIsOpenRouter: isOpenRouterEndpoint(baseUrl),
-    override: readModelOverrides()[model] ?? null,
-    catalog,
-    localHint
-  })
+  return {
+    ...resolveFigures({
+      modelId: model,
+      isLocal: isLoopback(baseUrl),
+      endpointIsOpenRouter: isOpenRouterEndpoint(baseUrl),
+      override: readModelOverrides()[model] ?? null,
+      catalog,
+      localHint
+    }),
+    catalogFailed
+  }
 }
 
 /** Overrides plus the cached catalog only: no network, no Ollama hint. The spend cap reads this. */
@@ -1091,7 +1096,9 @@ function noFigures(catalogFetchedAt: number | null): ModelFigures {
     source: 'none',
     catalogFetchedAt,
     candidates: [],
-    localHint: null
+    localHint: null,
+    overridden: [],
+    catalogFailed: false
   }
 }
 
@@ -1104,7 +1111,15 @@ export async function getModelFigures(opts: { fetch: boolean }): Promise<ModelFi
   if (!model) return noFigures(readCachedCatalog()?.fetchedAt ?? null)
   const baseUrl = resolveBaseUrl().value
   const local = isLoopback(baseUrl)
-  const catalog = opts.fetch && !local ? await ensureCatalog({}) : readCachedCatalog()
+  let catalog: ReturnType<typeof readCachedCatalog>
+  let catalogFailed = false
+  if (opts.fetch && !local) {
+    const outcome = await ensureCatalogOutcome({})
+    catalog = outcome.catalog
+    catalogFailed = outcome.failed
+  } else {
+    catalog = readCachedCatalog()
+  }
   const localHint = local ? await readLocalHint(baseUrl, model) : null
-  return figuresFor(model, baseUrl, catalog, localHint)
+  return figuresFor(model, baseUrl, catalog, localHint, catalogFailed)
 }

@@ -69,7 +69,7 @@ export function fitsContext(
   f: ModelFigures,
   promptTokens: number
 ): { fits: boolean; overBy: number } {
-  if (f.contextWindow === null) return { fits: false, overBy: 0 }
+  if (f.contextWindow == null) return { fits: false, overBy: 0 }
   const need = promptTokens * CONTEXT_SAFETY + ANSWER_RESERVE
   if (need <= f.contextWindow) return { fits: true, overBy: 0 }
   return { fits: false, overBy: Math.ceil(need - f.contextWindow) }
@@ -92,5 +92,5 @@ export function usageUsd(
 }
 
 export function canPrice(f: ModelFigures): boolean {
-  return f.contextWindow !== null && f.inputPerMTok !== null
+  return f.contextWindow != null && f.inputPerMTok != null
 }

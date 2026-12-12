@@ -150,7 +150,7 @@ One wire format — `POST {base}/chat/completions` with `stream: true` — cover
 
 **What is _never_ sent, at any rung:** the book's file, paths, the library, the reading position as a CFI, the transcript of other books, anything from `metadata.json` beyond title and author, and the API key outside the `Authorization` header.
 
-**Amended 2026-12-12 — the book rung.** A third rung, `book`, is the one opt-in exception to "the pointer is an index": it sends the text of chapters the reader chose, not an index into a book the model may know. It is entered only from the reader's _Send chapters…_ control, never by the probe or any default, and it is priced and approved before anything leaves (the context gate, the per-conversation budget and the $0.10 approval threshold). Every other rung, and every line of "never sent" above except the book's text for those chapters, is unchanged — see `docs/superpowers/specs/2026-12-12-ask-with-book-text-design.md`, D1 and D7.
+**Amended 2026-12-12 — the book rung.** A third rung, `book`, is the one opt-in exception to "the pointer is an index": it sends the text of chapters the reader chose, not an index into a book the model may know. It is entered only from the reader's _Send chapters…_ control, never by the probe or any default, and it is priced and approved before anything leaves (the context gate, the per-conversation budget and the approval threshold (default $0.10)). Every other rung, and every line of "never sent" above except the book's text for those chapters, is unchanged — see `docs/superpowers/specs/2026-12-12-ask-with-book-text-design.md`, D1 and D7.
 
 ---
 
