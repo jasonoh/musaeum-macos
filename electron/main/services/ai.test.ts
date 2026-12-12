@@ -21,9 +21,13 @@ import {
   probe,
   readChunk,
   resolveBaseUrl,
+  getModelFigures,
+  readModelOverrides,
+  resolveBookThreshold,
   resolveKey,
   resolveModel
 } from './ai'
+import * as catalog from './ai-catalog'
 import { closeDb, setConfig } from './db'
 import { setMainWindow } from './events'
 
@@ -931,5 +935,52 @@ describe('probe', () => {
     // Not a list at all — a different answer from an empty list
     expect(parseModelIds('<html>x</html>')).toBeNull()
     expect(parseModelIds('{"data":{}}')).toBeNull()
+  })
+})
+
+describe('model figures', () => {
+  it('never fetches the catalog for a loopback endpoint', async () => {
+    setConfig(AI_CONFIG_KEYS.baseUrl, 'http://localhost:1/v1')
+    setConfig(AI_CONFIG_KEYS.model, 'llama3')
+    const spy = vi.spyOn(catalog, 'ensureCatalog')
+    const figures = await getModelFigures({ fetch: true })
+    expect(spy).not.toHaveBeenCalled()
+    expect(figures.source).toBe('local')
+    expect(figures.localHint).toBeNull()
+    spy.mockRestore()
+  })
+
+  it("reads Ollama's reported window as a hint", async () => {
+    const stub = await startStub((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ model_info: { 'general.x': 1, 'llama.context_length': 131072 } }))
+    })
+    setConfig(AI_CONFIG_KEYS.baseUrl, stub.url)
+    setConfig(AI_CONFIG_KEYS.model, 'llama3')
+    const figures = await getModelFigures({ fetch: false })
+    expect(figures.localHint).toBe(131072)
+    expect(figures.contextWindow).toBeNull()
+  })
+
+  it('answers no figures, without the network, when no model is set', async () => {
+    const spy = vi.spyOn(catalog, 'ensureCatalog')
+    const figures = await getModelFigures({ fetch: true })
+    expect(spy).not.toHaveBeenCalled()
+    expect(figures.source).toBe('none')
+    expect(figures.candidates).toEqual([])
+    spy.mockRestore()
+  })
+
+  it('reads invalid overrides as none', () => {
+    setConfig(AI_CONFIG_KEYS.modelOverrides, '{')
+    expect(readModelOverrides()).toEqual({})
+  })
+
+  it('defaults the threshold to ten cents', () => {
+    expect(resolveBookThreshold()).toBe(0.1)
+    setConfig(AI_CONFIG_KEYS.bookThreshold, 'abc')
+    expect(resolveBookThreshold()).toBe(0.1)
+    setConfig(AI_CONFIG_KEYS.bookThreshold, '0.25')
+    expect(resolveBookThreshold()).toBe(0.25)
   })
 })

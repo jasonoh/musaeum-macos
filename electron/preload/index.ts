@@ -140,7 +140,10 @@ const api: MusaeumAPI = {
     getStatus: () => invoke('ai:getStatus'),
     ask: (request) => invoke('ai:ask', request),
     cancel: (requestId) => invoke('ai:cancel', requestId),
-    test: (request) => invoke('ai:test', request)
+    test: (request) => invoke('ai:test', request),
+    getFigures: () => invoke('ai:getFigures'),
+    fetchFigures: () => invoke('ai:fetchFigures'),
+    getBookThreshold: () => invoke('ai:getBookThreshold')
   },
   theme: {
     get: () => invoke('theme:get'),

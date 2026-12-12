@@ -6,7 +6,11 @@ import type {
   AskDoneReason,
   AskRequest
 } from '@shared/ai.types'
+import { DEFAULT_THRESHOLD_USD } from '@ask/book-cost'
+import { resolveFigures } from '@ask/model-figures'
+import type { ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import type { ResolvedSetting, SettingSource } from '@shared/settings.types'
+import { ensureCatalog, readCachedCatalog } from './ai-catalog'
 import { getConfig } from './db'
 import { broadcast } from './events'
 
@@ -43,7 +47,9 @@ export const DEFAULT_AI_BASE_URL = 'http://localhost:11434/v1'
 export const AI_CONFIG_KEYS = {
   baseUrl: 'ai_base_url',
   model: 'ai_model',
-  apiKey: 'ai_api_key'
+  apiKey: 'ai_api_key',
+  bookThreshold: 'ai_book_threshold_usd',
+  modelOverrides: 'ai_model_overrides'
 } as const
 
 /** Environment fallbacks, in the precedence `resolveGoogleBooksKey` established. */
@@ -123,6 +129,14 @@ export function isHttpUrl(value: string): boolean {
   try {
     new URL(value)
     return true
+  } catch {
+    return false
+  }
+}
+
+export function isOpenRouterEndpoint(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname === 'openrouter.ai'
   } catch {
     return false
   }
@@ -898,4 +912,108 @@ async function readBefore(
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+// ---------------------------------------------------------------------------
+// Figures for the book-text send (D2, D10)
+// ---------------------------------------------------------------------------
+
+/** Typed figures per model id. Invalid JSON degrades to none, logged — the rule `theme_tokens` follows. */
+export function readModelOverrides(): Record<string, ModelOverride> {
+  const raw = getConfig(AI_CONFIG_KEYS.modelOverrides)?.trim()
+  if (!raw) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, ModelOverride>
+    }
+  } catch {
+    // fall through to the log
+  }
+  console.warn('[ai] ai_model_overrides is not a JSON object; ignoring it')
+  return {}
+}
+
+/** The no-dialog threshold in dollars; blank, non-numeric or negative is the default. */
+export function resolveBookThreshold(): number {
+  const raw = getConfig(AI_CONFIG_KEYS.bookThreshold)?.trim()
+  if (!raw) return DEFAULT_THRESHOLD_USD
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_THRESHOLD_USD
+}
+
+const OLLAMA_TIMEOUT_MS = 3_000
+
+/**
+ * A local Ollama's reported maximum window, as a *hint* only: its OpenAI-compatible
+ * endpoint runs with a smaller server-side default, so this is never the window.
+ */
+async function readLocalHint(baseUrl: string, model: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${new URL(baseUrl).origin}/api/show`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS)
+    })
+    if (!res.ok) return null
+    const body = (await res.json()) as { model_info?: Record<string, unknown> }
+    for (const [key, value] of Object.entries(body.model_info ?? {})) {
+      if (key.endsWith('.context_length') && typeof value === 'number' && value > 0) return value
+    }
+  } catch {
+    // no Ollama there, or it did not answer in time
+  }
+  return null
+}
+
+function figuresFor(
+  model: string,
+  baseUrl: string,
+  catalog: ReturnType<typeof readCachedCatalog>,
+  localHint: number | null
+): ModelFigures {
+  return resolveFigures({
+    modelId: model,
+    isLocal: isLoopback(baseUrl),
+    endpointIsOpenRouter: isOpenRouterEndpoint(baseUrl),
+    override: readModelOverrides()[model] ?? null,
+    catalog,
+    localHint
+  })
+}
+
+/** Overrides plus the cached catalog only: no network, no Ollama hint. The spend cap reads this. */
+export function getModelFiguresSync(): ModelFigures {
+  const catalog = readCachedCatalog()
+  const model = resolveModel().value
+  if (!model) return noFigures(catalog?.fetchedAt ?? null)
+  return figuresFor(model, resolveBaseUrl().value, catalog, null)
+}
+
+function noFigures(catalogFetchedAt: number | null): ModelFigures {
+  return {
+    contextWindow: null,
+    inputPerMTok: null,
+    outputPerMTok: null,
+    cachedInputPerMTok: null,
+    source: 'none',
+    catalogFetchedAt,
+    candidates: [],
+    localHint: null
+  }
+}
+
+/**
+ * The picker's figures. The catalog is fetched only when asked (`fetch`) and
+ * never for a loopback endpoint; a loopback host is asked for its reported window instead.
+ */
+export async function getModelFigures(opts: { fetch: boolean }): Promise<ModelFigures> {
+  const model = resolveModel().value
+  if (!model) return noFigures(readCachedCatalog()?.fetchedAt ?? null)
+  const baseUrl = resolveBaseUrl().value
+  const local = isLoopback(baseUrl)
+  const catalog = opts.fetch && !local ? await ensureCatalog({}) : readCachedCatalog()
+  const localHint = local ? await readLocalHint(baseUrl, model) : null
+  return figuresFor(model, baseUrl, catalog, localHint)
 }

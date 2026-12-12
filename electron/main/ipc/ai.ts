@@ -20,4 +20,7 @@ export function registerAiHandlers(): void {
   handle('ai:ask', (request: AskRequest) => ai.ask(request))
   handle('ai:cancel', (requestId: string) => ai.cancel(requestId))
   handle('ai:test', (request: AiProbeRequest) => ai.probe(request))
+  handle('ai:getFigures', () => ai.getModelFigures({ fetch: false }))
+  handle('ai:fetchFigures', () => ai.getModelFigures({ fetch: true }))
+  handle('ai:getBookThreshold', () => ai.resolveBookThreshold())
 }
