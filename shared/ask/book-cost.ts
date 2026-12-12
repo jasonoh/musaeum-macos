@@ -92,6 +92,17 @@ export function usageUsd(
   )
 }
 
+/**
+ * The one definition of free: both prices zero, or unset on a local endpoint.
+ * Read off the prices, not the source, because a typed price follows its model
+ * id to a loopback endpoint (or a local proxy fronts a paid API), and a cost
+ * the gate charges must be one the picker shows (D5, "shown, never hidden").
+ */
+export function costsNothing(f: ModelFigures): boolean {
+  const zero = (v: number | null) => v === 0 || (v === null && f.source === 'local')
+  return zero(f.inputPerMTok) && zero(f.outputPerMTok)
+}
+
 export function canPrice(f: ModelFigures): boolean {
   return f.contextWindow != null && f.inputPerMTok != null
 }

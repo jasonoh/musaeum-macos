@@ -120,6 +120,11 @@ describe('describeFigureSource', () => {
     }
     expect(describeFigureSource(typedLocal, NOW)).toBe('free (local); context window yours')
     expect(isLocalFigures(typedLocal)).toBe(true)
+    // A typed price of zero is still free: the rule is the prices, not whether one was typed
+    const zeroTyped: ModelFigures = { ...typedLocal, overridden: ['contextWindow', 'inputPerMTok'] }
+    expect(describeFigureSource(zeroTyped, NOW)).toBe(
+      'free (local); context window and input price yours'
+    )
     const none: ModelFigures = {
       ...CATALOG,
       contextWindow: null,
@@ -139,15 +144,17 @@ describe('describeFigureSource', () => {
   })
 })
 
-describe('the picker keys "local" on the source', () => {
-  it('reads isLocalFigures, never an all-zero price test', () => {
+describe('the picker decides free by the gate’s rule, and local by the source', () => {
+  it('reads isLocalFigures only for the Ollama hint, never an all-zero price test', () => {
     // No DOM harness for the picker: the wiring is decided by reading the file.
-    // A zero-price check there would call a free remote model local again.
+    // The footer and the manual fields follow `costsNothing`, the gate's own rule, so a
+    // local endpoint with a typed price shows its price; only the local server's hint is local.
     const picker = readFileSync(
       join(process.cwd(), 'src', 'components', 'reader', 'AskBookPicker.tsx'),
       'utf8'
     )
-    expect(picker.split('isLocalFigures(figures)').length - 1).toBe(2)
+    expect(picker.split('isLocalFigures(figures)').length - 1).toBe(1)
+    expect(picker).toContain('costsNothing(figures)')
     expect(picker).not.toMatch(/inputPerMTok === 0/)
   })
 })

@@ -9,7 +9,16 @@ import type { AnnotationLocator } from '@/lib/annotations'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import type { AskRung, BookBlock } from '@ask/ask-context'
 import type { ChapterRow } from '@ask/book-chapters'
-import { chargeBookRequest, EMPTY_BOOK_BUDGET, type BookBudget } from '@ask/book-budget'
+import {
+  admitBookSend,
+  approveBudget,
+  bookPromptUsd,
+  chargeBookRequest,
+  EMPTY_BOOK_BUDGET,
+  reservedUsd,
+  type BookBudget,
+  type BookGate
+} from '@ask/book-budget'
 import {
   appendProbeDelta,
   effectiveRung,
@@ -52,6 +61,25 @@ export interface BookAskCharge {
   figures: ModelFigures
   estimatedPromptUsd: number
 }
+
+/** A book send the panel has assembled and wants gated (D6, D7). */
+export interface BookSendDraft {
+  block: BookBlock
+  promptTokens: number
+  isFirstOfStretch: boolean
+  thresholdUsd: number
+  /** The budget the reader just allowed in the dialog, applied before the send is gated again. */
+  approvedBudget?: number
+}
+
+/**
+ * What a gated book send may do, with the figures it was priced on. Only a
+ * `send` carries a charge; `gone` is a panel that closed, or a book rung that
+ * ended, while the figures were read.
+ */
+export type BookAdmission = { figures: ModelFigures } & (
+  { kind: 'send'; charge: BookAskCharge } | Exclude<BookGate, { kind: 'send' }> | { kind: 'gone' }
+)
 
 /**
  * The section being rendered, as the engine reports it on `load`.
@@ -316,12 +344,19 @@ interface ReaderState {
   setBookRows(rows: ChapterRow[]): void
   /** A new selection; mid-stretch it starts a new stretch (D4, D7: the budget stays). */
   setBookSelection(keys: string[]): void
-  /** Freeze the block for a stretch with no earlier turns — the first send, or D6's fresh start. */
+  /** Freeze the block for a stretch's first send. */
   startBookStretch(block: BookBlock): void
+  /** D6's fresh book conversation: the same block, no earlier turns, and no answer still in flight landing in it. */
+  startFreshBookStretch(): void
   /** Back to the probe-decided rung (D1); the spend and budget stay. */
   stopBookStretch(): void
   recordBookTurn(question: string, answer: string): void
-  chargeBook(budget: BookBudget): void
+  /**
+   * Gate one book send against fresh figures and the store as it is now (D7):
+   * the spend, the requests still in flight, and the free send, armed in the
+   * same step it is granted.
+   */
+  gateBookAsk(draft: BookSendDraft): Promise<BookAdmission>
   aiChunk(event: AiChunkEvent): void
   aiDone(event: AiDoneEvent): void
   aiError(event: AiErrorEvent): void
@@ -437,6 +472,11 @@ function verdictState(
   override: boolean
 ): Pick<ReaderState, 'askVerdict' | 'askRung'> {
   return { askVerdict: verdict, askRung: effectiveRung(verdict, override) }
+}
+
+/** What the book requests still in flight are committed to, though not yet in `spent` (D7). */
+export function reservedBookUsd(s: Pick<ReaderState, 'askBookCharges'>): number {
+  return reservedUsd(Object.values(s.askBookCharges))
 }
 
 /** Append one settled exchange to the stretch; no stretch, no turn. */
@@ -878,19 +918,64 @@ export const useReaderStore = create<ReaderState>()(
         ),
       startBookStretch: (block) =>
         set((s) => (s.askBook ? { askBook: { ...s.askBook, block, turns: [] } } : s)),
+      // A copy, not the same object: an answer still streaming was charged against the old block,
+      // and `settleBookRequest` records a turn only when the block is identical.
+      startFreshBookStretch: () =>
+        set((s) =>
+          s.askBook?.block
+            ? { askBook: { ...s.askBook, block: { ...s.askBook.block }, turns: [] } }
+            : s
+        ),
       stopBookStretch: () =>
         set((s) =>
           s.askBook ? { askBook: { ...s.askBook, selected: [], block: null, turns: [] } } : s
         ),
       recordBookTurn: (question, answer) => set((s) => withBookTurn(s, question, answer)),
-      chargeBook: (budget) => set({ askBookBudget: budget }),
+
+      gateBookAsk: async (draft) => {
+        // Read on every send, not once per picker: Settings opens over the reader, and a
+        // model changed there would otherwise be gated and charged at the old one's prices.
+        // `getFigures` reads the cached catalog; only the picker's `fetchFigures` may fetch.
+        const figures = await window.Musaeum.ai.getFigures()
+        const s = get()
+        if (!s.askBook?.selected.length) return { figures, kind: 'gone' }
+        const budget =
+          draft.approvedBudget === undefined
+            ? s.askBookBudget
+            : approveBudget(s.askBookBudget, draft.approvedBudget)
+        // An approved send is gated again: what is in flight may have grown since the dialog opened
+        const { gate, budget: next } = admitBookSend({
+          figures,
+          budget,
+          reservedUsd: reservedBookUsd(s),
+          promptTokens: draft.promptTokens,
+          selectionTokens: draft.block.tokens,
+          isFirstOfStretch: draft.isFirstOfStretch,
+          thresholdUsd: draft.thresholdUsd
+        })
+        if (next !== s.askBookBudget) set({ askBookBudget: next })
+        if (gate.kind !== 'send') return { figures, ...gate }
+        const estimatedPromptUsd = bookPromptUsd(
+          figures,
+          draft.promptTokens,
+          draft.block.tokens,
+          draft.isFirstOfStretch
+        )
+        return {
+          figures,
+          kind: 'send',
+          charge: { block: draft.block, figures, estimatedPromptUsd }
+        }
+      },
 
       /**
        * One reader for three event channels (D9), routed by the `requestId` the
-       * caller minted. The probe's reply never lands in the transcript; an
-       * event for a superseded question cannot touch the current one; and a
-       * chunk the reducer does not want is returned as *the same state*, so a
-       * canceled stream cannot notify a subscriber either.
+       * caller minted. The probe's reply never lands in the transcript, and an
+       * event for a superseded question cannot touch the current one. A chunk
+       * the reducer does not want is returned as *the same state*, so it notifies
+       * no subscriber — except a book request's chunk, canceled or not, which
+       * returns new state to count its characters: a cancel is charged for the
+       * output it streamed (D7).
        */
       aiChunk: (event) =>
         set((s) => {

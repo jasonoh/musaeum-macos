@@ -3,6 +3,7 @@ import type { ModelFigures } from '@shared/ai-figures.types'
 import {
   bookCharCap,
   canPrice,
+  costsNothing,
   estimateTokens,
   firstSendUsd,
   fitsContext,
@@ -82,4 +83,18 @@ describe('figures with undefined fields', () => {
   it('cannot price what has no input price or window', () => expect(canPrice(blank)).toBe(false))
   it('does not fit an unknown window', () =>
     expect(fitsContext(blank, 10)).toEqual({ fits: false, overBy: 0 }))
+})
+
+describe('costsNothing — the one definition of free', () => {
+  it('reads the prices: zero, or unset on a local endpoint', () => {
+    const local = { ...sonnet, source: 'local' as const }
+    expect(costsNothing({ ...local, inputPerMTok: 0, outputPerMTok: 0 })).toBe(true)
+    expect(costsNothing({ ...local, inputPerMTok: null, outputPerMTok: null })).toBe(true)
+    // A typed price on a local endpoint is a price
+    expect(costsNothing(local)).toBe(false)
+    expect(costsNothing({ ...local, inputPerMTok: 0, outputPerMTok: 2 })).toBe(false)
+    // A free remote model is free; an unpriced one is not
+    expect(costsNothing({ ...sonnet, inputPerMTok: 0, outputPerMTok: 0 })).toBe(true)
+    expect(costsNothing({ ...sonnet, inputPerMTok: null, outputPerMTok: null })).toBe(false)
+  })
 })

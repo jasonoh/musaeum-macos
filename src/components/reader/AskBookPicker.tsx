@@ -9,10 +9,10 @@ import {
   buildChapterRows,
   defaultSelection
 } from '@ask/book-chapters'
-import { canPrice, estimateTokens, firstSendUsd, followUpUsd } from '@ask/book-cost'
-import { tokensShort, usd } from '@/lib/ask-book'
+import { canPrice, costsNothing, DEFAULT_THRESHOLD_USD, estimateTokens } from '@ask/book-cost'
+import { bookCostLine, tokensShort, usd } from '@/lib/ask-book'
 import { measureBook, sectionIndexOf } from '@/lib/book-text'
-import { describeFigureSource, isLocalFigures } from '@/lib/figures-text'
+import { isLocalFigures } from '@/lib/figures-text'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useReaderStore } from '@/stores/reader.store'
 import { ModalBackdrop } from '@/components/shared/Backdrop'
@@ -42,6 +42,7 @@ export function AskBookPicker({
   onThreshold,
   threshold,
   budget,
+  reserved,
   promptFor,
   onCommit,
   onCancel
@@ -57,6 +58,8 @@ export function AskBookPicker({
   onThreshold: (usd: number) => void
   threshold: number
   budget: BookBudget
+  /** What the book requests still in flight are committed to (D7). */
+  reserved: number
   /** A first send's prompt tokens for this block, as the panel would assemble it. */
   promptFor: (block: BookBlock) => number
   onCommit: (keys: string[]) => void
@@ -86,13 +89,17 @@ export function AskBookPicker({
     if (!figuresAsked.current) {
       figuresAsked.current = true
       // The main process skips the network for a loopback endpoint, so one call serves both kinds.
-      void Promise.all([window.Musaeum.ai.fetchFigures(), window.Musaeum.ai.getBookThreshold()])
-        .then(([f, t]) => {
-          if (!mounted.current) return
-          onFigures(f)
-          onThreshold(t)
-        })
-        .catch((err: unknown) => mounted.current && setFiguresError(errorText(err)))
+      // Settled apart: a failed threshold read is not a model with no prices, so it falls back
+      // to the default (main's own, from the same module) and leaves the figures alone.
+      void Promise.allSettled([
+        window.Musaeum.ai.fetchFigures(),
+        window.Musaeum.ai.getBookThreshold()
+      ]).then(([f, t]) => {
+        if (!mounted.current) return
+        if (f.status === 'fulfilled') onFigures(f.value)
+        else setFiguresError(errorText(f.reason))
+        onThreshold(t.status === 'fulfilled' ? t.value : DEFAULT_THRESHOLD_USD)
+      })
     }
     return () => {
       mounted.current = false
@@ -157,6 +164,7 @@ export function AskBookPicker({
       ? gateBookSend({
           figures,
           budget,
+          reservedUsd: reserved,
           promptTokens,
           selectionTokens: block.tokens,
           isFirstOfStretch: true,
@@ -291,28 +299,18 @@ function PickerFooter({
       </p>
     )
   }
-  const tokens = `~${tokensShort(block.tokens)} tokens`
-  if (isLocalFigures(figures)) {
-    return (
-      <p className="text-[10px] leading-tight text-parchment-faint">
-        {tokens} · {describeFigureSource(figures, now)}
-      </p>
-    )
-  }
-  const first = firstSendUsd(figures, promptTokens)
-  const per = followUpUsd(figures, block.tokens, Math.max(0, promptTokens - block.tokens))
   return (
     <p className="text-[10px] leading-tight text-parchment-faint">
-      {tokens} · about {usd(first)} to send, then about {usd(per)} per follow-up (
-      {describeFigureSource(figures, now)})
+      {bookCostLine(figures, block.tokens, promptTokens, now)}
     </p>
   )
 }
 
 /**
  * The fields D2 falls back to: the window and the input price are what the gate
- * and the estimate cannot do without; a local model needs only the window, and
- * must have it typed — the server's own report is its maximum, not what it runs.
+ * and the estimate cannot do without; a model that costs nothing needs only the
+ * window, and a local one must have it typed — the server's own report is its
+ * maximum, not what it runs.
  */
 function ManualFigures({
   model,
@@ -323,7 +321,8 @@ function ManualFigures({
   figures: ModelFigures | null
   onFigures: (figures: ModelFigures) => void
 }) {
-  const local = !!figures && isLocalFigures(figures)
+  // Free by the gate's own rule: a local endpoint with a typed price is priced, and shows its price fields
+  const free = !!figures && costsNothing(figures)
   const [fields, setFields] = useState({ contextWindow: '', input: '', output: '', cached: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -331,15 +330,15 @@ function ManualFigures({
   const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
   const typed: Record<keyof ModelOverride, number | undefined> = {
     contextWindow: num(fields.contextWindow),
-    inputPerMTok: local ? undefined : num(fields.input),
-    outputPerMTok: local ? undefined : num(fields.output),
-    cachedInputPerMTok: local ? undefined : num(fields.cached)
+    inputPerMTok: free ? undefined : num(fields.input),
+    outputPerMTok: free ? undefined : num(fields.output),
+    cachedInputPerMTok: free ? undefined : num(fields.cached)
   }
   const valid = Object.values(typed).every((v) => v === undefined || (Number.isFinite(v) && v >= 0))
   const complete =
     typed.contextWindow !== undefined &&
     typed.contextWindow > 0 &&
-    (local || typed.inputPerMTok !== undefined)
+    (free || typed.inputPerMTok !== undefined)
 
   const save = async () => {
     setSaving(true)
@@ -383,7 +382,7 @@ function ManualFigures({
   return (
     <div className="space-y-1.5">
       <p className="text-[11px] leading-snug text-parchment-dim">
-        {local
+        {free
           ? `Enter how many tokens ${model} is set to hold.`
           : `No prices for ${model} yet — enter them to send chapters.`}
       </p>
@@ -393,14 +392,14 @@ function ManualFigures({
           none is assumed.
         </p>
       )}
-      {local && figures?.localHint != null && (
+      {figures && isLocalFigures(figures) && figures.localHint != null && (
         <p className="text-[10px] leading-tight text-parchment-faint">
           Ollama reports a maximum of {figures.localHint.toLocaleString()} tokens; raise
           Ollama&apos;s own context setting to match, then enter it here.
         </p>
       )}
       {field('contextWindow', 'Context window', 'tokens')}
-      {!local && (
+      {!free && (
         <>
           {field('input', 'Input, $ per M', 'required')}
           {field('output', 'Output, $ per M', 'optional')}
@@ -428,20 +427,19 @@ function ManualFigures({
 export function AskBookApproval({
   gate,
   chapterCount,
-  minimum,
   onAllow,
   onCancel
 }: {
   gate: Extract<BookGate, { kind: 'approve' }>
   chapterCount: number
-  /** Spent plus this send: a budget below it would ask again for the same send. */
-  minimum: number
   onAllow: (budget: number) => void
   onCancel: () => void
 }) {
   const dialogRef = useDialogFocus()
   const [value, setValue] = useState(gate.suggestedBudget.toFixed(2))
   const amount = Number(value)
+  // Spent, what is in flight and this send: a budget below it would ask again for the same send
+  const minimum = gate.minimumBudget
   const ok = value.trim() !== '' && Number.isFinite(amount) && amount >= minimum
   const chapters = chapterCount === 1 ? 'this chapter' : `these ${chapterCount} chapters`
 

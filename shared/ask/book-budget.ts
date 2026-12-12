@@ -11,6 +11,7 @@ import type { AiUsage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import {
   canPrice,
+  costsNothing,
   FOLLOW_UPS_IN_BUDGET,
   firstSendUsd,
   fitsContext,
@@ -41,29 +42,64 @@ export const EMPTY_BOOK_BUDGET: BookBudget = {
 
 export type BookGate =
   | { kind: 'send' }
-  | { kind: 'approve'; firstUsd: number; perFollowUpUsd: number; suggestedBudget: number }
+  | {
+      kind: 'approve'
+      firstUsd: number
+      perFollowUpUsd: number
+      suggestedBudget: number
+      /** Spent, plus what is still in flight, plus this send: a budget below it would ask again for the same send. */
+      minimumBudget: number
+    }
   | { kind: 'too-large'; overBy: number }
   | { kind: 'no-figures' }
 
+/** A book request still in flight, as the store holds it until its terminal event charges it. */
+export interface PendingBookCharge {
+  figures: ModelFigures
+  estimatedPromptUsd: number
+  streamedChars: number
+}
+
 /**
- * Whether a book send may go, must be approved first, or cannot be priced or
- * fitted at all. A free send under the threshold goes without asking; the
- * caller then arms it with `armFreeSend` so a second one cannot.
+ * What the requests still in flight would be charged if each ended now with no
+ * usage: their estimated prompt plus what they have streamed (`chargeBookRequest`'s
+ * own arithmetic). A follow-up sent mid-answer cancels the answer, and the cancel
+ * is still charged, so the gate has to count that money before it lands.
  */
-export function gateBookSend(input: {
+export function reservedUsd(pending: Iterable<PendingBookCharge>): number {
+  let total = 0
+  for (const p of pending) {
+    total += chargeBookRequest(EMPTY_BOOK_BUDGET, { ...p, usage: null, accepted: true }).spent
+  }
+  return total
+}
+
+export interface BookSendInput {
   figures: ModelFigures
   budget: BookBudget
+  /** `reservedUsd` of the requests in flight: committed, though not yet in `spent`. */
+  reservedUsd: number
   promptTokens: number
   selectionTokens: number
   isFirstOfStretch: boolean
   thresholdUsd: number
-}): BookGate {
+}
+
+/**
+ * Whether a book send may go, must be approved first, or cannot be priced or
+ * fitted at all. A free send under the threshold goes without asking; the
+ * caller then arms it (`admitBookSend` does both) so a second one cannot.
+ */
+export function gateBookSend(input: BookSendInput): BookGate {
   const { figures: f, budget, promptTokens, selectionTokens, thresholdUsd } = input
   if (!canPrice(f)) return { kind: 'no-figures' }
   const fit = fitsContext(f, promptTokens)
   if (!fit.fits) return { kind: 'too-large', overBy: fit.overBy }
-  // A local model costs nothing, so there is nothing to approve. Free input with a priced output is not local.
-  if (f.inputPerMTok === 0 && (f.outputPerMTok ?? 0) === 0) return { kind: 'send' }
+  // Nothing to approve for a send that costs nothing; free input with a priced output is not that.
+  if (costsNothing(f)) return { kind: 'send' }
+  // Money in flight is committed: without it, a follow-up sent mid-answer passes against
+  // a spend that is about to grow by the canceled answer's charge.
+  const committed = budget.spent + input.reservedUsd
 
   const first = firstSendUsd(f, promptTokens)
   const perFollowUp = followUpUsd(f, selectionTokens, Math.max(0, promptTokens - selectionTokens))
@@ -72,16 +108,17 @@ export function gateBookSend(input: {
   if (budget.budget === 0 && !budget.freeSendUsed) {
     // Unrounded on purpose: the suggested budget rounds up to $0.25, so against the $0.10
     // default every non-zero cost would exceed the threshold and "ask only above $0.10" could never happen.
-    const estimate = next + FOLLOW_UPS_IN_BUDGET * perFollowUp
+    const estimate = committed + next + FOLLOW_UPS_IN_BUDGET * perFollowUp
     if (estimate <= thresholdUsd) return { kind: 'send' }
     return {
       kind: 'approve',
       firstUsd: next,
       perFollowUpUsd: perFollowUp,
-      suggestedBudget: suggestBudgetUsd(next, perFollowUp)
+      suggestedBudget: suggestBudgetUsd(committed + next, perFollowUp),
+      minimumBudget: committed + next
     }
   }
-  if (budget.spent + next <= budget.budget) return { kind: 'send' }
+  if (committed + next <= budget.budget) return { kind: 'send' }
   return {
     kind: 'approve',
     firstUsd: next,
@@ -90,9 +127,27 @@ export function gateBookSend(input: {
     // one more increment would leave the next dialog asking again for the same send.
     suggestedBudget: Math.max(
       budget.budget + suggestBudgetUsd(0, perFollowUp),
-      suggestBudgetUsd(budget.spent + next, perFollowUp)
-    )
+      suggestBudgetUsd(committed + next, perFollowUp)
+    ),
+    minimumBudget: committed + next
   }
+}
+
+/**
+ * The gate and its one side effect, decided together against one budget: a
+ * priced send that goes without asking, with nothing approved yet, is the
+ * panel's free send, and the threshold becomes the budget in the same step. The
+ * caller applies the returned budget to the state it gated against.
+ */
+export function admitBookSend(input: BookSendInput): { gate: BookGate; budget: BookBudget } {
+  const gate = gateBookSend(input)
+  const { budget } = input
+  const takesFreeSend =
+    gate.kind === 'send' &&
+    !costsNothing(input.figures) &&
+    budget.budget === 0 &&
+    !budget.freeSendUsed
+  return { gate, budget: takesFreeSend ? armFreeSend(budget, input.thresholdUsd) : budget }
 }
 
 /** The free send was taken: the threshold becomes the budget, once, for the panel's life. */

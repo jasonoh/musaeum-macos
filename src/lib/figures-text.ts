@@ -4,6 +4,7 @@
  * "OpenRouter's listed price", never a claim to know the vendor's own).
  */
 import type { FigureKey, ModelFigures } from '@shared/ai-figures.types'
+import { costsNothing } from '@ask/book-cost'
 
 const FIELD_NAMES: Record<FigureKey, string> = {
   contextWindow: 'context window',
@@ -55,8 +56,8 @@ export function describeFigureSource(
 
   const yours = listOf(f.overridden.map((k) => FIELD_NAMES[k]))
   if (isLocalFigures(f)) {
-    // A typed price on a local endpoint is the reader's, and no longer "free"
-    if (f.overridden.some((k) => k !== 'contextWindow')) return 'your figures'
+    // A typed price on a local endpoint is the reader's, and no longer "free" — by the gate's rule, not the source's
+    if (!costsNothing(f)) return 'your figures'
     return f.overridden.length ? `free (local); ${yours} yours` : 'free (local)'
   }
 

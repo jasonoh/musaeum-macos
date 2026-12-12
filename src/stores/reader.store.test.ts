@@ -1089,7 +1089,9 @@ describe('the book conversation', () => {
     get().setBookSelection(['s0', 's1'])
     get().startBookStretch(BLOCK)
     get().recordBookTurn('Who is Alice?', 'A girl.')
-    get().chargeBook({ spent: 0.4, budget: 1.25, estimated: false, freeSendUsed: true })
+    useReaderStore.setState({
+      askBookBudget: { spent: 0.4, budget: 1.25, estimated: false, freeSendUsed: true }
+    })
   }
 
   beforeEach(() => get().close())
@@ -1177,5 +1179,125 @@ describe('the book conversation', () => {
     get().beginAsk('q2', 'Second?', charge)
     get().aiDone({ requestId: 'q1', reason: 'canceled', accepted: true, usage: null })
     expect(get().askBookBudget.spent).toBeCloseTo(0.5)
+  })
+})
+
+/**
+ * The gate, run against the store's own state (D7). `window.Musaeum` is stubbed
+ * because there is no preload under vitest; `getFigures` serves `served` in
+ * order, the last one repeating, as Settings changing the model would.
+ */
+describe('gating a book send against the store', () => {
+  const get = () => useReaderStore.getState()
+
+  const BLOCK: BookBlock = {
+    text: 'The selected chapters.',
+    tokens: 100_000,
+    chapterCount: 2,
+    whole: false,
+    readerChapterLabel: 'Chapter 2',
+    extendsPastReader: false,
+    positionLine: 'The reader is about 40% through the book at Chapter 2.'
+  }
+
+  const figures = (over: Partial<ModelFigures> = {}): ModelFigures => ({
+    contextWindow: 1_000_000,
+    inputPerMTok: 5,
+    outputPerMTok: 10,
+    cachedInputPerMTok: 0.1,
+    source: 'catalog',
+    catalogFetchedAt: null,
+    candidates: [],
+    localHint: null,
+    overridden: [],
+    catalogFailed: false,
+    ...over
+  })
+
+  /** 100k selection cached at $0.10/M + 10k at $5/M + 1,000 out at $10/M = $0.07. */
+  const followUp = {
+    block: BLOCK,
+    promptTokens: 110_000,
+    isFirstOfStretch: false,
+    thresholdUsd: 0.1
+  }
+  const inFlight = { block: BLOCK, figures: figures(), estimatedPromptUsd: 0.06 }
+
+  let served: ModelFigures[]
+
+  beforeEach(() => {
+    served = [figures()]
+    let reads = 0
+    vi.stubGlobal('window', {
+      Musaeum: {
+        ai: {
+          getFigures: () => Promise.resolve(served[Math.min(reads++, served.length - 1)])
+        }
+      }
+    })
+    get().close()
+    get().openBookPicker()
+    get().setBookSelection(['s0', 's1'])
+    get().startBookStretch(BLOCK)
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('arms the free send in the store, so a second cannot be granted from stale state', async () => {
+    const cheap = {
+      block: { ...BLOCK, tokens: 900 },
+      promptTokens: 1000,
+      isFirstOfStretch: true,
+      thresholdUsd: 0.1
+    }
+    served = [figures({ outputPerMTok: 1 })]
+    expect((await get().gateBookAsk(cheap)).kind).toBe('send')
+    expect(get().askBookBudget).toEqual({
+      spent: 0,
+      budget: 0.1,
+      estimated: false,
+      freeSendUsed: true
+    })
+  })
+
+  it('gates a send mid-answer against spent plus what is still in flight', async () => {
+    useReaderStore.setState({
+      askBookBudget: { spent: 1.15, budget: 1.25, estimated: false, freeSendUsed: true }
+    })
+    expect((await get().gateBookAsk(followUp)).kind).toBe('send')
+    // The send cancels the answer in flight, and the cancel is charged: $1.15 + $0.06 + $0.07 > $1.25
+    get().beginAsk('q1', 'First?', inFlight)
+    expect((await get().gateBookAsk(followUp)).kind).toBe('approve')
+  })
+
+  it('gates an approved send again, against what went in flight while the dialog was open', async () => {
+    useReaderStore.setState({
+      askBookBudget: { spent: 1.15, budget: 1.25, estimated: false, freeSendUsed: true }
+    })
+    get().beginAsk('q1', 'First?', inFlight)
+    // Allowing $1.25 no longer covers $1.15 spent + $0.06 in flight + this $0.07
+    expect((await get().gateBookAsk({ ...followUp, approvedBudget: 1.25 })).kind).toBe('approve')
+    const allowed = await get().gateBookAsk({ ...followUp, approvedBudget: 1.5 })
+    expect(allowed.kind).toBe('send')
+  })
+
+  it('reads the figures again for every send, so a model changed in Settings is priced', async () => {
+    useReaderStore.setState({
+      askBookBudget: { spent: 0, budget: 100, estimated: false, freeSendUsed: true }
+    })
+    served = [figures(), figures({ inputPerMTok: 50 })]
+    const first = await get().gateBookAsk(followUp)
+    const second = await get().gateBookAsk(followUp)
+    expect(first.kind === 'send' && first.charge.figures.inputPerMTok).toBe(5)
+    expect(second.kind === 'send' && second.charge.figures.inputPerMTok).toBe(50)
+  })
+
+  it('a fresh start mid-answer does not take the old answer as its first turn (D6)', () => {
+    get().beginAsk('q1', 'First?', inFlight)
+    get().startFreshBookStretch()
+    get().aiChunk({ requestId: 'q1', delta: 'An answer to the old stretch.' })
+    get().aiDone({ requestId: 'q1', reason: 'stop', accepted: true, usage: null })
+    expect(get().askBook?.turns).toEqual([])
+    expect(get().askBook?.block).toEqual(BLOCK)
   })
 })

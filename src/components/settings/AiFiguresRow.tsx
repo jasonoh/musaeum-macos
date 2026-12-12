@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FigureKey, ModelFigures, ModelOverride } from '@shared/ai-figures.types'
+import { costsNothing } from '@ask/book-cost'
 import { describeFigureSource, isLocalFigures } from '@/lib/figures-text'
 import { SpinnerIcon } from '@/components/shared/icons'
 
@@ -27,7 +28,7 @@ export function describeFigures(f: ModelFigures, now: number): string {
       ? `Context ${f.contextWindow.toLocaleString('en-US')} tokens`
       : 'Context not set'
   // A local model's zero prices say nothing the source does not ("free (local)")
-  if (isLocalFigures(f) && !f.overridden.some((k) => k !== 'contextWindow')) {
+  if (isLocalFigures(f) && costsNothing(f)) {
     return `${context} — ${source}`
   }
   const prices = [
@@ -132,8 +133,9 @@ export function AiFiguresRow({ model }: { model: string | null }) {
   }
 
   const local = !!figures && isLocalFigures(figures)
-  // A local model is free; only its window is the reader's to type
-  const shown = local ? FIELDS.slice(0, 1) : FIELDS
+  // A free local model has only its window to type; one with a typed price keeps its price fields
+  const free = local && costsNothing(figures)
+  const shown = free ? FIELDS.slice(0, 1) : FIELDS
   const typed = editing
     ? Object.fromEntries(
         shown
@@ -173,9 +175,11 @@ export function AiFiguresRow({ model }: { model: string | null }) {
           </button>
         )}
         <span className="text-[11px] leading-relaxed text-parchment-faint">
-          {local
+          {free
             ? 'A local model is free; type the context window it is set to hold.'
-            : 'Fetch prices asks OpenRouter’s public list, at most once a day.'}
+            : local
+              ? 'The prices typed for this model apply on this endpoint too.'
+              : 'Fetch prices asks OpenRouter’s public list, at most once a day.'}
         </span>
       </div>
       {editing && (

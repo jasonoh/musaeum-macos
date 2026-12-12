@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import { DEFAULT_THRESHOLD_USD, suggestBudgetUsd } from './book-cost'
 import {
+  admitBookSend,
   approveBudget,
   armFreeSend,
   bookPromptUsd,
   chargeBookRequest,
   EMPTY_BOOK_BUDGET,
-  gateBookSend
+  gateBookSend,
+  reservedUsd
 } from './book-budget'
 
 describe('the book budget', () => {
@@ -32,6 +34,7 @@ describe('the book budget', () => {
       selectionTokens: 100_000,
       isFirstOfStretch: true,
       thresholdUsd: 0.1,
+      reservedUsd: 0,
       ...over
     })
 
@@ -41,8 +44,66 @@ describe('the book budget', () => {
       kind: 'approve',
       firstUsd: expect.closeTo(0.56, 9),
       perFollowUpUsd: expect.closeTo(0.07, 9),
-      suggestedBudget: 1.5
+      suggestedBudget: 1.5,
+      minimumBudget: expect.closeTo(0.56, 9)
     })
+  })
+
+  it('counts money in flight against the budget, and in the dialog’s minimum (D7)', () => {
+    // The review's case: $1.25 allowed, $1.15 spent, a follow-up still streaming. Alone the
+    // next follow-up fits; with the in-flight one's charge reserved it does not.
+    const budget = { spent: 1.15, budget: 1.25, estimated: false, freeSendUsed: true }
+    expect(gate({ budget, isFirstOfStretch: false }).kind).toBe('send')
+    const g = gate({ budget, isFirstOfStretch: false, reservedUsd: 0.06 })
+    expect(g).toMatchObject({
+      kind: 'approve',
+      minimumBudget: expect.closeTo(1.15 + 0.06 + 0.07, 9)
+    })
+  })
+
+  it('counts money in flight against the threshold too', () => {
+    // A cheap first send: 0.006 + 10 × 0.00159 ≈ 0.022 fits $0.10 alone, not with $0.08 in flight.
+    const cheap = {
+      figures: figures({ outputPerMTok: 1 }),
+      promptTokens: 1000,
+      selectionTokens: 900,
+      thresholdUsd: DEFAULT_THRESHOLD_USD
+    }
+    expect(gate(cheap)).toEqual({ kind: 'send' })
+    expect(gate({ ...cheap, reservedUsd: 0.07 }).kind).toBe('send')
+    expect(gate({ ...cheap, reservedUsd: 0.08 }).kind).toBe('approve')
+  })
+
+  it('reserves what each request in flight would be charged if it ended now', () => {
+    const f = figures()
+    // 0.5 prompt + 101 streamed tokens at $10/M, plus 0.25 with nothing streamed yet
+    expect(
+      reservedUsd([
+        { figures: f, estimatedPromptUsd: 0.5, streamedChars: 401 },
+        { figures: f, estimatedPromptUsd: 0.25, streamedChars: 0 }
+      ])
+    ).toBeCloseTo(0.75 + 0.00101, 9)
+    expect(reservedUsd([])).toBe(0)
+  })
+
+  it('arms the free send in the same step it grants it, and only then', () => {
+    const cheap = {
+      figures: figures({ outputPerMTok: 1 }),
+      budget: EMPTY_BOOK_BUDGET,
+      reservedUsd: 0,
+      promptTokens: 1000,
+      selectionTokens: 900,
+      isFirstOfStretch: true,
+      thresholdUsd: DEFAULT_THRESHOLD_USD
+    }
+    expect(admitBookSend(cheap)).toEqual({
+      gate: { kind: 'send' },
+      budget: { spent: 0, budget: 0.1, estimated: false, freeSendUsed: true }
+    })
+    // A send that costs nothing takes no free send; one that must ask leaves the budget alone
+    const local = figures({ inputPerMTok: 0, outputPerMTok: 0, source: 'local' })
+    expect(admitBookSend({ ...cheap, figures: local }).budget).toBe(EMPTY_BOOK_BUDGET)
+    expect(admitBookSend({ ...cheap, promptTokens: 110_000 }).budget).toBe(EMPTY_BOOK_BUDGET)
   })
 
   it('sends a cheap first send free, and never a second free one (AC16)', () => {

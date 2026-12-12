@@ -11,19 +11,18 @@ import type { FoliateView } from '@vendor/foliate-js/view.js'
 import type { AiStatus, ChatMessage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import { buildAskMessages, describeEgress, type BookBlock } from '@ask/ask-context'
-import {
-  approveBudget,
-  armFreeSend,
-  bookPromptUsd,
-  gateBookSend,
-  type BookGate
-} from '@ask/book-budget'
+import type { BookGate } from '@ask/book-budget'
 import { buildBookBlock } from '@ask/book-chapters'
 import { DEFAULT_THRESHOLD_USD, promptTokensOf } from '@ask/book-cost'
 import { usd } from '@/lib/ask-book'
 import { askStatusOf, citationFor, nextRequestId, verdictNotice } from '@/lib/ask-session'
 import { useLibraryStore } from '@/stores/library.store'
-import { useReaderStore, type BookAskCharge } from '@/stores/reader.store'
+import {
+  reservedBookUsd,
+  useReaderStore,
+  type BookAskCharge,
+  type BookSendDraft
+} from '@/stores/reader.store'
 import { useUIStore } from '@/stores/ui.store'
 import { AskBookApproval, AskBookPicker } from './AskBookPicker'
 import { BookIcon, CloseIcon, InfoIcon, SendIcon, WarningIcon } from '@/components/shared/icons'
@@ -76,22 +75,21 @@ function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`
 }
 
+/** A book send as assembled: what goes on the wire, and what the gate prices. */
+interface BookSend {
+  text: string
+  messages: ChatMessage[]
+  draft: BookSendDraft
+}
+
 /** A gated book send waiting on the reader's approval, with everything it will send. */
 interface PendingApproval {
   gate: Extract<BookGate, { kind: 'approve' }>
-  text: string
-  messages: ChatMessage[]
-  charge: BookAskCharge
-  minimum: number
+  send: BookSend
 }
 
 /** Why a book send did not go: a sentence, or D6's grown conversation with its way out. */
 type BookNotice = { kind: 'text'; text: string } | { kind: 'refit' }
-
-/** A free model has nothing to approve or to show spend for. */
-function isFree(f: ModelFigures): boolean {
-  return f.inputPerMTok === 0 && (f.outputPerMTok ?? 0) === 0
-}
 
 export function ReaderAsk({
   onNavigate,
@@ -119,11 +117,13 @@ export function ReaderAsk({
   const aiError = useReaderStore((s) => s.aiError)
   const askBook = useReaderStore((s) => s.askBook)
   const budget = useReaderStore((s) => s.askBookBudget)
+  const reserved = useReaderStore(reservedBookUsd)
   const openBookPicker = useReaderStore((s) => s.openBookPicker)
   const setBookSelection = useReaderStore((s) => s.setBookSelection)
   const startBookStretch = useReaderStore((s) => s.startBookStretch)
+  const startFreshBookStretch = useReaderStore((s) => s.startFreshBookStretch)
   const stopBookStretch = useReaderStore((s) => s.stopBookStretch)
-  const chargeBook = useReaderStore((s) => s.chargeBook)
+  const gateBookAsk = useReaderStore((s) => s.gateBookAsk)
   const openModal = useUIStore((s) => s.openModal)
 
   // The book rung's local state. All of it lives exactly as long as the panel,
@@ -141,6 +141,16 @@ export function ReaderAsk({
   const composer = useRef<HTMLTextAreaElement>(null)
   /** Every request this panel started, so the panel leaving ends all of them. */
   const inFlight = useRef<Set<string>>(new Set())
+  /** A book send between its figures read and its dispatch: a second press is dropped rather than gated twice. */
+  const gatingBook = useRef(false)
+  /** False once the panel has gone, so a gate that resolves late puts nothing on the wire. */
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
 
   // Read once per open rather than once per app: the endpoint and the model are
   // editable in Settings while the reader is open, and the disclosure line has
@@ -265,6 +275,60 @@ export function ReaderAsk({
     [cancelInFlight, startBookStretch, beginAsk, aiError]
   )
 
+  /**
+   * Gate a book send in the store, against the spend, what is still in flight
+   * and freshly read figures (D7), then do what the gate says. The store arms
+   * the free send and applies an approved budget itself, so nothing here does
+   * budget arithmetic on render-time state.
+   */
+  const gateAndSend = useCallback(
+    async (send: BookSend) => {
+      if (gatingBook.current) return
+      gatingBook.current = true
+      try {
+        const admitted = await gateBookAsk(send.draft)
+        if (!live.current) return
+        setFigures(admitted.figures)
+        switch (admitted.kind) {
+          case 'send':
+            dispatch(send.text, send.messages, admitted.charge)
+            return
+          case 'approve':
+            setApproval({ gate: admitted, send })
+            return
+          case 'too-large':
+            setBookNotice(
+              send.draft.isFirstOfStretch
+                ? {
+                    kind: 'text',
+                    text: `This selection is ${admitted.overBy.toLocaleString()} tokens over what ${modelName} can hold.`
+                  }
+                : { kind: 'refit' }
+            )
+            return
+          case 'no-figures':
+            setBookNotice({
+              kind: 'text',
+              text: `${modelName} has no context window or price yet — enter them in Send chapters….`
+            })
+            return
+          case 'gone':
+            return
+        }
+      } catch (err) {
+        if (live.current) {
+          setBookNotice({
+            kind: 'text',
+            text: `Could not read ${modelName}’s prices: ${errorText(err)}`
+          })
+        }
+      } finally {
+        gatingBook.current = false
+      }
+    },
+    [gateBookAsk, dispatch, modelName]
+  )
+
   const send = useCallback(() => {
     const text = question.trim()
     if (!book || !ready || !text) return
@@ -275,80 +339,27 @@ export function ReaderAsk({
       dispatch(text, assembled.messages)
       return
     }
-    if (!figures) {
-      setBookNotice({ kind: 'text', text: 'Open Send chapters… to read this model’s prices.' })
-      return
-    }
     // The gate runs before every request of the stretch: a long one can stop fitting (D6)
-    const promptTokens = promptTokensOf(assembled.messages)
-    const isFirst = (bookTurns?.length ?? 0) === 0
-    const gate = gateBookSend({
-      figures,
-      budget,
-      promptTokens,
-      selectionTokens: bookBlock.tokens,
-      isFirstOfStretch: isFirst,
-      thresholdUsd: threshold
+    void gateAndSend({
+      text,
+      messages: assembled.messages,
+      draft: {
+        block: bookBlock,
+        promptTokens: promptTokensOf(assembled.messages),
+        isFirstOfStretch: (bookTurns?.length ?? 0) === 0,
+        thresholdUsd: threshold
+      }
     })
-    const charge: BookAskCharge = {
-      block: bookBlock,
-      figures,
-      estimatedPromptUsd: bookPromptUsd(figures, promptTokens, bookBlock.tokens, isFirst)
-    }
-    switch (gate.kind) {
-      case 'send':
-        // Under the threshold with nothing approved yet: this is the panel's one free send (D7)
-        if (!isFree(figures) && budget.budget === 0 && !budget.freeSendUsed) {
-          chargeBook(armFreeSend(budget, threshold))
-        }
-        dispatch(text, assembled.messages, charge)
-        return
-      case 'approve':
-        setApproval({
-          gate,
-          text,
-          messages: assembled.messages,
-          charge,
-          minimum: budget.spent + gate.firstUsd
-        })
-        return
-      case 'too-large':
-        setBookNotice(
-          isFirst
-            ? {
-                kind: 'text',
-                text: `This selection is ${gate.overBy.toLocaleString()} tokens over what ${modelName} can hold.`
-              }
-            : { kind: 'refit' }
-        )
-        return
-      case 'no-figures':
-        setBookNotice({
-          kind: 'text',
-          text: `${modelName} has no context window or price yet — enter them in Send chapters….`
-        })
-        return
-    }
-  }, [
-    question,
-    book,
-    ready,
-    assemble,
-    bookBlock,
-    figures,
-    bookTurns,
-    budget,
-    threshold,
-    chargeBook,
-    dispatch,
-    modelName
-  ])
+  }, [question, book, ready, assemble, bookBlock, bookTurns, threshold, dispatch, gateAndSend])
 
   const allow = (newBudget: number) => {
     if (!approval) return
-    chargeBook(approveBudget(budget, newBudget))
-    dispatch(approval.text, approval.messages, approval.charge)
     setApproval(null)
+    // Gated again by the store: money that went in flight while the dialog was open counts too
+    void gateAndSend({
+      ...approval.send,
+      draft: { ...approval.send.draft, approvedBudget: newBudget }
+    })
   }
 
   const openPicker = () => {
@@ -367,7 +378,7 @@ export function ReaderAsk({
   }
 
   const startFresh = () => {
-    if (askBook?.block) startBookStretch(askBook.block)
+    startFreshBookStretch()
     setBookNotice(null)
   }
 
@@ -527,6 +538,7 @@ export function ReaderAsk({
           onThreshold={setThreshold}
           threshold={threshold}
           budget={budget}
+          reserved={reserved}
           promptFor={promptFor}
           onCommit={commitChapters}
           onCancel={() => setPicking(false)}
@@ -704,8 +716,7 @@ export function ReaderAsk({
       {approval && (
         <AskBookApproval
           gate={approval.gate}
-          chapterCount={approval.charge.block.chapterCount}
-          minimum={approval.minimum}
+          chapterCount={approval.send.draft.block.chapterCount}
           onAllow={allow}
           onCancel={() => setApproval(null)}
         />
