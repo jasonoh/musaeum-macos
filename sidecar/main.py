@@ -140,22 +140,27 @@ METHODS = {
     ),
     "tts_cancel_download": lambda p: cancel_download(p["job_id"]),
     # The phone's book rung: a book's spine text and flattened TOC. It reads only and
-    # writes nothing, so it runs on the shared pool; a refusal (DRM, no spine) answers
-    # `{ "error": ... }` rather than raising.
+    # writes nothing, and it runs on its own single-thread lane (`TEXT_POOL`) so a phone's
+    # chapter read cannot queue behind a minutes-long reflow or hydration on the shared pool;
+    # a refusal (DRM, no spine) answers `{ "error": ... }` rather than raising.
     "book_sections": lambda p: book_sections(p["path"]),
 }
 
-# Three pools. The shared one is the four threads hydration, conversion, covers and the
+# Four pools. The shared one is the four threads hydration, conversion, covers and the
 # reflow have always used; speech gets one of its own, because a sentence queued behind
 # a Google Books call is a voice that stutters. A model status or a download cancel is
 # quick and must never queue behind a Google Books call or a reflow, so those two get a
-# small control lane; the download itself is long and stays on the shared pool. CPU
+# small control lane; the download itself is long and stays on the shared pool. A phone's
+# book read is short and CPU-light, so it gets a single thread of its own: the shared
+# queue is FIFO and unbounded, and a read behind a bulk refresh would outlast its timeout. CPU
 # contention remains and is measured live (spec AC21), not assumed away here.
 POOL = ThreadPoolExecutor(max_workers=4)
 TTS_POOL = ThreadPoolExecutor(max_workers=1)
 CONTROL_POOL = ThreadPoolExecutor(max_workers=2)
+TEXT_POOL = ThreadPoolExecutor(max_workers=1)
 TTS_LANE = frozenset({"tts_synthesize"})
 CONTROL_LANE = frozenset({"tts_model_status", "tts_cancel_download"})
+TEXT_LANE = frozenset({"book_sections"})
 
 
 def lane_for(request: object) -> ThreadPoolExecutor:
@@ -164,6 +169,8 @@ def lane_for(request: object) -> ThreadPoolExecutor:
         return TTS_POOL
     if method in CONTROL_LANE:
         return CONTROL_POOL
+    if method in TEXT_LANE:
+        return TEXT_POOL
     return POOL
 
 
@@ -208,6 +215,7 @@ def main() -> None:
     POOL.shutdown(wait=True)
     TTS_POOL.shutdown(wait=True)
     CONTROL_POOL.shutdown(wait=True)
+    TEXT_POOL.shutdown(wait=True)
 
 
 if __name__ == "__main__":
