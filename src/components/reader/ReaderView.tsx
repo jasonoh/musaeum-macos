@@ -610,6 +610,7 @@ function ReflowProgressPanel({ progress }: { progress: ReflowProgress }) {
 /** The line under the bar — pages when the phase has them, the phase otherwise. */
 function reflowLabel(progress: ReflowProgress): string {
   if (progress.phase === 'retrying') return 'Trying again…'
+  if (progress.phase === 'queued') return 'Waiting for another book to finish…'
   if (progress.phase === 'start') return 'Measuring the book…'
   if (progress.phase === 'writing') return 'Writing the book…'
   if (progress.phase === 'cached') return 'Already prepared'
