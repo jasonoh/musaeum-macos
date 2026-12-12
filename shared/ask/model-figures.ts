@@ -72,7 +72,6 @@ export function parseCatalog(body: unknown): CatalogEntry[] {
   return out
 }
 
-/** Lowercase, strip a leading `vendor/`, `.` → `-`, strip a trailing `-YYYYMMDD` / `-YYYY-MM-DD`. */
 /** Lowercase, no `vendor/` prefix, `.` → `-`; a trailing date is kept, so `gpt-4o` and `gpt-4o-2024-08-06` stay apart. */
 export function baseModelId(id: string): string {
   return id
@@ -81,6 +80,7 @@ export function baseModelId(id: string): string {
     .replace(/\./g, '-')
 }
 
+/** `baseModelId`, then strip a trailing `-YYYYMMDD` / `-YYYY-MM-DD`: the date-stripped stage of matching. */
 export function normalizeModelId(id: string): string {
   return baseModelId(id).replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
 }
