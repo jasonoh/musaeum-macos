@@ -60,6 +60,16 @@ def test_a_malformed_chapter_still_yields_its_text(tmp_path):
     assert book_sections(str(path))["sections"][0]["text"] == "openshut"
 
 
+def test_an_empty_spine_document_is_an_empty_section_not_a_failure(tmp_path):
+    path = build_epub(
+        tmp_path / "b.epub",
+        chapters=[("c1.xhtml", xhtml("<p>one</p>")), ("c2.xhtml", "<p/>"), ("c3.xhtml", xhtml("<p>three</p>"))],
+    )
+    replace_member(path, "OEBPS/c2.xhtml", b"")
+    out = book_sections(str(path))
+    assert [s["text"] for s in out["sections"]] == ["one", "", "three"]
+
+
 def test_a_drm_book_is_a_refusal_not_a_raise(tmp_path):
     path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>one</p>"))])
     replace_member(path, "META-INF/encryption.xml", ADOBE_ENCRYPTION.encode())

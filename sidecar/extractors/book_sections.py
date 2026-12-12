@@ -14,11 +14,13 @@ from conversion.azw3.markup import parse_xhtml
 
 
 def _section_text(data: bytes, path: str) -> str:
-    root = parse_xhtml(data, [], path)
+    try:
+        root = parse_xhtml(data, [], path)
+    except (etree.LxmlError, ValueError):
+        return ""  # an unreadable document (0 bytes, say) is an empty section; the rest of the book counts
     body = root if root.tag == "body" else root.find("body")
     if body is None:
         return ""
-    etree.strip_elements(body, etree.Comment, etree.ProcessingInstruction, with_tail=False)
     return "".join(body.itertext())
 
 
