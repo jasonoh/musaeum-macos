@@ -787,7 +787,7 @@ Members the Mac does not know are ignored, and so are events the phone does not 
 }
 ```
 
-**The book rung** (`rung: "book"`). The phone sends the chapters the reader chose — keys from `GET /api/books/{id}/ask/chapters` — and the Mac reads the book itself, sends those chapters whole in the system message, and gates the send against the phone's budget. The order on the book rung is **`disclosure`, then `gate`, then either `delta`… and `done`, or `done` alone**: `done` alone is `gated` (the gate was not `send`, so no model was called) or `stop` (a `preview`, which is never a send). **A gate other than `send` calls no model, and neither does a `preview`.** A `gate` and a `done` that is `gated` exist on the book rung only; the other rungs' streams are unchanged.
+**The book rung** (`rung: "book"`). The phone sends the chapters the reader chose — keys from `GET /api/books/{id}/ask/chapters` — and the Mac reads the book itself, sends those chapters whole in the system message, and gates the send against the phone's budget. The order on the book rung is **`disclosure`, then `gate`, then either `delta`… and `done`, or `done` alone**, and a streamed ask can end in an `error` in place of its `done`: `done` alone is `gated` (the gate was not `send`, so no model was called) or `stop` (a `preview`, which is never a send). **A gate other than `send` calls no model, and neither does a `preview`.** A `gate` and a `done` that is `gated` exist on the book rung only; the other rungs' streams are unchanged.
 
 ```json payload=ask-gate
 {
@@ -812,12 +812,12 @@ Members the Mac does not know are ignored, and so are events the phone does not 
 
 A `send` gate and a `no-figures` gate carry `kind` and `budget` and nothing else.
 
-**`gate.budget` is the phone's to adopt — from `ask` mode only.** The Mac holds nothing between requests, and admitting a send can change the budget: the first send that clears the threshold **arms the free send** (`budget` becomes the threshold and `freeSendUsed` becomes `true`). A phone that kept its own copy would re-arm unasked spending on its next request. So in `mode: "ask"` the phone replaces its budget with `gate.budget`, and only then charges the stream's cost on top (below). **In a `preview` the `gate.budget` is information only**: a preview is not a send, so the phone does not adopt it.
+**`gate.budget` is the phone's to adopt — from `ask` mode only.** The Mac holds nothing between requests, and admitting a send can change the budget: the first priced send that goes without asking — its estimate is within the threshold while no budget is set — **arms the free send** (`budget` becomes the threshold and `freeSendUsed` becomes `true`). A phone that kept its own copy would re-arm unasked spending on its next request. So in `mode: "ask"` the phone replaces its budget with `gate.budget`, and only then charges the stream's cost on top (below). **In a `preview` the `gate.budget` is information only**: a preview is not a send, so the phone does not adopt it.
 
 ```json payload=ask-disclosure-book
 {
-  "text": "Sends: title, author, position (42%), your question, 2 chapters (~18k tokens) → https://openrouter.ai/api/v1 · openai/gpt-4o",
-  "members": ["title", "author", "position", "question", "book"],
+  "text": "Sends: title, author, section “Chapter 4”, position (42%), your question, 2 chapters (~18k tokens) → https://openrouter.ai/api/v1 · openai/gpt-4o",
+  "members": ["title", "author", "section", "position", "question", "book"],
   "rung": "book",
   "windowed": false,
   "truncated": [],
@@ -841,9 +841,9 @@ A `send` gate and a `no-figures` gate carry `kind` and `budget` and nothing else
 
 **`done.usage`** is on the book rung only. A **streamed** `done` always carries it: `costUsd` is what the request cost, `estimated` is `true` when the provider reported no usage and the Mac priced the prompt and the streamed characters itself (about four characters a token). A request the provider never accepted reports `{ "costUsd": 0, "estimated": false }`. A `done` that is `gated`, and the `done` that ends a `preview`, carry **no `usage` member**: nothing was sent. **`error.usage`** on the book rung is `null` when the provider never accepted the request, and otherwise the same shape with `estimated: true`. The `error` event on the other rungs carries `message` alone.
 
-**The phone charges each stream exactly once**, onto the budget it adopted from `gate.budget`: from `done.usage`, or from `error.usage`, or — when it stopped the stream itself, so neither arrived — from `disclosure.book.estimateUsd`. Never two of them for one stream, and nothing for a `gated` or `stop` that carries no `usage`. The phone has one book request in flight at a time, so the Mac reserves nothing against another.
+**The phone charges each stream exactly once**, onto the budget it adopted from `gate.budget`, using the first of these that applies: `done.usage`; `error.usage` (an `error` whose `usage` is `null` charges nothing); otherwise, when the stream ended with neither — the phone stopped it, or the connection dropped — `disclosure.book.estimateUsd`. Never two of them for one stream, and nothing for a `gated` or `stop` that carries no `usage`. The phone has one book request in flight at a time, so the Mac reserves nothing against another.
 
-**The book rung's size cap.** The chapters' text is sent whole, so the cap is the model's, not the passage rung's: **the model's context window × 4.4 characters**, from the figures the Mac resolves (an override, else its cached catalog — this route never fetches the catalog). It is checked as the call begins; a request past it, or a model whose window is unknown, is an **`error` event** (`usage: null`) after the 200, not a status. The passage and pointer rungs keep their own **200,000-character** section-text cap, unchanged.
+**The book rung's size cap.** The chapters' text is sent whole, so the cap is the model's, not the passage rung's: **the model's context window × 4.4 characters**, from the figures the Mac resolves (an override, else its cached catalog — this route never fetches the catalog). It is checked as the call begins; a request past it is an **`error` event** (`usage: null`) after the 200, not a status. A model whose window is unknown never reaches this check: it ends `gate: no-figures` and `done: gated`. The passage and pointer rungs keep their own **200,000-character** section-text cap, unchanged.
 
 **Heartbeat.** While the Mac waits on a silent model it writes a comment line, `: ping`, every 15 seconds, so a local model's cold first token does not trip the client's idle timer. A client ignores comment lines.
 

@@ -220,8 +220,8 @@ const PAYLOADS: Record<string, unknown> = {
   ),
   'ask-disclosure-book': askBookDisclosurePayload(
     askDisclosurePayload({
-      text: 'Sends: title, author, position (42%), your question, 2 chapters (~18k tokens) → https://openrouter.ai/api/v1 · openai/gpt-4o',
-      members: ['title', 'author', 'position', 'question', 'book'],
+      text: 'Sends: title, author, section “Chapter 4”, position (42%), your question, 2 chapters (~18k tokens) → https://openrouter.ai/api/v1 · openai/gpt-4o',
+      members: ['title', 'author', 'section', 'position', 'question', 'book'],
       rung: 'book',
       windowed: false,
       truncated: [],
