@@ -24,6 +24,7 @@ import {
   noteSentFile,
   refreshDeviceContents,
   removeBookFromDevice,
+  removeFilesAt,
   removeBooksFromDevice,
   removeFilesWithStem,
   scanDocuments,
@@ -1974,6 +1975,72 @@ describe('on-device presence', () => {
       expect(touched.filter((c) => c.includes(`${KOBO_ROOT}.kobo`))).toEqual([])
       expect(stats.filter((p) => p.startsWith(`${KOBO_ROOT}.kobo/`))).toEqual([])
       expect(stats).toContain(`${KOBO_ROOT}.kobo`)
+    })
+
+    /** Whether a file is there on the fake Kobo volume (not the walk tests' `exists`). */
+    async function existsOnKobo(relPath: string): Promise<boolean> {
+      return realFs
+        .stat(join(volumes, 'KOBOeReader', relPath))
+        .then(() => true)
+        .catch(() => false)
+    }
+
+    /** The layout a removal must stay inside: one book in Musaeum/, bystanders everywhere else. */
+    async function laydownKobo(): Promise<void> {
+      await plugKobo()
+      insertBook(makeBook('a', 'The Fixture Codex'))
+      await putOnKobo('The Fixture Codex.epub')
+      await putOnKobo('._The Fixture Codex.epub')
+      await putOnKobo('The Fixture Codex.sdr/The Fixture Codex.sdr.json')
+      const root = join(volumes, 'KOBOeReader')
+      await fs.writeFile(join(root, 'The Fixture Codex.epub'), 'x')
+      await fs.writeFile(join(root, '.kobo', 'KoboReader.sqlite'), 'x')
+      await fs.mkdir(join(root, '.kobo-images', '1', '2'), { recursive: true })
+      await fs.writeFile(join(root, '.kobo-images', '1', '2', 'x - N3_FULL.parsed'), 'x')
+    }
+
+    async function expectBystandersSurvived(): Promise<void> {
+      expect(await existsOnKobo('Musaeum/The Fixture Codex.epub')).toBe(false)
+      expect(await existsOnKobo('Musaeum/._The Fixture Codex.epub')).toBe(false)
+      expect(await existsOnKobo('The Fixture Codex.epub')).toBe(true)
+      expect(await existsOnKobo('.kobo/KoboReader.sqlite')).toBe(true)
+      expect(await existsOnKobo('.kobo-images/1/2/x - N3_FULL.parsed')).toBe(true)
+      expect(await existsOnKobo('Musaeum/The Fixture Codex.sdr')).toBe(true)
+    }
+
+    it('removing a book deletes its Musaeum/ file and its ._ sibling, and nothing else', async () => {
+      await laydownKobo()
+      await poll()
+
+      expect(await removeBookFromDevice('a', 'kobo:KOBOeReader')).toEqual({ removed: 1 })
+
+      await expectBystandersSurvived()
+    })
+
+    it('bulk removal on a Kobo stays inside Musaeum/', async () => {
+      await laydownKobo()
+      await poll()
+
+      const result = await removeBooksFromDevice(['a'], 'kobo:KOBOeReader')
+
+      expect(result).toEqual({ removed: ['a'], failed: [] })
+      await expectBystandersSurvived()
+    })
+
+    it('a path outside Musaeum/ is refused even when handed in directly', async () => {
+      await plugKobo()
+      const db = join(volumes, 'KOBOeReader', '.kobo', 'KoboReader.sqlite')
+      await fs.writeFile(db, 'x')
+
+      expect(
+        await removeFilesAt(
+          '/Volumes/KOBOeReader',
+          ['/Volumes/KOBOeReader/.kobo/KoboReader.sqlite'],
+          'kobo'
+        )
+      ).toBe(0)
+
+      expect(await existsOnKobo('.kobo/KoboReader.sqlite')).toBe(true)
     })
 
     it('a Kindle and a Kobo together', async () => {

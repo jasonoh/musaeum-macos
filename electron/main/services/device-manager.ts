@@ -830,8 +830,12 @@ export function deviceFileOwners(deviceId: string): DeviceCoverOwner[] {
  * `{book}.sdr` folder — matching what deleting from the Kindle itself does.
  * Reading position and annotations go with the `.sdr`.
  */
-export async function removeFilesAt(mountPath: string, paths: string[]): Promise<number> {
-  const documentsDir = resolve(join(mountPath, 'documents'))
+export async function removeFilesAt(
+  mountPath: string,
+  paths: string[],
+  kind: DeviceKind = 'kindle'
+): Promise<number> {
+  const documentsDir = resolve(join(mountPath, bookFolderFor(kind)))
 
   let removed = 0
   for (const path of paths) {
@@ -844,10 +848,13 @@ export async function removeFilesAt(mountPath: string, paths: string[]): Promise
     const name = basename(path)
     await fs.rm(path, { force: true })
     await fs.rm(join(dir, `._${name}`), { force: true })
-    await fs.rm(join(dir, `${name.replace(/\.[^.]+$/, '')}.sdr`), {
-      recursive: true,
-      force: true
-    })
+    // A Kobo keeps no `.sdr`; a folder that happens to carry that name there is not ours
+    if (kind === 'kindle') {
+      await fs.rm(join(dir, `${name.replace(/\.[^.]+$/, '')}.sdr`), {
+        recursive: true,
+        force: true
+      })
+    }
     removed++
   }
   return removed
@@ -860,8 +867,12 @@ export async function removeFilesAt(mountPath: string, paths: string[]): Promise
  * poll interval stale, and a file added since the last scan has to go too or
  * the book stays "on device" after a successful removal.
  */
-export async function removeFilesWithStem(mountPath: string, stem: string): Promise<number> {
-  return removeFilesAt(mountPath, (await scanDocuments(mountPath)).get(stem) ?? [])
+export async function removeFilesWithStem(
+  mountPath: string,
+  stem: string,
+  kind: DeviceKind = 'kindle'
+): Promise<number> {
+  return removeFilesAt(mountPath, (await scanDocuments(mountPath, kind)).get(stem) ?? [], kind)
 }
 
 /**
@@ -890,12 +901,13 @@ export async function removeBookFromDevice(
   // One rescan for both halves, taken before either is applied: the contents
   // cache is up to a poll interval stale, and a file added since it was taken
   // would otherwise survive and keep the book reading as "on device"
-  const scanned = await scanDocuments(device.mountPath)
+  const scanned = await scanDocuments(device.mountPath, device.kind)
   const library = deviceLibrary(deviceId, db.getBooks(), new Set([...scanned.values()].flat()))
 
   const removed = await removeFilesAt(
     device.mountPath,
-    targetsForBook(deviceId, book, scanned, library)
+    targetsForBook(deviceId, book, scanned, library),
+    device.kind
   )
   if (removed === 0) throw new Error(`“${book.title}” is not on ${device.name}`)
 
@@ -932,7 +944,7 @@ export async function removeBooksFromDevice(
   const device = getDevice(deviceId)
   if (!device) throw new Error('Device is not connected')
 
-  const scanned = await scanDocuments(device.mountPath)
+  const scanned = await scanDocuments(device.mountPath, device.kind)
   const library = deviceLibrary(deviceId, db.getBooks(), new Set([...scanned.values()].flat()))
 
   const removed: string[] = []
@@ -946,7 +958,8 @@ export async function removeBooksFromDevice(
       }
       const count = await removeFilesAt(
         device.mountPath,
-        targetsForBook(deviceId, book, scanned, library)
+        targetsForBook(deviceId, book, scanned, library),
+        device.kind
       )
       if (count === 0) failed.push({ bookId, error: `“${book.title}” is not on ${device.name}` })
       else removed.push(bookId)
