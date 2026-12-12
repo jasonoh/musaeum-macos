@@ -1046,6 +1046,58 @@ describe('book requests', () => {
     })
   })
 
+  it('keeps reading past a length finish on a book request to get the usage', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askBook('book-length')
+    expect((await waitForTerminal('book-length')).payload).toMatchObject({
+      reason: 'length',
+      accepted: true,
+      usage: { promptTokens: 120, completionTokens: 8, cachedTokens: 100 }
+    })
+  })
+
+  it('still times out while waiting for usage after a length finish', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+    })
+    configure(stub)
+    ask(
+      {
+        requestId: 'book-len-idle',
+        mode: 'ask',
+        book: true,
+        messages: [{ role: 'user', content: 'q' }]
+      },
+      { idleTimeoutMs: 80 }
+    )
+    const terminal = await waitForTerminal('book-len-idle')
+    expect(terminal.payload).toMatchObject({ reason: 'timeout', usage: null })
+  })
+
+  it('stops at a length finish on a non-book request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+    })
+    configure(stub)
+    askOnce('passage-length')
+    expect((await waitForTerminal('passage-length')).payload).toMatchObject({ reason: 'length' })
+  })
+
   it('treats a non-numeric usage chunk as no usage', () => {
     expect(readChunk(JSON.stringify({ choices: [], usage: { prompt_tokens: 'x' } }))).toEqual({
       kind: 'ignore'

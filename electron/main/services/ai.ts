@@ -623,7 +623,14 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
       if (outcome.kind === 'delta') {
         emitChunk(requestId, entry, outcome.text)
       } else if (outcome.kind === 'done') {
-        reason = outcome.reason
+        // The usage chunk follows the `length` finish, so a book request keeps
+        // reading to `[DONE]` (the idle deadline still bounds it); `[DONE]`
+        // must not overwrite the recorded reason.
+        if (outcome.reason === 'length' && wantUsage && !usage) {
+          reason = 'length'
+          continue
+        }
+        reason = reason ?? outcome.reason
         return true
       } else if (outcome.kind === 'usage') {
         usage = outcome.usage
