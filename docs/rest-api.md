@@ -665,6 +665,25 @@ Ask the Mac's configured model about the book being read. **Streaming** — the 
 {
   "bookId": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
   "mode": "ask",
+  "rung": "pointer",
+  "section": {
+    "label": "Chapter 4",
+    "text": "It was the best of times, it was the worst of times…",
+    "offset": 8302,
+    "truncated": false
+  },
+  "fraction": 0.42,
+  "selection": "it was the age of wisdom",
+  "question": "What does the repetition do here?"
+}
+```
+
+The example above is a pointer or passage request. The **book-rung** request below is the first send of a stretch (`turns` is empty); it is the same route, and the same table, whose `book` rows the example above leaves out.
+
+```json request=ask-book
+{
+  "bookId": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+  "mode": "ask",
   "rung": "book",
   "section": {
     "label": "Chapter 4",
@@ -682,25 +701,6 @@ Ask the Mac's configured model about the book being read. **Streaming** — the 
     "at": { "href": "OEBPS/ch02.xhtml#c4", "fraction": 0.42 }
   },
   "turns": []
-}
-```
-
-The example above is a **book-rung** request, the first send of a stretch (`turns` is empty). A pointer or passage request is the smaller body below — the same route, and the same table, whose `book` rows it simply leaves out.
-
-```json request=ask-pointer
-{
-  "bookId": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
-  "mode": "ask",
-  "rung": "pointer",
-  "section": {
-    "label": "Chapter 4",
-    "text": "It was the best of times, it was the worst of times…",
-    "offset": 8302,
-    "truncated": false
-  },
-  "fraction": 0.42,
-  "selection": "it was the age of wisdom",
-  "question": "What does the repetition do here?"
 }
 ```
 

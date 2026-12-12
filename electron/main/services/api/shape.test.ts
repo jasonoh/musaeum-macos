@@ -281,11 +281,26 @@ function docPayloads(): Map<string, unknown> {
   return found
 }
 
-/** The ask route's request example (`json request=ask`), parsed afresh on every call. */
-function askExample(): Record<string, unknown> {
-  const block = DOC.match(/```json request=ask\n([\s\S]*?)\n```/)
-  if (!block) throw new Error('docs/rest-api.md has no `json request=ask` block')
-  return JSON.parse(block[1]!) as Record<string, unknown>
+/**
+ * The ask route's request examples (`json request=ask`, `json request=ask-book`),
+ * by name, parsed afresh on every call. `request=ask` is the pointer/passage
+ * example the phone's contract test vendors under its own name: it keeps that
+ * shape, and the book rung's body is a second example.
+ */
+function askExamples(): Map<string, Record<string, unknown>> {
+  const found = new Map<string, Record<string, unknown>>()
+  for (const [, name, body] of DOC.matchAll(/```json request=(ask[a-z-]*)\n([\s\S]*?)\n```/g)) {
+    found.set(name!, JSON.parse(body!) as Record<string, unknown>)
+  }
+  if (!found.has('ask')) throw new Error('docs/rest-api.md has no `json request=ask` block')
+  if (!found.has('ask-book'))
+    throw new Error('docs/rest-api.md has no `json request=ask-book` block')
+  return found
+}
+
+/** The union of every example's leaf paths, sorted: what the request table must name. */
+function askExampleMembers(): string[] {
+  return [...new Set([...askExamples().values()].flatMap((e) => keyPaths(e)))].sort()
 }
 
 /**
@@ -664,14 +679,12 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
     expect(DOC).toContain('text/event-stream')
   })
 
-  it("the document's request example is a request the parser accepts", () => {
-    const block = DOC.match(/```json request=ask\n([\s\S]*?)\n```/)
-    expect(block).not.toBeNull()
-    expect(parseAskRequest(JSON.parse(block![1]!)).ok).toBe(true)
+  it("the document's request examples are requests the parser accepts", () => {
+    for (const example of askExamples().values()) expect(parseAskRequest(example).ok).toBe(true)
   })
 
-  it("the request table names every member the document's example carries, and only those", () => {
-    expect(askTableMembers()).toEqual(keyPaths(askExample()).sort())
+  it("the request table names every member the documents' examples carry, and only those", () => {
+    expect(askTableMembers()).toEqual(askExampleMembers())
   })
 
   it('every member the request table names is one the parser reads', () => {
@@ -680,7 +693,8 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
     // see a member the document promises and the parser drops. An object is the
     // wrong type for every member, so a member the parser reads refuses it.
     const unread = askTableMembers().filter((member) => {
-      const body = askExample()
+      // The book example carries every member the table names, `book.*` included.
+      const body = structuredClone(askExamples().get('ask-book')!)
       const path = member.split('.')
       let target = body
       for (const key of path.slice(0, -1)) target = target[key] as Record<string, unknown>
@@ -691,7 +705,8 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
   })
 
   it('the parser reads no member the request table does not name', () => {
-    const parsed = parseAskRequest(askExample())
+    // The book example is the one that carries every member the parser reads.
+    const parsed = parseAskRequest(askExamples().get('ask-book'))
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
     expect(keyPaths(parsed.request).sort()).toEqual(askTableMembers())
