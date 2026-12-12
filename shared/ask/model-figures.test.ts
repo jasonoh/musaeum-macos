@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CatalogEntry } from '@shared/ai-figures.types'
 import {
+  baseModelId,
   matchCatalogModel,
   normalizeCatalogEntry,
   normalizeModelId,
@@ -87,7 +88,41 @@ describe('normalizeModelId', () => {
   })
 })
 
+describe('baseModelId', () => {
+  it('keeps a trailing date', () => {
+    expect(baseModelId('openai/GPT-4o-2024-08-06')).toBe('gpt-4o-2024-08-06')
+    expect(baseModelId('anthropic/Claude-Sonnet-4.5')).toBe('claude-sonnet-4-5')
+  })
+})
+
 describe('matchCatalogModel', () => {
+  const gpt4o = [
+    cat('openai/gpt-4o'),
+    cat('openai/gpt-4o-2024-08-06'),
+    cat('openai/gpt-4o-2024-11-20')
+  ]
+
+  it('an undated id takes the undated row over its dated siblings', () => {
+    expect(matchCatalogModel('gpt-4o', gpt4o, false)).toEqual({
+      entry: cat('openai/gpt-4o'),
+      candidates: []
+    })
+  })
+
+  it('a dated id takes its own dated row', () => {
+    expect(matchCatalogModel('gpt-4o-2024-08-06', gpt4o, false).entry?.id).toBe(
+      'openai/gpt-4o-2024-08-06'
+    )
+  })
+
+  it('a dated id with no row of its own refuses several date-stage matches', () => {
+    const entries = [cat('openai/gpt-4o'), cat('openai/gpt-4o-2024-08-06')]
+    expect(matchCatalogModel('gpt-4o-2024-05-13', entries, false)).toEqual({
+      entry: null,
+      candidates: ['openai/gpt-4o', 'openai/gpt-4o-2024-08-06']
+    })
+  })
+
   it('matches exactly one entry, ignoring a sibling with a longer name', () => {
     const entries = [cat('anthropic/claude-sonnet-4.5'), cat('anthropic/claude-sonnet-4.5-haiku')]
     expect(matchCatalogModel('claude-sonnet-4-5-20250929', entries, false).entry?.id).toBe(
@@ -98,6 +133,14 @@ describe('matchCatalogModel', () => {
   it('refuses to guess between several matches and lists them', () => {
     const r = matchCatalogModel('gpt-5', [cat('openai/gpt-5'), cat('azure/gpt-5')], false)
     expect(r).toEqual({ entry: null, candidates: ['openai/gpt-5', 'azure/gpt-5'] })
+  })
+
+  it('a tie at the exact stage lists only the exact candidates', () => {
+    const entries = [cat('openai/gpt-5'), cat('azure/gpt-5'), cat('openai/gpt-5-2025-08-07')]
+    expect(matchCatalogModel('gpt-5', entries, false)).toEqual({
+      entry: null,
+      candidates: ['openai/gpt-5', 'azure/gpt-5']
+    })
   })
 
   it('uses the id verbatim on OpenRouter', () => {
