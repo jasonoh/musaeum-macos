@@ -679,7 +679,7 @@ export function SettingsModal() {
                 onChange={set('aiBookThresholdUsd')}
                 placeholder="0.10"
                 mono
-                hint="Chapters sent to Ask whose cost stays under this go without a question, once per panel; anything more asks you for a budget first."
+                hint="Chapters sent to Ask go without a question, once per panel, when the first send plus about ten follow-ups comes to this or less; anything more asks you for a budget first."
               />
               <Note>
                 What the reader’s ask panel sends: the title, author, section and your highlight —
