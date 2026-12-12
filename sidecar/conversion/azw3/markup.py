@@ -127,7 +127,7 @@ def _numeric_entity(match: re.Match) -> str:
     return "".join(f"&#{ord(c)};" for c in chars)
 
 
-def _parse(data: bytes, warnings: list[str], path: str) -> etree._Element:
+def parse_xhtml(data: bytes, warnings: list[str], path: str) -> etree._Element:
     """Strict XML when the file is well-formed; otherwise a real HTML parse, never a lossy recovery."""
     text = markup_text(data)
     # The whitespace before `>` belongs to the first class; only a subset needs its own trailing `\s*`
@@ -181,7 +181,7 @@ def _embed(el: etree._Element, path: str, resolver: Resolver, warnings: list[str
 
 def build_part(path: str, data: bytes, aids: Aids, resolver: Resolver) -> Part:
     warnings: list[str] = []
-    root = _parse(data, warnings, path)
+    root = parse_xhtml(data, warnings, path)
     for el in list(root.iter(etree.Comment, etree.ProcessingInstruction, "script")):
         _remove(el)
     head = root.find("head")
