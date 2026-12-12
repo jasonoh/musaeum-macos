@@ -759,3 +759,39 @@ describe('the OPDS settings', () => {
     expect(getConfig(REST_API_CONFIG_KEYS.token)).toMatch(/^[0-9a-f]{64}$/)
   })
 })
+
+describe('the book-text settings', () => {
+  it('refuses a negative or non-numeric threshold', () => {
+    expect(() => saveSettings({ aiBookThresholdUsd: '-1' })).toThrow(/^Not an amount: /)
+    expect(() => saveSettings({ aiBookThresholdUsd: 'lots' })).toThrow(/^Not an amount: /)
+  })
+
+  it('refuses overrides that are not an object of numbers', () => {
+    const bad = [
+      '[1]',
+      'nope',
+      '{"m": 5}',
+      '{"m": {"contextWindow": "big"}}',
+      '{"m": {"contextWindow": -1}}',
+      '{"m": {"mystery": 1}}'
+    ]
+    for (const value of bad) {
+      expect(() => saveSettings({ aiModelOverrides: value })).toThrow(
+        /^Not a valid set of model figures: /
+      )
+    }
+  })
+
+  it('saves and reads both keys, and blank clears them', () => {
+    saveSettings({
+      aiBookThresholdUsd: '0.25',
+      aiModelOverrides: '{"m":{"contextWindow":1000,"inputPerMTok":0}}'
+    })
+    const { values } = getSettings()
+    expect(values.aiBookThresholdUsd).toBe('0.25')
+    expect(values.aiModelOverrides).toBe('{"m":{"contextWindow":1000,"inputPerMTok":0}}')
+    saveSettings({ aiBookThresholdUsd: '', aiModelOverrides: '' })
+    expect(getConfig('ai_book_threshold_usd')).toBeNull()
+    expect(getConfig('ai_model_overrides')).toBeNull()
+  })
+})

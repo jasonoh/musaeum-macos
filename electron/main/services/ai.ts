@@ -2,11 +2,12 @@ import type {
   AiProbeRequest,
   AiProbeResult,
   AiProbeVerdict,
+  AiUsage,
   AiStatus,
   AskDoneReason,
   AskRequest
 } from '@shared/ai.types'
-import { DEFAULT_THRESHOLD_USD } from '@ask/book-cost'
+import { DEFAULT_THRESHOLD_USD, bookCharCap } from '@ask/book-cost'
 import { resolveFigures } from '@ask/model-figures'
 import type { ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import type { ResolvedSetting, SettingSource } from '@shared/settings.types'
@@ -501,7 +502,16 @@ export function ask(request: AskRequest, options: AskOptions = {}): { requestId:
   if (!messages.length) throw new Error('An ask needs at least one message.')
 
   const chars = messages.reduce((total, message) => total + message.content.length, 0)
-  if (chars > MAX_MESSAGE_CHARS) {
+  // A book request is sized by the model's own window (D10), read without the
+  // network — `ask()` is synchronous and the picker has already fetched the
+  // catalog. The flat cap stays for everything else.
+  let limit = MAX_MESSAGE_CHARS
+  if (request.book) {
+    const window = getModelFiguresSync().contextWindow
+    if (!window) throw new Error("The model's context window is not known — set it in Settings.")
+    limit = bookCharCap(window)
+  }
+  if (chars > limit) {
     throw new Error(`This request is too large to send (${chars} characters).`)
   }
 
@@ -531,7 +541,7 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const model = resolveModel()
 
   if (!model.value) {
-    return fail(requestId, entry, 'No model is set — choose one in Settings.')
+    return fail(requestId, entry, 'No model is set — choose one in Settings.', false)
   }
 
   const headers: Record<string, string> = {
@@ -541,28 +551,61 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const key = resolveKey().value
   if (key) headers.authorization = `Bearer ${key}`
 
-  let response: Response
-  try {
-    response = await fetch(`${endpoint.value}/chat/completions`, {
+  // Only a book request asks for usage: it is what prices the send afterwards
+  // (D6), and a passage question has nothing to settle.
+  let wantUsage = request.book === true
+  const post = (): Promise<Response> =>
+    fetch(`${endpoint.value}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: model.value, messages, stream: true }),
+      body: JSON.stringify({
+        model: model.value,
+        messages,
+        stream: true,
+        ...(wantUsage ? { stream_options: { include_usage: true } } : {})
+      }),
       signal: entry.controller.signal
     })
+
+  let response: Response
+  try {
+    response = await post()
+    // Some endpoints reject `stream_options` outright. Retry once without it —
+    // the answer is worth more than its price tag — and only on that exact
+    // complaint, so any other 400 still reads as the error it is.
+    if (response.status === 400 && wantUsage) {
+      const text = await response
+        .clone()
+        .text()
+        .catch(() => '')
+      if (text.includes('stream_options')) {
+        wantUsage = false
+        response = await post()
+      }
+    }
   } catch (err) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
-    return fail(requestId, entry, describeConnectionError(err, endpoint.value))
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', false, null)
+    return fail(requestId, entry, describeConnectionError(err, endpoint.value), false)
   }
 
   if (!response.ok) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
-    return fail(requestId, entry, await describeHttpError(response, endpoint.value, model.value))
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', false, null)
+    return fail(
+      requestId,
+      entry,
+      await describeHttpError(response, endpoint.value, model.value),
+      false
+    )
   }
+  // From here the endpoint has the request and may bill it, whatever happens next.
+  const accepted = true
+  let usage: AiUsage | null = null
   if (!response.body) {
     return fail(
       requestId,
       entry,
-      `${endpoint.value} answered without a body — is it an OpenAI-compatible endpoint?`
+      `${endpoint.value} answered without a body — is it an OpenAI-compatible endpoint?`,
+      accepted
     )
   }
 
@@ -582,6 +625,8 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
       } else if (outcome.kind === 'done') {
         reason = outcome.reason
         return true
+      } else if (outcome.kind === 'usage') {
+        usage = outcome.usage
       } else if (outcome.kind === 'error') {
         failure = outcome.message
         return true
@@ -604,7 +649,7 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
     // the parser — dropping it would drop the last tokens of an answer.
     if (!idle && !failure) consume(parser.flush())
   } catch (err) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', accepted, usage)
     failure = describeConnectionError(err, endpoint.value)
   } finally {
     // Releases the socket on every path, including the idle abort. A reader
@@ -612,12 +657,12 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
     void reader.cancel().catch(() => undefined)
   }
 
-  if (failure) return fail(requestId, entry, failure)
+  if (failure) return fail(requestId, entry, failure, accepted)
   if (idle) {
     entry.controller.abort()
-    return done(requestId, entry, 'timeout')
+    return done(requestId, entry, 'timeout', accepted, usage)
   }
-  return done(requestId, entry, reason ?? 'stop')
+  return done(requestId, entry, reason ?? 'stop', accepted, usage)
 }
 
 /** A sink is someone else's code: its failure must not end the stream or leak the request. */
@@ -637,22 +682,30 @@ function emitChunk(requestId: string, entry: Pending, delta: string): void {
   broadcast('aiChunk', { requestId, delta })
 }
 
-function done(requestId: string, entry: Pending, reason: AskDoneReason): void {
+// `accepted` and `usage` ride only the broadcast events: the phone relay's sink
+// keeps its two-argument shape, so its wire does not change.
+function done(
+  requestId: string,
+  entry: Pending,
+  reason: AskDoneReason,
+  accepted: boolean,
+  usage: AiUsage | null
+): void {
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
     return deliver(() => sink.done(reason))
   }
-  broadcast('aiDone', { requestId, reason })
+  broadcast('aiDone', { requestId, reason, accepted, usage })
 }
 
-function fail(requestId: string, entry: Pending, message: string): void {
+function fail(requestId: string, entry: Pending, message: string, accepted: boolean): void {
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
     return deliver(() => sink.error(message))
   }
-  broadcast('aiError', { requestId, message })
+  broadcast('aiError', { requestId, message, accepted })
 }
 
 // ---------------------------------------------------------------------------
@@ -729,6 +782,7 @@ export type ChunkOutcome =
   | { kind: 'delta'; text: string }
   | { kind: 'done'; reason: AskDoneReason }
   | { kind: 'error'; message: string }
+  | { kind: 'usage'; usage: AiUsage }
   | { kind: 'ignore' }
 
 /**
@@ -753,6 +807,7 @@ export function readChunk(data: string): ChunkOutcome {
 
   const body = parsed as {
     error?: unknown
+    usage?: unknown
     choices?: {
       delta?: { content?: unknown }
       finish_reason?: unknown
@@ -763,7 +818,12 @@ export function readChunk(data: string): ChunkOutcome {
   if (message) return { kind: 'error', message }
 
   const choice = body.choices?.[0]
-  if (!choice) return { kind: 'ignore' }
+  // The final usage chunk usually has empty `choices`, so it is read before the
+  // no-choice bail-out.
+  if (!choice) {
+    const usage = readUsage(body.usage)
+    return usage ? { kind: 'usage', usage } : { kind: 'ignore' }
+  }
 
   // Text first: a chunk that carries both a token and a finish reason is a
   // token, and the reason arrives again on its own. Dropping content to label
@@ -772,6 +832,30 @@ export function readChunk(data: string): ChunkOutcome {
   if (typeof content === 'string' && content) return { kind: 'delta', text: content }
   if (choice.finish_reason === 'length') return { kind: 'done', reason: 'length' }
   return { kind: 'ignore' }
+}
+
+/** Defensive: a usage object whose counts are not numbers is no usage, and a missing cached count is zero. */
+function readUsage(raw: unknown): AiUsage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const u = raw as {
+    prompt_tokens?: unknown
+    completion_tokens?: unknown
+    prompt_tokens_details?: { cached_tokens?: unknown } | null
+  }
+  const cached = u.prompt_tokens_details?.cached_tokens ?? 0
+  if (
+    typeof u.prompt_tokens !== 'number' ||
+    typeof u.completion_tokens !== 'number' ||
+    typeof cached !== 'number' ||
+    ![u.prompt_tokens, u.completion_tokens, cached].every(Number.isFinite)
+  ) {
+    return null
+  }
+  return {
+    promptTokens: u.prompt_tokens,
+    completionTokens: u.completion_tokens,
+    cachedTokens: cached
+  }
 }
 
 function errorMessageOf(error: unknown): string | null {

@@ -44,6 +44,10 @@ export interface AppSettings {
   aiBaseUrl: string | null
   aiModel: string | null
   aiApiKey: string | null
+  /** Dollars above which a book-text send asks first (blank = the default). */
+  aiBookThresholdUsd: string | null
+  /** JSON object keyed by model id: figures that win over the catalog. */
+  aiModelOverrides: string | null
   pythonPath: string | null
   googleBooksApiKey: string | null
 }

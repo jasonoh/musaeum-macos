@@ -118,6 +118,8 @@ const CONFIG_KEYS: Record<keyof EditableSettings, string> = {
   aiBaseUrl: ai.AI_CONFIG_KEYS.baseUrl,
   aiModel: ai.AI_CONFIG_KEYS.model,
   aiApiKey: ai.AI_CONFIG_KEYS.apiKey,
+  aiBookThresholdUsd: ai.AI_CONFIG_KEYS.bookThreshold,
+  aiModelOverrides: ai.AI_CONFIG_KEYS.modelOverrides,
   pythonPath: 'python_path',
   googleBooksApiKey: 'google_books_api_key'
 }
@@ -148,6 +150,8 @@ export function getSettings(): SettingsView {
     aiBaseUrl: getConfig(CONFIG_KEYS.aiBaseUrl),
     aiModel: getConfig(CONFIG_KEYS.aiModel),
     aiApiKey: getConfig(CONFIG_KEYS.aiApiKey),
+    aiBookThresholdUsd: getConfig(CONFIG_KEYS.aiBookThresholdUsd),
+    aiModelOverrides: getConfig(CONFIG_KEYS.aiModelOverrides),
     pythonPath: getConfig(CONFIG_KEYS.pythonPath),
     googleBooksApiKey: getConfig(CONFIG_KEYS.googleBooksApiKey)
   }
@@ -350,6 +354,17 @@ function validate(field: keyof EditableSettings, value: string): void {
       // Only a live request can tell a good key from a bad one — the same
       // reasoning the Google Books key already documents.
       return
+    case 'aiBookThresholdUsd': {
+      const amount = Number(value)
+      // Positive range test so NaN fails; `Number('')` cannot reach here (blank clears)
+      if (!(Number.isFinite(amount) && amount >= 0)) {
+        throw new Error(`Not an amount: ${value} — expected dollars, 0 or more`)
+      }
+      return
+    }
+    case 'aiModelOverrides':
+      assertModelOverrides(value)
+      return
     case 'pythonPath':
       assertExecutable(value, 'Python interpreter')
       assertPythonVersion(value)
@@ -407,6 +422,35 @@ function validate(field: keyof EditableSettings, value: string): void {
         )
       }
       return
+  }
+}
+
+const OVERRIDE_FIELDS = ['contextWindow', 'inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
+
+/** The text is stored verbatim and read back by `readModelOverrides`, so a shape it would mis-read is refused here. */
+function assertModelOverrides(value: string): void {
+  const refuse = (why: string): never => {
+    throw new Error(`Not a valid set of model figures: ${why}`)
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return refuse('not JSON')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return refuse('expected an object keyed by model id')
+  }
+  for (const [model, figures] of Object.entries(parsed)) {
+    if (typeof figures !== 'object' || figures === null || Array.isArray(figures)) {
+      return refuse(`${model} needs an object of figures`)
+    }
+    for (const [field, number] of Object.entries(figures)) {
+      if (!OVERRIDE_FIELDS.includes(field)) return refuse(`${model} has an unknown field ${field}`)
+      if (typeof number !== 'number' || !Number.isFinite(number) || number < 0) {
+        return refuse(`${model}.${field} must be a number, 0 or more`)
+      }
+    }
   }
 }
 

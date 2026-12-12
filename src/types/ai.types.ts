@@ -36,6 +36,8 @@ export interface AskRequest {
   requestId: string
   mode: AskMode
   messages: ChatMessage[]
+  /** The message carries the book's own text, so the size cap is the model's window rather than the flat one. */
+  book?: boolean
 }
 
 /**
@@ -49,14 +51,27 @@ export interface AiChunkEvent {
   delta: string
 }
 
+/** What the endpoint reported it billed for a book request. */
+export interface AiUsage {
+  promptTokens: number
+  completionTokens: number
+  cachedTokens: number
+}
+
 export interface AiDoneEvent {
   requestId: string
   reason: AskDoneReason
+  /** True once the endpoint answered 2xx: from then on the request may have been billed. */
+  accepted: boolean
+  /** The endpoint's own final usage chunk; null when none came, and always null off a book request. */
+  usage?: AiUsage | null
 }
 
 export interface AiErrorEvent {
   requestId: string
   message: string
+  /** True once the endpoint answered 2xx, so a mid-stream failure may still have cost something. */
+  accepted: boolean
 }
 
 /**
