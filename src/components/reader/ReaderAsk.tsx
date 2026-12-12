@@ -132,7 +132,7 @@ export function ReaderAsk({ onNavigate }: { onNavigate: (href: string) => void }
     beginProbe(requestId)
     void window.Musaeum.ai
       .ask({ requestId, mode: 'probe', messages })
-      .catch((err: unknown) => aiError({ requestId, message: errorText(err) }))
+      .catch((err: unknown) => aiError({ requestId, message: errorText(err), accepted: false }))
   }, [book, ready, section, verdict, probe, sectionLabel, percent, beginProbe, aiError])
 
   const send = useCallback(() => {
@@ -157,7 +157,7 @@ export function ReaderAsk({ onNavigate }: { onNavigate: (href: string) => void }
     setQuestion('')
     void window.Musaeum.ai
       .ask({ requestId, mode: 'ask', messages })
-      .catch((err: unknown) => aiError({ requestId, message: errorText(err) }))
+      .catch((err: unknown) => aiError({ requestId, message: errorText(err), accepted: false }))
   }, [
     question,
     book,

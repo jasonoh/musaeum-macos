@@ -2,11 +2,16 @@ import type {
   AiProbeRequest,
   AiProbeResult,
   AiProbeVerdict,
+  AiUsage,
   AiStatus,
   AskDoneReason,
   AskRequest
 } from '@shared/ai.types'
+import { DEFAULT_THRESHOLD_USD, bookCharCap } from '@ask/book-cost'
+import { resolveFigures } from '@ask/model-figures'
+import type { ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import type { ResolvedSetting, SettingSource } from '@shared/settings.types'
+import { ensureCatalogOutcome, readCachedCatalog } from './ai-catalog'
 import { getConfig } from './db'
 import { broadcast } from './events'
 
@@ -43,7 +48,9 @@ export const DEFAULT_AI_BASE_URL = 'http://localhost:11434/v1'
 export const AI_CONFIG_KEYS = {
   baseUrl: 'ai_base_url',
   model: 'ai_model',
-  apiKey: 'ai_api_key'
+  apiKey: 'ai_api_key',
+  bookThreshold: 'ai_book_threshold_usd',
+  modelOverrides: 'ai_model_overrides'
 } as const
 
 /** Environment fallbacks, in the precedence `resolveGoogleBooksKey` established. */
@@ -123,6 +130,14 @@ export function isHttpUrl(value: string): boolean {
   try {
     new URL(value)
     return true
+  } catch {
+    return false
+  }
+}
+
+export function isOpenRouterEndpoint(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname === 'openrouter.ai'
   } catch {
     return false
   }
@@ -487,7 +502,16 @@ export function ask(request: AskRequest, options: AskOptions = {}): { requestId:
   if (!messages.length) throw new Error('An ask needs at least one message.')
 
   const chars = messages.reduce((total, message) => total + message.content.length, 0)
-  if (chars > MAX_MESSAGE_CHARS) {
+  // A book request is sized by the model's own window (D10), read without the
+  // network — `ask()` is synchronous and the picker has already fetched the
+  // catalog. The flat cap stays for everything else.
+  let limit = MAX_MESSAGE_CHARS
+  if (request.book) {
+    const window = getModelFiguresSync().contextWindow
+    if (!window) throw new Error("The model's context window is not known — set it in Settings.")
+    limit = bookCharCap(window)
+  }
+  if (chars > limit) {
     throw new Error(`This request is too large to send (${chars} characters).`)
   }
 
@@ -517,7 +541,7 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const model = resolveModel()
 
   if (!model.value) {
-    return fail(requestId, entry, 'No model is set — choose one in Settings.')
+    return fail(requestId, entry, 'No model is set — choose one in Settings.', false)
   }
 
   const headers: Record<string, string> = {
@@ -527,28 +551,61 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const key = resolveKey().value
   if (key) headers.authorization = `Bearer ${key}`
 
-  let response: Response
-  try {
-    response = await fetch(`${endpoint.value}/chat/completions`, {
+  // Only a book request asks for usage: it is what prices the send afterwards
+  // (D6), and a passage question has nothing to settle.
+  let wantUsage = request.book === true
+  const post = (): Promise<Response> =>
+    fetch(`${endpoint.value}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: model.value, messages, stream: true }),
+      body: JSON.stringify({
+        model: model.value,
+        messages,
+        stream: true,
+        ...(wantUsage ? { stream_options: { include_usage: true } } : {})
+      }),
       signal: entry.controller.signal
     })
+
+  let response: Response
+  try {
+    response = await post()
+    // Some endpoints reject `stream_options` outright. Retry once without it —
+    // the answer is worth more than its price tag — and only on that exact
+    // complaint, so any other 400 still reads as the error it is.
+    if (response.status === 400 && wantUsage) {
+      const text = await response
+        .clone()
+        .text()
+        .catch(() => '')
+      if (text.includes('stream_options')) {
+        wantUsage = false
+        response = await post()
+      }
+    }
   } catch (err) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
-    return fail(requestId, entry, describeConnectionError(err, endpoint.value))
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', false, null)
+    return fail(requestId, entry, describeConnectionError(err, endpoint.value), false)
   }
 
   if (!response.ok) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
-    return fail(requestId, entry, await describeHttpError(response, endpoint.value, model.value))
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', false, null)
+    return fail(
+      requestId,
+      entry,
+      await describeHttpError(response, endpoint.value, model.value),
+      false
+    )
   }
+  // From here the endpoint has the request and may bill it, whatever happens next.
+  const accepted = true
+  let usage: AiUsage | null = null
   if (!response.body) {
     return fail(
       requestId,
       entry,
-      `${endpoint.value} answered without a body — is it an OpenAI-compatible endpoint?`
+      `${endpoint.value} answered without a body — is it an OpenAI-compatible endpoint?`,
+      accepted
     )
   }
 
@@ -563,10 +620,20 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
   const consume = (events: SseEvent[]): boolean => {
     for (const event of events) {
       const outcome = readChunk(event.data)
+      // A provider may send usage unasked; off a book request it is dropped, so
+      // `aiDone.usage` is null there by rule, not by the provider's manners.
+      if (request.book === true && 'usage' in outcome && outcome.usage) usage = outcome.usage
       if (outcome.kind === 'delta') {
         emitChunk(requestId, entry, outcome.text)
       } else if (outcome.kind === 'done') {
-        reason = outcome.reason
+        // The usage chunk follows the `length` finish, so a book request keeps
+        // reading to `[DONE]` (the idle deadline still bounds it); `[DONE]`
+        // must not overwrite the recorded reason.
+        if (outcome.reason === 'length' && wantUsage && !usage) {
+          reason = 'length'
+          continue
+        }
+        reason = reason ?? outcome.reason
         return true
       } else if (outcome.kind === 'error') {
         failure = outcome.message
@@ -590,7 +657,7 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
     // the parser — dropping it would drop the last tokens of an answer.
     if (!idle && !failure) consume(parser.flush())
   } catch (err) {
-    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled')
+    if (entry.controller.signal.aborted) return done(requestId, entry, 'canceled', accepted, usage)
     failure = describeConnectionError(err, endpoint.value)
   } finally {
     // Releases the socket on every path, including the idle abort. A reader
@@ -598,12 +665,12 @@ async function run(request: AskRequest, entry: Pending, idleTimeoutMs: number): 
     void reader.cancel().catch(() => undefined)
   }
 
-  if (failure) return fail(requestId, entry, failure)
+  if (failure) return fail(requestId, entry, failure, accepted)
   if (idle) {
     entry.controller.abort()
-    return done(requestId, entry, 'timeout')
+    return done(requestId, entry, 'timeout', accepted, usage)
   }
-  return done(requestId, entry, reason ?? 'stop')
+  return done(requestId, entry, reason ?? 'stop', accepted, usage)
 }
 
 /** A sink is someone else's code: its failure must not end the stream or leak the request. */
@@ -623,22 +690,30 @@ function emitChunk(requestId: string, entry: Pending, delta: string): void {
   broadcast('aiChunk', { requestId, delta })
 }
 
-function done(requestId: string, entry: Pending, reason: AskDoneReason): void {
+// `accepted` and `usage` ride only the broadcast events: the phone relay's sink
+// keeps its two-argument shape, so its wire does not change.
+function done(
+  requestId: string,
+  entry: Pending,
+  reason: AskDoneReason,
+  accepted: boolean,
+  usage: AiUsage | null
+): void {
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
     return deliver(() => sink.done(reason))
   }
-  broadcast('aiDone', { requestId, reason })
+  broadcast('aiDone', { requestId, reason, accepted, usage })
 }
 
-function fail(requestId: string, entry: Pending, message: string): void {
+function fail(requestId: string, entry: Pending, message: string, accepted: boolean): void {
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
     return deliver(() => sink.error(message))
   }
-  broadcast('aiError', { requestId, message })
+  broadcast('aiError', { requestId, message, accepted })
 }
 
 // ---------------------------------------------------------------------------
@@ -712,10 +787,11 @@ function parseEventBlock(block: string): SseEvent | null {
 }
 
 export type ChunkOutcome =
-  | { kind: 'delta'; text: string }
-  | { kind: 'done'; reason: AskDoneReason }
+  | { kind: 'delta'; text: string; usage?: AiUsage }
+  | { kind: 'done'; reason: AskDoneReason; usage?: AiUsage }
   | { kind: 'error'; message: string }
-  | { kind: 'ignore' }
+  | { kind: 'usage'; usage: AiUsage }
+  | { kind: 'ignore'; usage?: AiUsage }
 
 /**
  * One SSE payload, read as an OpenAI-compatible chat chunk.
@@ -739,6 +815,7 @@ export function readChunk(data: string): ChunkOutcome {
 
   const body = parsed as {
     error?: unknown
+    usage?: unknown
     choices?: {
       delta?: { content?: unknown }
       finish_reason?: unknown
@@ -749,15 +826,44 @@ export function readChunk(data: string): ChunkOutcome {
   if (message) return { kind: 'error', message }
 
   const choice = body.choices?.[0]
-  if (!choice) return { kind: 'ignore' }
+  // The final usage chunk usually has empty `choices`, but some compatible APIs
+  // put it on the chunk that also carries the finish reason: read it whatever
+  // the choice says, so it rides along with the outcome rather than being dropped.
+  const usage = readUsage(body.usage)
+  const withUsage = usage ? { usage } : {}
+  if (!choice) return usage ? { kind: 'usage', usage } : { kind: 'ignore' }
 
   // Text first: a chunk that carries both a token and a finish reason is a
   // token, and the reason arrives again on its own. Dropping content to label
   // the ending would be the worse of the two mistakes.
   const content = choice.delta?.content
-  if (typeof content === 'string' && content) return { kind: 'delta', text: content }
-  if (choice.finish_reason === 'length') return { kind: 'done', reason: 'length' }
-  return { kind: 'ignore' }
+  if (typeof content === 'string' && content) return { kind: 'delta', text: content, ...withUsage }
+  if (choice.finish_reason === 'length') return { kind: 'done', reason: 'length', ...withUsage }
+  return { kind: 'ignore', ...withUsage }
+}
+
+/** Defensive: a usage object whose counts are not numbers is no usage, and a missing cached count is zero. */
+function readUsage(raw: unknown): AiUsage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const u = raw as {
+    prompt_tokens?: unknown
+    completion_tokens?: unknown
+    prompt_tokens_details?: { cached_tokens?: unknown } | null
+  }
+  const cached = u.prompt_tokens_details?.cached_tokens ?? 0
+  if (
+    typeof u.prompt_tokens !== 'number' ||
+    typeof u.completion_tokens !== 'number' ||
+    typeof cached !== 'number' ||
+    ![u.prompt_tokens, u.completion_tokens, cached].every(Number.isFinite)
+  ) {
+    return null
+  }
+  return {
+    promptTokens: u.prompt_tokens,
+    completionTokens: u.completion_tokens,
+    cachedTokens: cached
+  }
 }
 
 function errorMessageOf(error: unknown): string | null {
@@ -898,4 +1004,122 @@ async function readBefore(
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+// ---------------------------------------------------------------------------
+// Figures for the book-text send (D2, D10)
+// ---------------------------------------------------------------------------
+
+/** Typed figures per model id. Invalid JSON degrades to none, logged — the rule `theme_tokens` follows. */
+export function readModelOverrides(): Record<string, ModelOverride> {
+  const raw = getConfig(AI_CONFIG_KEYS.modelOverrides)?.trim()
+  if (!raw) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, ModelOverride>
+    }
+  } catch {
+    // fall through to the log
+  }
+  console.warn('[ai] ai_model_overrides is not a JSON object; ignoring it')
+  return {}
+}
+
+/** The no-dialog threshold in dollars; blank, non-numeric or negative is the default. */
+export function resolveBookThreshold(): number {
+  const raw = getConfig(AI_CONFIG_KEYS.bookThreshold)?.trim()
+  if (!raw) return DEFAULT_THRESHOLD_USD
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_THRESHOLD_USD
+}
+
+const OLLAMA_TIMEOUT_MS = 3_000
+
+/**
+ * A local Ollama's reported maximum window, as a *hint* only: its OpenAI-compatible
+ * endpoint runs with a smaller server-side default, so this is never the window.
+ */
+async function readLocalHint(baseUrl: string, model: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${new URL(baseUrl).origin}/api/show`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS)
+    })
+    if (!res.ok) return null
+    const body = (await res.json()) as { model_info?: Record<string, unknown> }
+    for (const [key, value] of Object.entries(body.model_info ?? {})) {
+      if (key.endsWith('.context_length') && typeof value === 'number' && value > 0) return value
+    }
+  } catch {
+    // no Ollama there, or it did not answer in time
+  }
+  return null
+}
+
+function figuresFor(
+  model: string,
+  baseUrl: string,
+  catalog: ReturnType<typeof readCachedCatalog>,
+  localHint: number | null,
+  catalogFailed = false
+): ModelFigures {
+  return {
+    ...resolveFigures({
+      modelId: model,
+      isLocal: isLoopback(baseUrl),
+      endpointIsOpenRouter: isOpenRouterEndpoint(baseUrl),
+      override: readModelOverrides()[model] ?? null,
+      catalog,
+      localHint
+    }),
+    catalogFailed
+  }
+}
+
+/** Overrides plus the cached catalog only: no network, no Ollama hint. The spend cap reads this. */
+export function getModelFiguresSync(): ModelFigures {
+  const catalog = readCachedCatalog()
+  const model = resolveModel().value
+  if (!model) return noFigures(catalog?.fetchedAt ?? null)
+  return figuresFor(model, resolveBaseUrl().value, catalog, null)
+}
+
+function noFigures(catalogFetchedAt: number | null): ModelFigures {
+  return {
+    contextWindow: null,
+    inputPerMTok: null,
+    outputPerMTok: null,
+    cachedInputPerMTok: null,
+    source: 'none',
+    catalogFetchedAt,
+    candidates: [],
+    localHint: null,
+    overridden: [],
+    catalogFailed: false
+  }
+}
+
+/**
+ * The picker's figures. The catalog is fetched only when asked (`fetch`) and
+ * never for a loopback endpoint; a loopback host is asked for its reported window instead.
+ */
+export async function getModelFigures(opts: { fetch: boolean }): Promise<ModelFigures> {
+  const model = resolveModel().value
+  if (!model) return noFigures(readCachedCatalog()?.fetchedAt ?? null)
+  const baseUrl = resolveBaseUrl().value
+  const local = isLoopback(baseUrl)
+  let catalog: ReturnType<typeof readCachedCatalog>
+  let catalogFailed = false
+  if (opts.fetch && !local) {
+    const outcome = await ensureCatalogOutcome({})
+    catalog = outcome.catalog
+    catalogFailed = outcome.failed
+  } else {
+    catalog = readCachedCatalog()
+  }
+  const localHint = local ? await readLocalHint(baseUrl, model) : null
+  return figuresFor(model, baseUrl, catalog, localHint, catalogFailed)
 }

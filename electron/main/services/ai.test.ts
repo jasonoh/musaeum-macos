@@ -21,9 +21,13 @@ import {
   probe,
   readChunk,
   resolveBaseUrl,
+  getModelFigures,
+  readModelOverrides,
+  resolveBookThreshold,
   resolveKey,
   resolveModel
 } from './ai'
+import * as catalog from './ai-catalog'
 import { closeDb, setConfig } from './db'
 import { setMainWindow } from './events'
 
@@ -931,5 +935,400 @@ describe('probe', () => {
     // Not a list at all — a different answer from an empty list
     expect(parseModelIds('<html>x</html>')).toBeNull()
     expect(parseModelIds('{"data":{}}')).toBeNull()
+  })
+})
+
+describe('model figures', () => {
+  it('never fetches the catalog for a loopback endpoint', async () => {
+    setConfig(AI_CONFIG_KEYS.baseUrl, 'http://localhost:1/v1')
+    setConfig(AI_CONFIG_KEYS.model, 'llama3')
+    const spy = vi.spyOn(catalog, 'ensureCatalogOutcome')
+    const figures = await getModelFigures({ fetch: true })
+    expect(spy).not.toHaveBeenCalled()
+    expect(figures.source).toBe('local')
+    expect(figures.localHint).toBeNull()
+    spy.mockRestore()
+  })
+
+  it("reads Ollama's reported window as a hint", async () => {
+    const stub = await startStub((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ model_info: { 'general.x': 1, 'llama.context_length': 131072 } }))
+    })
+    setConfig(AI_CONFIG_KEYS.baseUrl, stub.url)
+    setConfig(AI_CONFIG_KEYS.model, 'llama3')
+    const figures = await getModelFigures({ fetch: false })
+    expect(figures.localHint).toBe(131072)
+    expect(figures.contextWindow).toBeNull()
+  })
+
+  it('answers no figures, without the network, when no model is set', async () => {
+    const spy = vi.spyOn(catalog, 'ensureCatalogOutcome')
+    const figures = await getModelFigures({ fetch: true })
+    expect(spy).not.toHaveBeenCalled()
+    expect(figures.source).toBe('none')
+    expect(figures.candidates).toEqual([])
+    spy.mockRestore()
+  })
+
+  describe('overridden and catalogFailed', () => {
+    const STALE = {
+      fetchedAt: 5,
+      entries: [
+        {
+          id: 'openai/gpt-5',
+          contextWindow: 400000,
+          inputPerMTok: 1.25,
+          outputPerMTok: 10,
+          cachedInputPerMTok: null
+        }
+      ]
+    }
+    beforeEach(() => {
+      setConfig(AI_CONFIG_KEYS.baseUrl, 'https://openrouter.ai/api/v1')
+      setConfig(AI_CONFIG_KEYS.model, 'openai/gpt-5')
+    })
+
+    it('lists exactly the fields a manual override set, in order', async () => {
+      setConfig(
+        AI_CONFIG_KEYS.modelOverrides,
+        JSON.stringify({ 'openai/gpt-5': { outputPerMTok: 7, contextWindow: 9000 } })
+      )
+      const figures = await getModelFigures({ fetch: false })
+      expect(figures.overridden).toEqual(['contextWindow', 'outputPerMTok'])
+      expect(figures.source).toBe('manual')
+    })
+
+    it('reports a failed fetch with a stale cache and without one', async () => {
+      const spy = vi.spyOn(catalog, 'ensureCatalogOutcome')
+      spy.mockResolvedValueOnce({ catalog: STALE, failed: true })
+      const stale = await getModelFigures({ fetch: true })
+      expect(stale.catalogFailed).toBe(true)
+      expect(stale.contextWindow).toBe(400000)
+      spy.mockResolvedValueOnce({ catalog: null, failed: true })
+      expect((await getModelFigures({ fetch: true })).catalogFailed).toBe(true)
+      spy.mockRestore()
+    })
+
+    it('does not report a failure for a fresh fetch or when no fetch was asked', async () => {
+      const spy = vi.spyOn(catalog, 'ensureCatalogOutcome')
+      spy.mockResolvedValueOnce({ catalog: STALE, failed: false })
+      const fresh = await getModelFigures({ fetch: true })
+      expect(fresh.catalogFailed).toBe(false)
+      expect(fresh.overridden).toEqual([])
+      expect((await getModelFigures({ fetch: false })).catalogFailed).toBe(false)
+      expect(spy).toHaveBeenCalledTimes(1)
+      spy.mockRestore()
+    })
+  })
+
+  it('reads invalid overrides as none', () => {
+    setConfig(AI_CONFIG_KEYS.modelOverrides, '{')
+    expect(readModelOverrides()).toEqual({})
+  })
+
+  it('defaults the threshold to ten cents', () => {
+    expect(resolveBookThreshold()).toBe(0.1)
+    setConfig(AI_CONFIG_KEYS.bookThreshold, 'abc')
+    expect(resolveBookThreshold()).toBe(0.1)
+    setConfig(AI_CONFIG_KEYS.bookThreshold, '0.25')
+    expect(resolveBookThreshold()).toBe(0.25)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Book requests: usage, accepted, the cap (D6, D7, D10)
+// ---------------------------------------------------------------------------
+
+describe('book requests', () => {
+  // A book request needs a known window; the streaming cases all use `test-model`.
+  beforeEach(() => {
+    setConfig(
+      AI_CONFIG_KEYS.modelOverrides,
+      JSON.stringify({ 'test-model': { contextWindow: 100_000 } })
+    )
+  })
+
+  const usageChunk = `data: ${JSON.stringify({
+    choices: [],
+    usage: {
+      prompt_tokens: 120,
+      completion_tokens: 8,
+      prompt_tokens_details: { cached_tokens: 100 }
+    }
+  })}\n\n`
+
+  function askBook(requestId: string, text = 'what is this book about?'): void {
+    ask({ requestId, mode: 'ask', book: true, messages: [{ role: 'user', content: text }] })
+  }
+
+  it('asks for usage on a book request and reports it on done', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+
+    askBook('book-usage')
+    const terminal = await waitForTerminal('book-usage')
+
+    expect(stub.requests[0]!.body).toMatchObject({ stream_options: { include_usage: true } })
+    expect(terminal.payload).toMatchObject({
+      reason: 'stop',
+      accepted: true,
+      usage: { promptTokens: 120, completionTokens: 8, cachedTokens: 100 }
+    })
+  })
+
+  it('reads a usage chunk with no cached-token detail as zero cached', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(
+        `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } })}\n\n`
+      )
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askBook('book-nocache')
+    expect((await waitForTerminal('book-nocache')).payload).toMatchObject({
+      usage: { promptTokens: 5, completionTokens: 2, cachedTokens: 0 }
+    })
+  })
+
+  it('keeps reading past a length finish on a book request to get the usage', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askBook('book-length')
+    expect((await waitForTerminal('book-length')).payload).toMatchObject({
+      reason: 'length',
+      accepted: true,
+      usage: { promptTokens: 120, completionTokens: 8, cachedTokens: 100 }
+    })
+  })
+
+  it('still times out while waiting for usage after a length finish', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+    })
+    configure(stub)
+    ask(
+      {
+        requestId: 'book-len-idle',
+        mode: 'ask',
+        book: true,
+        messages: [{ role: 'user', content: 'q' }]
+      },
+      { idleTimeoutMs: 80 }
+    )
+    const terminal = await waitForTerminal('book-len-idle')
+    expect(terminal.payload).toMatchObject({ reason: 'timeout', usage: null })
+  })
+
+  it('stops at a length finish on a non-book request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] })}\n\n`
+      )
+    })
+    configure(stub)
+    askOnce('passage-length')
+    expect((await waitForTerminal('passage-length')).payload).toMatchObject({ reason: 'length' })
+  })
+
+  it('treats a non-numeric usage chunk as no usage', () => {
+    expect(readChunk(JSON.stringify({ choices: [], usage: { prompt_tokens: 'x' } }))).toEqual({
+      kind: 'ignore'
+    })
+  })
+
+  it('does not ask for usage on a passage request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askOnce('passage')
+    const terminal = await waitForTerminal('passage')
+    expect(stub.requests[0]!.body).not.toHaveProperty('stream_options')
+    expect(terminal.payload).toMatchObject({ accepted: true, usage: null })
+  })
+
+  it('reads usage from a chunk that also carries the finish reason', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [{ delta: {}, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 50, completion_tokens: 5 }
+        })}\n\n`
+      )
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askBook('book-usage-with-choice')
+    expect((await waitForTerminal('book-usage-with-choice')).payload).toMatchObject({
+      reason: 'stop',
+      usage: { promptTokens: 50, completionTokens: 5, cachedTokens: 0 }
+    })
+  })
+
+  it('delivers the text of a delta chunk that also carries usage', () => {
+    const outcome = readChunk(
+      JSON.stringify({
+        choices: [{ delta: { content: 'Hi' } }],
+        usage: { prompt_tokens: 1, completion_tokens: 1 }
+      })
+    )
+    expect(outcome).toMatchObject({
+      kind: 'delta',
+      text: 'Hi',
+      usage: { promptTokens: 1, completionTokens: 1, cachedTokens: 0 }
+    })
+  })
+
+  it('ignores a usage chunk the provider sent unasked on a passage request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askOnce('passage-unasked-usage')
+    expect((await waitForTerminal('passage-unasked-usage')).payload).toMatchObject({
+      reason: 'stop',
+      usage: null
+    })
+  })
+
+  it('reports accepted on a cancel after the endpoint answered', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('one'))
+    })
+    configure(stub)
+    askBook('book-cancel')
+    await vi.waitFor(() => expect(eventsFor('book-cancel', EVENT_CHANNELS.aiChunk)).toHaveLength(1))
+    cancel('book-cancel')
+    const terminal = await waitForTerminal('book-cancel')
+    expect(terminal.payload).toMatchObject({ reason: 'canceled', accepted: true, usage: null })
+  })
+
+  it('reports not accepted when the connection is refused', async () => {
+    const stub = await startStub((_req, res) => res.end())
+    const { url } = stub
+    await new Promise<void>((done) => servers.pop()?.close(() => done()))
+    setConfig(AI_CONFIG_KEYS.baseUrl, url)
+    setConfig(AI_CONFIG_KEYS.model, 'test-model')
+    askBook('book-refused')
+    const terminal = await waitForTerminal('book-refused')
+    expect(terminal.channel).toBe(EVENT_CHANNELS.aiError)
+    expect((terminal.payload as AiErrorEvent).accepted).toBe(false)
+  })
+
+  it('reports not accepted on a non-2xx answer', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end('{"error":{"message":"boom"}}')
+    })
+    configure(stub)
+    askBook('book-500')
+    const terminal = await waitForTerminal('book-500')
+    expect(terminal.channel).toBe(EVENT_CHANNELS.aiError)
+    expect((terminal.payload as AiErrorEvent).accepted).toBe(false)
+  })
+
+  it('retries once without stream_options when the endpoint rejects it', async () => {
+    const stub = await startStub((req, res) => {
+      const body = JSON.stringify(stub.requests[stub.requests.length - 1]!.body)
+      if (body.includes('stream_options')) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end('{"error":{"message":"Unrecognized request argument supplied: stream_options"}}')
+        return
+      }
+      void req
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('ok'))
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    askBook('book-retry')
+    const terminal = await waitForTerminal('book-retry')
+    expect(stub.requests).toHaveLength(2)
+    expect(stub.requests[1]!.body).not.toHaveProperty('stream_options')
+    expect(terminal.channel).toBe(EVENT_CHANNELS.aiDone)
+    expect(terminal.payload).toMatchObject({ accepted: true, usage: null })
+  })
+
+  it('does not retry a 400 that is not about stream_options', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end('{"error":{"message":"bad model"}}')
+    })
+    configure(stub)
+    askBook('book-400')
+    const terminal = await waitForTerminal('book-400')
+    expect(stub.requests).toHaveLength(1)
+    expect(terminal.channel).toBe(EVENT_CHANNELS.aiError)
+  })
+
+  it('lets a book request past 200,000 characters up to the window cap', () => {
+    setConfig(AI_CONFIG_KEYS.model, 'capped-model')
+    setConfig(
+      AI_CONFIG_KEYS.modelOverrides,
+      JSON.stringify({ 'capped-model': { contextWindow: 100_000 } })
+    )
+    const send = (n: number): unknown =>
+      ask({
+        requestId: `cap-${n}`,
+        mode: 'ask',
+        book: true,
+        messages: [{ role: 'user', content: 'x'.repeat(n) }]
+      })
+    expect(() => send(300_000)).not.toThrow()
+    cancel('cap-300000')
+    expect(() => send(440_001)).toThrow('This request is too large to send')
+  })
+
+  it('refuses a book request when the window is unknown', () => {
+    setConfig(AI_CONFIG_KEYS.model, 'mystery-model')
+    expect(() =>
+      ask({
+        requestId: 'nowin',
+        mode: 'ask',
+        book: true,
+        messages: [{ role: 'user', content: 'x' }]
+      })
+    ).toThrow("The model's context window is not known — set it in Settings.")
+  })
+
+  it('still refuses a non-book request over 200,000 characters', () => {
+    setConfig(AI_CONFIG_KEYS.model, 'capped-model')
+    setConfig(
+      AI_CONFIG_KEYS.modelOverrides,
+      JSON.stringify({ 'capped-model': { contextWindow: 100_000 } })
+    )
+    expect(() =>
+      ask({
+        requestId: 'big',
+        mode: 'ask',
+        messages: [{ role: 'user', content: 'x'.repeat(200_001) }]
+      })
+    ).toThrow('This request is too large to send')
   })
 })

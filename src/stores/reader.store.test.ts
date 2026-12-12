@@ -235,7 +235,7 @@ describe('the ask stream', () => {
     get().aiChunk({ requestId: 'p1', delta: 'OPENING:' })
     expect(get().askSession.turns).toEqual([])
 
-    get().aiDone({ requestId: 'p1', reason: 'stop' })
+    get().aiDone({ requestId: 'p1', reason: 'stop', accepted: true })
     expect(get().askSession.turns).toEqual([])
     expect(get().askProbe).toBeNull()
     expect(get().askVerdict).toBe('weak')
@@ -245,7 +245,7 @@ describe('the ask stream', () => {
     get().setSection({ index: 3, text: SECTION })
     get().beginProbe('p1')
     get().aiChunk({ requestId: 'p1', delta: VERBATIM_OPENING })
-    get().aiDone({ requestId: 'p1', reason: 'stop' })
+    get().aiDone({ requestId: 'p1', reason: 'stop', accepted: true })
 
     expect(get().askVerdict).toBe('strong')
     expect(get().askRung).toBe('pointer')
@@ -255,7 +255,7 @@ describe('the ask stream', () => {
     get().setSection({ index: 3, text: SECTION })
     get().beginProbe('p1')
     get().aiChunk({ requestId: 'p1', delta: 'RECALL: no\nOPENING:' })
-    get().aiDone({ requestId: 'p1', reason: 'stop' })
+    get().aiDone({ requestId: 'p1', reason: 'stop', accepted: true })
 
     expect(get().askRung).toBe('passage')
     get().setOverride(false)
@@ -274,7 +274,11 @@ describe('the ask stream', () => {
   it('keeps a failed probe out of the transcript and leaves the verdict unverified', () => {
     get().setSection({ index: 0, text: SECTION })
     get().beginProbe('p1')
-    get().aiError({ requestId: 'p1', message: 'Nothing is listening at http://localhost:11434/v1' })
+    get().aiError({
+      requestId: 'p1',
+      message: 'Nothing is listening at http://localhost:11434/v1',
+      accepted: false
+    })
 
     expect(get().askProbe).toBeNull()
     expect(get().askVerdict).toBe('unknown')
@@ -294,7 +298,7 @@ describe('the ask stream', () => {
       { role: 'assistant', text: 'Alice is a girl.', streaming: true }
     ])
 
-    get().aiDone({ requestId: 'q1', reason: 'stop' })
+    get().aiDone({ requestId: 'q1', reason: 'stop', accepted: true })
     expect(get().askSession.phase).toBe('idle')
     expect(get().askSession.turns[1]!.streaming).toBeUndefined()
   })
@@ -303,7 +307,8 @@ describe('the ask stream', () => {
     get().beginAsk('q1', 'Who is Alice?')
     get().aiError({
       requestId: 'q1',
-      message: 'Nothing is listening at http://localhost:11434/v1'
+      message: 'Nothing is listening at http://localhost:11434/v1',
+      accepted: false
     })
     expect(get().askSession.phase).toBe('error')
     expect(get().askSession.notice).toBe('Nothing is listening at http://localhost:11434/v1')
@@ -329,8 +334,8 @@ describe('the ask stream', () => {
     const listener = vi.fn()
     const unsubscribe = useReaderStore.subscribe(listener)
     get().aiChunk({ requestId: 'nobody', delta: 'x' })
-    get().aiDone({ requestId: 'nobody', reason: 'stop' })
-    get().aiError({ requestId: 'nobody', message: 'x' })
+    get().aiDone({ requestId: 'nobody', reason: 'stop', accepted: true })
+    get().aiError({ requestId: 'nobody', message: 'x', accepted: false })
     expect(listener).not.toHaveBeenCalled()
     unsubscribe()
   })
@@ -584,7 +589,7 @@ describe('a book is a new conversation', () => {
 
   it('keeps the transcript when only the panel is closed', () => {
     get().beginAsk('q1', 'Who is Alice?')
-    get().aiDone({ requestId: 'q1', reason: 'stop' })
+    get().aiDone({ requestId: 'q1', reason: 'stop', accepted: true })
     get().toggleAsk()
     get().toggleAsk()
     expect(get().askOpen).toBe(false)
