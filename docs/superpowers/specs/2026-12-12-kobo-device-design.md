@@ -1,6 +1,6 @@
 # Kobo as a second device kind — design
 
-**Status:** Draft, 2026-12-12. The owner chose the approach (a second device kind in the existing pipeline) and the scope of presence (files only, no database). Every other decision below is _my call_ unless it is marked as the owner's.
+**Status:** Approved by the owner 2026-12-12. Plan: `docs/superpowers/plans/2026-12-12-kobo-device.md` (4 tasks, not started). The owner chose the approach (a second device kind in the existing pipeline) and the scope of presence (files only, no database). Every other decision below is _my call_ unless it is marked as the owner's.
 **Scope:** Musaeum recognises a connected Kobo, sends books to it, shows which books are on it, and removes them from it. This closes `tasks.md`'s _Kobo — not detected as a device_ entry.
 **Depends on:** `docs/invariants/device-transfer.md` (every rule there that this document does not name still holds for a Kindle and is unchanged), `docs/invariants/files-and-deletion.md` (lookup by extension, the `derived/` folder).
 
