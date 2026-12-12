@@ -1,7 +1,7 @@
 # Design: Ask with the book's own text (chapters up to the whole book, Mac first)
 
 **Date:** 2026-12-12
-**Status:** Draft for the owner's review. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not. **Slice 1 (the main process and the shared modules) is merged to `main` (PR #185); slice 2 (the reader: the picker, the approval, the spend line and Settings → AI's figures row) landed on branch `feat/ask-book-text-slice2`, and two sentences of D7, item 1 of D4 and AC4 were amended in place when it did (see the notes under D4, D7 and AC4). The phone is next, with its own short design.**
+**Status:** Built on the Mac and released in 0.17.0. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not. **Slice 1 (the main process and the shared modules) merged as PR #185; slice 2 (the reader: the picker, the approval, the spend line and Settings → AI's figures row) merged as PR #187, and two sentences of D7, item 1 of D4 and AC4 were amended in place when it did (see the notes under D4, D7 and AC4). D2's _Matching_ was amended after release, in PR #188 (0.17.1). The phone is slice 3, designed in `docs/superpowers/specs/2026-12-12-phone-ask-book-design.md` (a draft, not yet approved).**
 **Scope:** The reader's Ask panel on the Mac gains an explicit, user-chosen rung that sends the book's own text — a chapter selection up to the whole book — when the selected model's context window can hold it, under a per-conversation spending budget. The phone is a later slice with its own short design.
 **Depends on:** `docs/superpowers/specs/2026-09-19-reader-ai-panel-design.md` (every decision there that this document does not name still holds), `docs/superpowers/specs/2026-10-13-phone-ask-design.md` (the shared `shared/ask/` home and `ai.ask`'s sink option).
 **Amends:** the AI-panel spec's D5 thesis ("the pointer is an index, the referent is verbatim") gains one explicit, opt-in exception, and its _L2, closed 2026-12-09_ note gains a pointer here. The amendment is written into that spec in the same change that lands slice 1.
@@ -185,7 +185,7 @@ Unit tests decide 2, 3, 4, 5, 7, 10, 12, 13, 14, 15 and 16 as pure functions or 
 
 1. **Main process:** the catalog service (fetch, cache, match), the overrides and threshold keys, the figures resolver, `stream_options` and the `usage` parse in `ai.ts`, the book-rung cap, IPC through `handle()`. The AI-panel spec's amendment lands here.
 2. **Renderer:** the pure functions in `shared/ask/` (D9), the section walk, the picker, the approval dialog, the spend line, the disclosure member, Settings → AI's figures row.
-3. **Phone** — later, its own short design.
+3. **Phone** — its own design: `docs/superpowers/specs/2026-12-12-phone-ask-book-design.md`.
 
 ## Left to the builder
 
