@@ -5,8 +5,13 @@ import { rmSync } from 'fs'
 import { join } from 'path'
 import { app } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AI_CONFIG_KEYS, getStatus, type AskSink } from '../ai'
+import { buildAskMessages } from '@ask/ask-context'
+import { bookPromptUsd } from '@ask/book-budget'
+import { firstSendUsd, followUpUsd, promptTokensOf, usageUsd } from '@ask/book-cost'
+import { AI_CONFIG_KEYS, getModelFiguresSync, getStatus, type AskSink } from '../ai'
+import type { BookSections } from '../book-sections'
 import { closeDb, setConfig } from '../db'
+import { prepareBookBlock } from './ask-book'
 import {
   ASK_SECTION_TEXT_MAX_CHARS,
   frame,
@@ -37,7 +42,14 @@ import {
  * lets the upstream finish on its own after the phone has gone — the race those
  * guards exist for. With `holdCancel` off both are pass-throughs.
  */
-const relay = vi.hoisted(() => ({ holdCancel: false, delivered: [] as string[] }))
+const relay = vi.hoisted(() => ({
+  holdCancel: false,
+  delivered: [] as string[],
+  /** Every request that reached `ai.ask`, as it arrived. */
+  requests: [] as { mode: string; messages: { role: string; content: string }[]; book?: boolean }[],
+  /** When set, plays the endpoint's part on the sink instead of the real request. */
+  script: null as null | ((sink: AskSink) => void)
+}))
 
 vi.mock('../ai', async (importOriginal) => {
   const real = await importOriginal<typeof import('../ai')>()
@@ -48,8 +60,14 @@ vi.mock('../ai', async (importOriginal) => {
       request: Parameters<typeof real.ask>[0],
       options: Parameters<typeof real.ask>[1] = {}
     ) => {
+      relay.requests.push(request)
       const sink = options.sink
       if (!sink) return real.ask(request, options)
+      const script = relay.script
+      if (script) {
+        queueMicrotask(() => script(sink))
+        return { requestId: request.requestId }
+      }
       const recorded: AskSink = {
         chunk: (delta) => {
           relay.delivered.push('chunk')
@@ -91,6 +109,8 @@ beforeEach(() => {
   seen = []
   relay.holdCancel = false
   relay.delivered = []
+  relay.requests = []
+  relay.script = null
 })
 
 afterEach(async () => {
@@ -167,14 +187,20 @@ function request(overrides: Partial<AskWireRequest> = {}): AskWireRequest {
   }
 }
 
-function run(req: AskWireRequest, signal?: AbortSignal, idleTimeoutMs?: number) {
+function run(
+  req: AskWireRequest,
+  signal?: AbortSignal,
+  idleTimeoutMs?: number,
+  bookSections?: BookSections
+) {
   return runAsk({
     request: req,
     book: { title: 'A Tale of Two Cities', author: 'Charles Dickens' },
     status: getStatus(),
     emit: (event, data) => seen.push({ event, data: data as Record<string, unknown> }),
     signal,
-    idleTimeoutMs
+    idleTimeoutMs,
+    bookSections
   })
 }
 
@@ -691,5 +717,312 @@ describe('runAsk — the idle deadline', () => {
     expect(outcome).toBe('settled')
     expect(names()).toEqual(['disclosure', 'delta', 'done'])
     expect(seen.at(-1)!.data).toEqual({ reason: 'timeout' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The book rung (phone book 3b, R3–R8)
+// ---------------------------------------------------------------------------
+
+describe('the book rung', () => {
+  const chapter = (n: number) => `Chapter ${n} words. `.repeat(1000)
+  const SECTIONS: BookSections = {
+    sections: [
+      { href: 'OEBPS/c1.xhtml', text: chapter(1) },
+      { href: 'OEBPS/c2.xhtml', text: chapter(2) },
+      { href: 'OEBPS/c3.xhtml', text: chapter(3) }
+    ],
+    toc: [
+      { label: 'One', href: 'OEBPS/c1.xhtml', depth: 0 },
+      { label: 'Two', href: 'OEBPS/c2.xhtml', depth: 0 },
+      { label: 'Three', href: 'OEBPS/c3.xhtml', depth: 0 }
+    ]
+  }
+  const EMPTY = { spent: 0, budget: 0, estimated: false, freeSendUsed: false }
+  /** Already approved, well above any send here: the gate says `send` without `approvedBudgetUsd`. */
+  const APPROVED = { spent: 0, budget: 5, estimated: false, freeSendUsed: true }
+  const PRICED = {
+    contextWindow: 128_000,
+    inputPerMTok: 2.5,
+    outputPerMTok: 10,
+    cachedInputPerMTok: 1.25
+  }
+
+  function figures(override: Record<string, number>): void {
+    setConfig(AI_CONFIG_KEYS.modelOverrides, JSON.stringify({ 'test-model': override }))
+  }
+
+  function bookRequest(
+    over: Partial<AskWireRequest> = {},
+    bookOver: Partial<NonNullable<AskWireRequest['book']>> = {}
+  ): AskWireRequest {
+    return request({
+      rung: 'book',
+      question: 'Who is Sydney Carton?',
+      book: {
+        chapters: ['s0', 's1'],
+        budget: EMPTY,
+        approvedBudgetUsd: null,
+        at: { href: 'OEBPS/c2.xhtml', fraction: 0.3 },
+        ...bookOver
+      },
+      ...over
+    })
+  }
+
+  const runBook = (req: AskWireRequest) => run(req, undefined, undefined, SECTIONS)
+  const event = (name: AskEventName) => seen.find((s) => s.event === name)!.data
+  const disclosureBook = () => event('disclosure').book as { tokens: number; estimateUsd: number }
+
+  beforeEach(async () => {
+    configure(await startStub(answering('never')))
+    figures(PRICED)
+  })
+
+  it('AC3: an approve gate discloses, gates and stops without calling the model', async () => {
+    await runBook(bookRequest())
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    const gate = event('gate')
+    expect(gate.kind).toBe('approve')
+    expect(gate.minimumBudget).toBeGreaterThan(0)
+    expect(gate.budget).toEqual(EMPTY)
+    expect(event('done').reason).toBe('gated')
+    expect(relay.requests).toHaveLength(0)
+  })
+
+  it('AC3: a too-large gate discloses, gates and stops without calling the model', async () => {
+    figures({ ...PRICED, contextWindow: 8_000 })
+
+    await runBook(bookRequest())
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    expect(event('gate').kind).toBe('too-large')
+    expect(event('done').reason).toBe('gated')
+    expect(relay.requests).toHaveLength(0)
+  })
+
+  it('AC3: a no-figures gate discloses, gates and stops without calling the model', async () => {
+    figures({ inputPerMTok: 2.5, outputPerMTok: 10, cachedInputPerMTok: 1.25 })
+
+    await runBook(bookRequest())
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    expect(event('gate').kind).toBe('no-figures')
+    expect(event('done').reason).toBe('gated')
+    expect(relay.requests).toHaveLength(0)
+  })
+
+  it('AC4: approving the gate’s minimum streams the answer as a book request', async () => {
+    await runBook(bookRequest())
+    const minimum = event('gate').minimumBudget as number
+    const stub = await startStub(answering('A grand', ' contrast.'))
+    configure(stub)
+    seen = []
+    relay.requests = []
+
+    await runBook(bookRequest({}, { approvedBudgetUsd: minimum }))
+
+    expect(names()).toEqual(['disclosure', 'gate', 'delta', 'delta', 'done'])
+    const gate = event('gate') as { kind: string; budget: { budget: number } }
+    expect(gate.kind).toBe('send')
+    expect(gate.budget.budget).toBe(minimum)
+    expect(relay.requests).toHaveLength(1)
+    expect(relay.requests[0]!.book).toBe(true)
+    expect(seen.filter((s) => s.event === 'delta').map((s) => s.data.text)).toEqual([
+      'A grand',
+      ' contrast.'
+    ])
+    expect(stub.bodies).toHaveLength(1)
+  })
+
+  it('AC4: approving less than the minimum is gated again', async () => {
+    await runBook(bookRequest())
+    const minimum = event('gate').minimumBudget as number
+    seen = []
+
+    await runBook(bookRequest({}, { approvedBudgetUsd: minimum - 0.01 }))
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    expect(event('gate').kind).toBe('approve')
+    expect(event('done').reason).toBe('gated')
+  })
+
+  it('R4: a cheap first send goes without asking and hands back the armed free send', async () => {
+    figures({
+      contextWindow: 128_000,
+      inputPerMTok: 0.1,
+      outputPerMTok: 0.1,
+      cachedInputPerMTok: 0.05
+    })
+    relay.script = (sink) => sink.done('stop', { accepted: true, usage: null })
+
+    await runBook(bookRequest())
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    expect(event('gate')).toEqual({
+      kind: 'send',
+      budget: { spent: 0, budget: 0.1, estimated: false, freeSendUsed: true }
+    })
+    expect(relay.requests).toHaveLength(1)
+  })
+
+  it('AC5: a follow-up repeats the system message byte for byte and carries the turn', async () => {
+    const stub = await startStub(answering('ok'))
+    configure(stub)
+
+    await runBook(bookRequest({ fraction: 0.3 }, { budget: APPROVED }))
+    await runBook(
+      bookRequest(
+        {
+          fraction: 0.6,
+          section: { label: 'Book the Second', text: SECTION, offset: null, truncated: false },
+          turns: [{ question: 'Who?', answer: 'Him.' }]
+        },
+        { budget: APPROVED }
+      )
+    )
+
+    expect(stub.bodies).toHaveLength(2)
+    const [first, second] = stub.bodies as [Stub['bodies'][0], Stub['bodies'][0]]
+    expect(first.messages[0]!.content).toContain('The reader is about 30% through the book')
+    expect(second.messages[0]!.content).toBe(first.messages[0]!.content)
+    expect(second.messages[1]).toEqual({ role: 'user', content: 'Who?' })
+    expect(second.messages[2]).toEqual({ role: 'assistant', content: 'Him.' })
+  })
+
+  it('AC6: done.usage is the provider’s cost when the endpoint reported usage', async () => {
+    const usage = { promptTokens: 5_000, completionTokens: 200, cachedTokens: 1_000 }
+    relay.script = (sink) => {
+      sink.chunk('Hello')
+      sink.done('stop', { accepted: true, usage })
+    }
+
+    await runBook(bookRequest({}, { budget: APPROVED }))
+
+    expect(event('done')).toEqual({
+      reason: 'stop',
+      usage: { costUsd: usageUsd(getModelFiguresSync(), usage), estimated: false }
+    })
+  })
+
+  it('AC6: done.usage is the estimate, marked estimated, when no usage came', async () => {
+    relay.script = (sink) => {
+      for (let i = 0; i < 4; i++) sink.chunk('x'.repeat(100))
+      sink.done('stop', { accepted: true, usage: null })
+    }
+
+    await runBook(bookRequest({}, { budget: APPROVED }))
+
+    const f = getModelFiguresSync()
+    const prompt = promptTokensOf(relay.requests[0]!.messages as never)
+    const promptUsd = bookPromptUsd(f, prompt, disclosureBook().tokens, true)
+    expect(event('done')).toEqual({
+      reason: 'stop',
+      usage: { costUsd: promptUsd + (100 * 10) / 1e6, estimated: true }
+    })
+  })
+
+  it('R5: an error the provider never accepted carries no usage', async () => {
+    relay.script = (sink) => sink.error('boom', { accepted: false })
+
+    await runBook(bookRequest({}, { budget: APPROVED }))
+
+    expect(names()).toEqual(['disclosure', 'gate', 'error'])
+    expect(event('error')).toEqual({ message: 'boom', usage: null })
+  })
+
+  it('R5: an error after the provider accepted carries the estimate', async () => {
+    relay.script = (sink) => {
+      sink.chunk('x'.repeat(40))
+      sink.error('cut off', { accepted: true })
+    }
+
+    await runBook(bookRequest({}, { budget: APPROVED }))
+
+    const f = getModelFiguresSync()
+    const prompt = promptTokensOf(relay.requests[0]!.messages as never)
+    const promptUsd = bookPromptUsd(f, prompt, disclosureBook().tokens, true)
+    expect(event('error')).toEqual({
+      message: 'cut off',
+      usage: { costUsd: promptUsd + (10 * 10) / 1e6, estimated: true }
+    })
+  })
+
+  it('R7: disclosure.book quotes a first send', async () => {
+    relay.script = (sink) => sink.done('stop', { accepted: true, usage: null })
+    const req = bookRequest({}, { budget: APPROVED })
+
+    await runBook(req)
+
+    const prepared = prepareBookBlock(SECTIONS, req.book!)
+    if (!prepared.ok) throw new Error('fixture keys must resolve')
+    const prompt = promptTokensOf(relay.requests[0]!.messages as never)
+    const disclosure = event('disclosure')
+    expect(disclosure.book).toEqual({
+      chapters: 2,
+      tokens: prepared.block.tokens,
+      estimateUsd: firstSendUsd(getModelFiguresSync(), prompt)
+    })
+    expect(disclosure.text).toContain('2 chapters (~')
+    expect(disclosure.rung).toBe('book')
+  })
+
+  it('R7: disclosure.book quotes a follow-up', async () => {
+    relay.script = (sink) => sink.done('stop', { accepted: true, usage: null })
+    const req = bookRequest({ turns: [{ question: 'Who?', answer: 'Him.' }] }, { budget: APPROVED })
+
+    await runBook(req)
+
+    const prepared = prepareBookBlock(SECTIONS, req.book!)
+    if (!prepared.ok) throw new Error('fixture keys must resolve')
+    const tokens = prepared.block.tokens
+    const prompt = promptTokensOf(relay.requests[0]!.messages as never)
+    expect(event('disclosure').book).toEqual({
+      chapters: 2,
+      tokens,
+      estimateUsd: followUpUsd(getModelFiguresSync(), tokens, prompt - tokens)
+    })
+  })
+
+  it('R6: a preview with no question prices the placeholder question and calls no model', async () => {
+    const req = bookRequest({ mode: 'preview', question: null })
+
+    await runBook(req)
+
+    expect(names()).toEqual(['disclosure', 'gate', 'done'])
+    expect(event('done').reason).toBe('stop')
+    expect(relay.requests).toHaveLength(0)
+    const prepared = prepareBookBlock(SECTIONS, req.book!)
+    if (!prepared.ok) throw new Error('fixture keys must resolve')
+    const { messages } = buildAskMessages({
+      mode: 'ask',
+      rung: 'book',
+      title: 'A Tale of Two Cities',
+      author: 'Charles Dickens',
+      sectionLabel: req.section.label,
+      fraction: req.fraction,
+      question: 'the question you type',
+      selection: null,
+      book: prepared.block,
+      history: []
+    })
+    expect(disclosureBook().estimateUsd).toBe(
+      firstSendUsd(getModelFiguresSync(), promptTokensOf(messages))
+    )
+  })
+
+  it('leaves the passage rung’s disclosure key set unchanged (no book key)', async () => {
+    await run(request({ mode: 'preview', rung: 'passage' }))
+
+    expect(Object.keys(event('disclosure')).sort()).toEqual([
+      'endpoint',
+      'members',
+      'model',
+      'rung',
+      'text',
+      'truncated',
+      'windowed'
+    ])
   })
 })

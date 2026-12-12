@@ -541,7 +541,7 @@ export interface AskDisclosureData {
   /** `describeEgress()`'s string, verbatim: the phone shows it, it does not compose it. */
   text: string
   members: string[]
-  rung: 'pointer' | 'passage'
+  rung: 'pointer' | 'passage' | 'book'
   windowed: boolean
   truncated: string[]
   endpoint: { host: string; isLocal: boolean }
@@ -551,7 +551,7 @@ export interface AskDisclosureData {
 export function askDisclosurePayload(input: {
   text: string
   members: string[]
-  rung: 'pointer' | 'passage'
+  rung: 'pointer' | 'passage' | 'book'
   windowed: boolean
   truncated: string[]
   host: string
@@ -586,7 +586,7 @@ export function askDeltaPayload(text: string): AskDeltaData {
 }
 
 export interface AskDoneData {
-  reason: 'stop' | 'length' | 'canceled' | 'timeout'
+  reason: 'stop' | 'length' | 'canceled' | 'timeout' | 'gated'
 }
 
 export function askDonePayload(reason: AskDoneData['reason']): AskDoneData {

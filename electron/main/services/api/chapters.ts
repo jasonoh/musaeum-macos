@@ -1,8 +1,9 @@
 import { estimateTokens } from '@ask/book-cost'
-import { assembleBookText, buildChapterRows } from '@ask/book-chapters'
+import { assembleBookText } from '@ask/book-chapters'
 import { describeFigureSource } from '@ask/figures-text'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import type { BookSections } from '../book-sections'
+import { rowsAndTexts } from './ask-book'
 
 /**
  * `GET /api/books/{id}/ask/chapters` — the payload (phone book rung, slice 3a,
@@ -45,16 +46,14 @@ export function chaptersPayload(input: {
   thresholdUsd: number
   now: number
 }): ChaptersPayload {
-  const { sections, toc } = input.sections
-  const indexByHref = new Map(sections.map((s, i) => [s.href, i]))
-  const sectionIndexOf = (href: string): number | null =>
-    indexByHref.get(href.split('#')[0]!) ?? null
-
-  const chapters = buildChapterRows(toc, sections.length, sectionIndexOf).map((row) => ({
+  // The send rebuilds its rows through the same function, so a picked key is a sent key.
+  const { sections } = input.sections
+  const { rows, texts } = rowsAndTexts(input.sections)
+  const chapters = rows.map((row) => ({
     key: row.key,
     label: row.label,
     href: sections[row.firstSection]!.href,
-    tokens: estimateTokens(assembleBookText([row], new Set([row.key]), (i) => sections[i]!.text))
+    tokens: estimateTokens(assembleBookText([row], new Set([row.key]), (i) => texts[i]!))
   }))
 
   // A model with no figures at all (`source: 'none'`) says nothing a phone can
