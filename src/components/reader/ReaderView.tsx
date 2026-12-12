@@ -492,7 +492,9 @@ export function ReaderView() {
         {tocOpen && <ReaderToc onNavigate={(href) => void viewRef.current?.goTo(href)} />}
         {searchOpen && <ReaderSearch viewRef={viewRef} />}
         {notesOpen && <ReaderNotes viewRef={viewRef} />}
-        {askOpen && <ReaderAsk onNavigate={(href) => void viewRef.current?.goTo(href)} />}
+        {askOpen && (
+          <ReaderAsk viewRef={viewRef} onNavigate={(href) => void viewRef.current?.goTo(href)} />
+        )}
         <main className="relative min-w-0 flex-1">
           {status === 'error' ? (
             <div className="flex h-full flex-col items-center justify-center gap-5 px-8 text-center">

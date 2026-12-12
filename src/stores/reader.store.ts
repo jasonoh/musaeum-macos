@@ -1,20 +1,25 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { AiChunkEvent, AiDoneEvent, AiErrorEvent } from '@shared/ai.types'
+import type { AiChunkEvent, AiDoneEvent, AiErrorEvent, AiUsage } from '@shared/ai.types'
 import type { Book, ReaderFormat, ReflowProgress, ReflowResult } from '@shared/book.types'
 import { primaryFormat, readerTarget } from '@shared/book.types'
 import { TTS_DEFAULT_VOICE, TTS_VOICES, clampTtsSpeed, type TtsVoice } from '@shared/tts.types'
 import type { Annotation, AnnotationsState } from '@shared/annotation.types'
 import type { AnnotationLocator } from '@/lib/annotations'
-import type { AskRung } from '@ask/ask-context'
+import type { ModelFigures } from '@shared/ai-figures.types'
+import type { AskRung, BookBlock } from '@ask/ask-context'
+import type { ChapterRow } from '@ask/book-chapters'
 import {
   appendProbeDelta,
+  chargeBookRequest,
   effectiveRung,
   EMPTY_ASK_SESSION,
+  EMPTY_BOOK_BUDGET,
   probeVerdict,
   reduceAsk,
   type AskProbe,
-  type AskSession
+  type AskSession,
+  type BookBudget
 } from '@/lib/ask-session'
 import type { RecallVerdict } from '@ask/recall'
 // The reader's page theme is the palette module's type, so the store, the
@@ -29,6 +34,25 @@ export interface ReaderTocItem {
   href: string
   /** Nesting level in the book's own TOC; the panel indents by it. */
   depth?: number
+}
+
+/**
+ * The book rung's conversation (spec D3, D4). `selected` non-empty is what puts
+ * the panel on the book rung; `block` is null until the stretch's first send,
+ * which freezes it, and `turns` are the stretch's settled answers only.
+ */
+export interface AskBook {
+  rows: ChapterRow[]
+  selected: string[]
+  block: BookBlock | null
+  turns: { role: 'user' | 'assistant'; content: string }[]
+}
+
+/** What a book request in flight will be charged against when it ends (D7). */
+export interface BookAskCharge {
+  block: BookBlock
+  figures: ModelFigures
+  estimatedPromptUsd: number
 }
 
 /**
@@ -212,6 +236,16 @@ interface ReaderState {
   askSession: AskSession
   /** The probe in flight, or null. Its reply accumulates here and is never rendered. */
   askProbe: AskProbe | null
+  /** The book rung's conversation, or null when the panel has never opened the picker. */
+  askBook: AskBook | null
+  /** What the book has cost this panel session, and what the reader allowed (D7). */
+  askBookBudget: BookBudget
+  /**
+   * Every book request not yet charged, by id, with the characters it streamed.
+   * Keyed rather than single: a question superseded mid-answer is canceled, and
+   * its cancel still has to be charged once the next one is in flight (AC15).
+   */
+  askBookCharges: Record<string, BookAskCharge & { streamedChars: number }>
 
   /**
    * The search panel — the third occupant of the one side slot, and session
@@ -276,7 +310,20 @@ interface ReaderState {
   setOverride(sendPassage: boolean): void
   /** Marks a probe in flight *before* the request goes out — see `beginProbe`. */
   beginProbe(requestId: string): void
-  beginAsk(requestId: string, question: string): void
+  /** `book` marks a book-rung request, charged against the budget when it ends. */
+  beginAsk(requestId: string, question: string, book?: BookAskCharge): void
+  /** Make sure there is a book conversation to pick chapters into. */
+  openBookPicker(): void
+  /** The measured rows; never touches the selection or the stretch. */
+  setBookRows(rows: ChapterRow[]): void
+  /** A new selection; mid-stretch it starts a new stretch (D4, D7: the budget stays). */
+  setBookSelection(keys: string[]): void
+  /** Freeze the block for a stretch with no earlier turns — the first send, or D6's fresh start. */
+  startBookStretch(block: BookBlock): void
+  /** Back to the probe-decided rung (D1); the spend and budget stay. */
+  stopBookStretch(): void
+  recordBookTurn(question: string, answer: string): void
+  chargeBook(budget: BookBudget): void
   aiChunk(event: AiChunkEvent): void
   aiDone(event: AiDoneEvent): void
   aiError(event: AiErrorEvent): void
@@ -324,7 +371,19 @@ export type SearchPatch = Partial<
  * `askVerdict: null` is the state that lets the panel probe again, so this is
  * also what "one probe per (book, session)" is counted against.
  */
+/**
+ * The book conversation at rest. Its budget is the *panel's*, not the book's
+ * (D7): every path that closes the panel spreads this, so a closed panel
+ * cannot carry spend or a stretch into the next open.
+ */
+const BOOK_IDLE = {
+  askBook: null,
+  askBookBudget: EMPTY_BOOK_BUDGET,
+  askBookCharges: {}
+} satisfies Partial<ReaderState>
+
 const ASK_IDLE = {
+  ...BOOK_IDLE,
   askOpen: false,
   askVerdict: null,
   askOverride: false,
@@ -380,6 +439,53 @@ function verdictState(
   override: boolean
 ): Pick<ReaderState, 'askVerdict' | 'askRung'> {
   return { askVerdict: verdict, askRung: effectiveRung(verdict, override) }
+}
+
+/** Append one settled exchange to the stretch; no stretch, no turn. */
+function withBookTurn(
+  s: ReaderState,
+  question: string,
+  answer: string
+): Partial<ReaderState> | ReaderState {
+  if (!s.askBook?.block) return s
+  const turns = [
+    ...s.askBook.turns,
+    { role: 'user' as const, content: question },
+    { role: 'assistant' as const, content: answer }
+  ]
+  return { askBook: { ...s.askBook, turns } }
+}
+
+/**
+ * A book request's terminal event: charge it with the event's own usage and
+ * acceptance (D7), and record the exchange only when it finished *and* still
+ * belongs to the live stretch — a selection changed mid-answer started another.
+ */
+function settleBookRequest(
+  s: ReaderState,
+  askSession: AskSession,
+  requestId: string,
+  end: { usage: AiUsage | null; accepted: boolean; finished: boolean }
+): Partial<ReaderState> {
+  const { [requestId]: pending, ...rest } = s.askBookCharges
+  if (!pending) return { askSession }
+  const askBookBudget = chargeBookRequest(s.askBookBudget, {
+    figures: pending.figures,
+    usage: end.usage,
+    accepted: end.accepted,
+    estimatedPromptUsd: pending.estimatedPromptUsd,
+    streamedChars: pending.streamedChars
+  })
+  let next: Partial<ReaderState> = { askSession, askBookBudget, askBookCharges: rest }
+  if (end.finished && s.askSession.requestId === requestId && s.askBook?.block === pending.block) {
+    const turns = s.askSession.turns
+    const question = turns[turns.length - 2]
+    const answer = turns[turns.length - 1]
+    if (question?.role === 'user' && answer?.role === 'assistant' && answer.text) {
+      next = { ...next, ...withBookTurn(s, question.text, answer.text) }
+    }
+  }
+  return next
 }
 
 /**
@@ -538,10 +644,22 @@ export const useReaderStore = create<ReaderState>()(
       setPercent: (percent) => set({ percent }),
       // One side slot, four claimants: opening any one closes the other three (D4, D8.2)
       toggleToc: () =>
-        set((s) => ({ tocOpen: !s.tocOpen, askOpen: false, notesOpen: false, ...SEARCH_IDLE })),
+        set((s) => ({
+          tocOpen: !s.tocOpen,
+          askOpen: false,
+          notesOpen: false,
+          ...SEARCH_IDLE,
+          ...BOOK_IDLE
+        })),
       toggleAsk: () =>
-        set((s) => ({ askOpen: !s.askOpen, tocOpen: false, notesOpen: false, ...SEARCH_IDLE })),
-      closeAsk: () => set({ askOpen: false }),
+        set((s) => ({
+          askOpen: !s.askOpen,
+          tocOpen: false,
+          notesOpen: false,
+          ...SEARCH_IDLE,
+          ...BOOK_IDLE
+        })),
+      closeAsk: () => set({ askOpen: false, ...BOOK_IDLE }),
       togglePrefs: () => set((s) => ({ prefsOpen: !s.prefsOpen })),
       closePrefs: () => set({ prefsOpen: false }),
 
@@ -581,7 +699,7 @@ export const useReaderStore = create<ReaderState>()(
         set((s) =>
           s.searchOpen
             ? { ...SEARCH_IDLE }
-            : { searchOpen: true, tocOpen: false, askOpen: false, notesOpen: false }
+            : { searchOpen: true, tocOpen: false, askOpen: false, notesOpen: false, ...BOOK_IDLE }
         ),
       closeSearch: () => set({ ...SEARCH_IDLE }),
       toggleListen: () => set((s) => ({ listenOpen: !s.listenOpen })),
@@ -623,7 +741,7 @@ export const useReaderStore = create<ReaderState>()(
         set((s) =>
           s.notesOpen
             ? { notesOpen: false, activeAnnotationId: null }
-            : { notesOpen: true, tocOpen: false, askOpen: false, ...SEARCH_IDLE }
+            : { notesOpen: true, tocOpen: false, askOpen: false, ...SEARCH_IDLE, ...BOOK_IDLE }
         ),
       closeNotes: () => set({ notesOpen: false, activeAnnotationId: null }),
 
@@ -640,6 +758,7 @@ export const useReaderStore = create<ReaderState>()(
           tocOpen: false,
           askOpen: false,
           ...SEARCH_IDLE,
+          ...BOOK_IDLE,
           activeAnnotationId: s.annotations.find((a) => a.cfi === cfi)?.id ?? null
         })),
       setActiveAnnotation: (id) => set({ activeAnnotationId: id }),
@@ -742,10 +861,31 @@ export const useReaderStore = create<ReaderState>()(
        * in flight rather than starting a second one.
        */
       beginProbe: (requestId) => set({ askProbe: { requestId, reply: '' } }),
-      beginAsk: (requestId, question) =>
+      beginAsk: (requestId, question, book) =>
         set((s) => ({
-          askSession: reduceAsk(s.askSession, { type: 'open', requestId, question })
+          askSession: reduceAsk(s.askSession, { type: 'open', requestId, question }),
+          ...(book && {
+            askBookCharges: { ...s.askBookCharges, [requestId]: { ...book, streamedChars: 0 } }
+          })
         })),
+
+      openBookPicker: () =>
+        set((s) =>
+          s.askBook ? s : { askBook: { rows: [], selected: [], block: null, turns: [] } }
+        ),
+      setBookRows: (rows) => set((s) => (s.askBook ? { askBook: { ...s.askBook, rows } } : s)),
+      setBookSelection: (keys) =>
+        set((s) =>
+          s.askBook ? { askBook: { ...s.askBook, selected: keys, block: null, turns: [] } } : s
+        ),
+      startBookStretch: (block) =>
+        set((s) => (s.askBook ? { askBook: { ...s.askBook, block, turns: [] } } : s)),
+      stopBookStretch: () =>
+        set((s) =>
+          s.askBook ? { askBook: { ...s.askBook, selected: [], block: null, turns: [] } } : s
+        ),
+      recordBookTurn: (question, answer) => set((s) => withBookTurn(s, question, answer)),
+      chargeBook: (budget) => set({ askBookBudget: budget }),
 
       /**
        * One reader for three event channels (D9), routed by the `requestId` the
@@ -765,6 +905,17 @@ export const useReaderStore = create<ReaderState>()(
             requestId: event.requestId,
             delta: event.delta
           })
+          const pending = s.askBookCharges[event.requestId]
+          if (pending && event.delta) {
+            const streamedChars = pending.streamedChars + event.delta.length
+            return {
+              askSession,
+              askBookCharges: {
+                ...s.askBookCharges,
+                [event.requestId]: { ...pending, streamedChars }
+              }
+            }
+          }
           return askSession === s.askSession ? s : { askSession }
         }),
 
@@ -782,6 +933,16 @@ export const useReaderStore = create<ReaderState>()(
             requestId: event.requestId,
             reason: event.reason
           })
+          if (s.askBookCharges[event.requestId]) {
+            // Only an answer that finished is a turn (D4): a canceled or timed-out
+            // one is dropped with its question, though it is still charged.
+            const finished = event.reason === 'stop' || event.reason === 'length'
+            return settleBookRequest(s, askSession, event.requestId, {
+              usage: event.usage ?? null,
+              accepted: event.accepted,
+              finished
+            })
+          }
           return askSession === s.askSession ? s : { askSession }
         }),
 
@@ -798,6 +959,13 @@ export const useReaderStore = create<ReaderState>()(
             requestId: event.requestId,
             message: event.message
           })
+          if (s.askBookCharges[event.requestId]) {
+            return settleBookRequest(s, askSession, event.requestId, {
+              usage: null,
+              accepted: event.accepted,
+              finished: false
+            })
+          }
           return askSession === s.askSession ? s : { askSession }
         }),
 

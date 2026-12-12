@@ -18,6 +18,9 @@ import type {
   NewAnnotationInput
 } from '@shared/annotation.types'
 import type { AnnotationLocator } from '@/lib/annotations'
+import type { BookBlock } from '@ask/ask-context'
+import type { ModelFigures } from '@shared/ai-figures.types'
+import { EMPTY_BOOK_BUDGET } from '@/lib/ask-session'
 import { countHits } from '@/lib/reader-search'
 import { useLibraryStore } from '@/stores/library.store'
 import { useUIStore } from '@/stores/ui.store'
@@ -1044,5 +1047,135 @@ describe('the notes panel’s writes (R19, R20)', () => {
     expect(serialized).not.toContain(QUOTE)
     expect(serialized).not.toContain(CFI)
     expect(serialized).toContain('prefs')
+  })
+})
+
+/**
+ * The book rung's conversation (spec D4, D6, D7). The budget belongs to the
+ * panel's lifetime and the turns to one stretch, so the two are reset by
+ * different gestures — and the tests below hold each one to its own.
+ */
+describe('the book conversation', () => {
+  const get = () => useReaderStore.getState()
+
+  const BLOCK: BookBlock = {
+    text: '## Chapter 1\n\nAlice was beginning to get very tired.',
+    tokens: 12,
+    chapterCount: 1,
+    whole: false,
+    readerChapterLabel: 'Chapter 1',
+    extendsPastReader: false,
+    positionLine: 'The reader is 10% through, at Chapter 1.'
+  }
+
+  const FIGURES: ModelFigures = {
+    contextWindow: 200_000,
+    inputPerMTok: 3,
+    outputPerMTok: 15,
+    cachedInputPerMTok: 0.3,
+    source: 'catalog',
+    catalogFetchedAt: 0,
+    candidates: [],
+    localHint: null,
+    overridden: [],
+    catalogFailed: false
+  }
+
+  const charge = { block: BLOCK, figures: FIGURES, estimatedPromptUsd: 0.5 }
+
+  /** A stretch with one settled turn and some spend on it. */
+  const midStretch = () => {
+    get().openBookPicker()
+    get().setBookSelection(['s0', 's1'])
+    get().startBookStretch(BLOCK)
+    get().recordBookTurn('Who is Alice?', 'A girl.')
+    get().chargeBook({ spent: 0.4, budget: 1.25, estimated: false, freeSendUsed: true })
+  }
+
+  beforeEach(() => get().close())
+
+  it('closeAsk resets the book conversation and its budget', () => {
+    midStretch()
+    get().closeAsk()
+    expect(get().askBook).toBeNull()
+    expect(get().askBookBudget).toEqual(EMPTY_BOOK_BUDGET)
+  })
+
+  it('stopBookStretch keeps the budget and clears the turns and block', () => {
+    midStretch()
+    get().stopBookStretch()
+    expect(get().askBook?.turns).toEqual([])
+    expect(get().askBook?.block).toBeNull()
+    expect(get().askBookBudget).toEqual({
+      spent: 0.4,
+      budget: 1.25,
+      estimated: false,
+      freeSendUsed: true
+    })
+  })
+
+  it('a canceled or failed answer is not recorded as a turn', () => {
+    get().openBookPicker()
+    get().setBookSelection(['s0'])
+    get().startBookStretch(BLOCK)
+
+    get().beginAsk('q1', 'First?', charge)
+    get().aiChunk({ requestId: 'q1', delta: 'Half an ans' })
+    get().aiDone({ requestId: 'q1', reason: 'canceled', accepted: true, usage: null })
+    expect(get().askBook?.turns).toEqual([])
+
+    get().beginAsk('q2', 'Second?', charge)
+    get().aiChunk({ requestId: 'q2', delta: 'Also half' })
+    get().aiError({ requestId: 'q2', message: 'The connection dropped.', accepted: true })
+    expect(get().askBook?.turns).toEqual([])
+
+    get().beginAsk('q3', 'Third?', charge)
+    get().aiChunk({ requestId: 'q3', delta: 'A whole answer.' })
+    get().aiDone({ requestId: 'q3', reason: 'stop', accepted: true, usage: null })
+    expect(get().askBook?.turns).toEqual([
+      { role: 'user', content: 'Third?' },
+      { role: 'assistant', content: 'A whole answer.' }
+    ])
+  })
+
+  it('setBookSelection mid-stretch starts a new stretch', () => {
+    midStretch()
+    get().setBookSelection(['s0'])
+    expect(get().askBook?.selected).toEqual(['s0'])
+    expect(get().askBook?.turns).toEqual([])
+    expect(get().askBook?.block).toBeNull()
+    expect(get().askBookBudget.spent).toBe(0.4)
+    expect(get().askBookBudget.budget).toBe(1.25)
+  })
+
+  it('charges a book answer from the event’s own usage', () => {
+    get().beginAsk('q1', 'Who?', charge)
+    get().aiDone({
+      requestId: 'q1',
+      reason: 'stop',
+      accepted: true,
+      usage: { promptTokens: 1_000_000, completionTokens: 0, cachedTokens: 0 }
+    })
+    // A million prompt tokens at $3/M, exactly — not the $0.50 estimate
+    expect(get().askBookBudget.spent).toBeCloseTo(3)
+    expect(get().askBookBudget.estimated).toBe(false)
+  })
+
+  it('charges a failure after the endpoint accepted it, and nothing before', () => {
+    get().beginAsk('q1', 'Who?', charge)
+    get().aiError({ requestId: 'q1', message: 'Refused.', accepted: false })
+    expect(get().askBookBudget.spent).toBe(0)
+
+    get().beginAsk('q2', 'Who?', charge)
+    get().aiError({ requestId: 'q2', message: 'Dropped.', accepted: true })
+    expect(get().askBookBudget.spent).toBeCloseTo(0.5)
+    expect(get().askBookBudget.estimated).toBe(true)
+  })
+
+  it('charges a superseded book answer when its cancel arrives', () => {
+    get().beginAsk('q1', 'First?', charge)
+    get().beginAsk('q2', 'Second?', charge)
+    get().aiDone({ requestId: 'q1', reason: 'canceled', accepted: true, usage: null })
+    expect(get().askBookBudget.spent).toBeCloseTo(0.5)
   })
 })
