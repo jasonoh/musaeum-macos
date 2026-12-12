@@ -348,11 +348,11 @@ export function gateBookSend(input: {
   if (!canPrice(f)) return { kind: 'no-figures' }
   const fit = fitsContext(f, promptTokens)
   if (!fit.fits) return { kind: 'too-large', overBy: fit.overBy }
-  // A local model costs nothing, so there is nothing to approve.
-  if (f.inputPerMTok === 0) return { kind: 'send' }
+  // A local model costs nothing, so there is nothing to approve. Free input with a priced output is not local.
+  if (f.inputPerMTok === 0 && (f.outputPerMTok ?? 0) === 0) return { kind: 'send' }
 
   const first = firstSendUsd(f, promptTokens)
-  const perFollowUp = followUpUsd(f, selectionTokens, promptTokens - selectionTokens)
+  const perFollowUp = followUpUsd(f, selectionTokens, Math.max(0, promptTokens - selectionTokens))
   const next = input.isFirstOfStretch ? first : perFollowUp
 
   if (budget.budget === 0 && !budget.freeSendUsed) {
@@ -372,10 +372,12 @@ export function gateBookSend(input: {
     kind: 'approve',
     firstUsd: next,
     perFollowUpUsd: perFollowUp,
-    suggestedBudget:
-      budget.budget > 0
-        ? budget.budget + suggestBudgetUsd(0, perFollowUp)
-        : suggestBudgetUsd(next, perFollowUp)
+    // Never below the send it quotes: after an overspend, or a first send far larger than the budget,
+    // one more increment would leave the next dialog asking again for the same send.
+    suggestedBudget: Math.max(
+      budget.budget + suggestBudgetUsd(0, perFollowUp),
+      suggestBudgetUsd(budget.spent + next, perFollowUp)
+    )
   }
 }
 

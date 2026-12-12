@@ -371,6 +371,32 @@ describe('the book budget', () => {
     })
   })
 
+  it('suggests a budget that covers the send it quotes, in one dialog', () => {
+    // 800k-token selection: first ~4.015, follow-up ~0.095, after the free send (budget 0.1, spent 0.05).
+    const budget = { spent: 0.05, budget: 0.1, estimated: false, freeSendUsed: true }
+    const g = gate({ budget, promptTokens: 801_000, selectionTokens: 800_000 })
+    expect(g).toMatchObject({ kind: 'approve', suggestedBudget: 5.25 })
+    if (g.kind === 'approve') expect(g.suggestedBudget).toBeGreaterThanOrEqual(0.05 + g.firstUsd)
+  })
+
+  it('suggests past an overspend, never below spent plus the send', () => {
+    const budget = { spent: 3, budget: 1, estimated: false, freeSendUsed: true }
+    const g = gate({ budget, isFirstOfStretch: false })
+    expect(g).toMatchObject({ kind: 'approve', suggestedBudget: 4 })
+  })
+
+  it('clamps a selection larger than the prompt, so it cannot price negative', () => {
+    // Unclamped, the "other" tokens go negative and the follow-up prices below zero.
+    expect(gate({ promptTokens: 110_000, selectionTokens: 200_000 }).kind).toBe('approve')
+  })
+
+  it('does not treat free input with a priced output as local', () => {
+    const budget = { spent: 9, budget: 1, estimated: false, freeSendUsed: true }
+    expect(gate({ figures: figures({ inputPerMTok: 0, outputPerMTok: 10 }), budget }).kind).toBe(
+      'approve'
+    )
+  })
+
   it('never asks for a local model, even past the budget', () => {
     const budget = { spent: 9, budget: 1, estimated: false, freeSendUsed: true }
     expect(gate({ figures: figures({ inputPerMTok: 0, outputPerMTok: 0 }), budget })).toEqual({
