@@ -34,8 +34,12 @@ interface CacheEntry {
 /** Keyed by resolved path; Map order is insertion order, so the first key is the oldest. */
 const cache = new Map<string, CacheEntry>()
 
+/** One sidecar read per unchanged file: a second caller awaits the first. Removed when it settles. */
+const inFlight = new Map<string, Promise<BookSections | { error: string }>>()
+
 export function resetBookSectionsCacheForTests(): void {
   cache.clear()
+  inFlight.clear()
 }
 
 async function pickPath(bookId: string): Promise<string | null> {
@@ -65,11 +69,15 @@ export async function readBookSections(bookId: string): Promise<BookSectionsResu
     return { ok: true, value: hit.value }
   }
 
-  const answer = await sidecar.call<BookSections | { error: string }>(
-    'book_sections',
-    { path },
-    BOOK_SECTIONS_TIMEOUT_MS
-  )
+  const flightKey = `${path}\0${stat.mtimeMs}\0${stat.size}`
+  let flight = inFlight.get(flightKey)
+  if (!flight) {
+    flight = sidecar
+      .call<BookSections | { error: string }>('book_sections', { path }, BOOK_SECTIONS_TIMEOUT_MS)
+      .finally(() => inFlight.delete(flightKey))
+    inFlight.set(flightKey, flight)
+  }
+  const answer = await flight
   if ('error' in answer) {
     console.warn(`[book-sections] ${forLog(bookId)}: ${forLog(answer.error)}`)
     return { ok: false, reason: 'no-text' }
