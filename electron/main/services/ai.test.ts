@@ -1082,6 +1082,69 @@ describe('book requests', () => {
     })
   })
 
+  function sinkRecorder() {
+    const done = vi.fn()
+    const error = vi.fn()
+    return { done, error, sink: { chunk: vi.fn(), done, error } }
+  }
+
+  it('a sink sees usage on a book request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    const { done, sink } = sinkRecorder()
+    ask(
+      {
+        requestId: 'sink-usage',
+        mode: 'ask',
+        book: true,
+        messages: [{ role: 'user', content: 'q' }]
+      },
+      { sink }
+    )
+    await vi.waitFor(() => expect(done).toHaveBeenCalled())
+    expect(done).toHaveBeenCalledWith('stop', {
+      accepted: true,
+      usage: { promptTokens: 120, completionTokens: 8, cachedTokens: 100 }
+    })
+  })
+
+  it('a sink sees null usage off a book request', async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(chunk('Hi'))
+      res.write(usageChunk)
+      res.end('data: [DONE]\n\n')
+    })
+    configure(stub)
+    const { done, sink } = sinkRecorder()
+    ask(
+      { requestId: 'sink-nousage', mode: 'ask', messages: [{ role: 'user', content: 'q' }] },
+      { sink }
+    )
+    await vi.waitFor(() => expect(done).toHaveBeenCalled())
+    expect(done).toHaveBeenCalledWith('stop', { accepted: true, usage: null })
+  })
+
+  it("a sink's error says whether the provider accepted", async () => {
+    const stub = await startStub((_req, res) => {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'Invalid API key' } }))
+    })
+    configure(stub)
+    const { error, sink } = sinkRecorder()
+    ask(
+      { requestId: 'sink-401', mode: 'ask', messages: [{ role: 'user', content: 'q' }] },
+      { sink }
+    )
+    await vi.waitFor(() => expect(error).toHaveBeenCalled())
+    expect(error).toHaveBeenCalledWith(expect.any(String), { accepted: false })
+  })
+
   it('reads a usage chunk with no cached-token detail as zero cached', async () => {
     const stub = await startStub((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })

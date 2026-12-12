@@ -54,13 +54,13 @@ vi.mock('../ai', async (importOriginal) => {
           relay.delivered.push('chunk')
           sink.chunk(delta)
         },
-        done: (reason) => {
+        done: (reason, end) => {
           relay.delivered.push(`done:${reason}`)
-          sink.done(reason)
+          sink.done(reason, end)
         },
-        error: (message) => {
+        error: (message, end) => {
           relay.delivered.push('error')
-          sink.error(message)
+          sink.error(message, end)
         }
       }
       return real.ask(request, { ...options, sink: recorded })

@@ -257,7 +257,7 @@ export async function runAsk(input: RunAskInput): Promise<void> {
         if (probing) reply += delta
         else input.emit('delta', askDeltaPayload(delta))
       },
-      done: (reason) => {
+      done: (reason, _end) => {
         // `canceled` is the arm that fires in practice — every abort that reaches
         // this sink does so through `ai.cancel`; `hungUp` only covers a terminal
         // that arrives after the reader is already gone.
@@ -273,7 +273,7 @@ export async function runAsk(input: RunAskInput): Promise<void> {
         input.emit('done', askDonePayload(reason))
         finish()
       },
-      error: (message) => {
+      error: (message, _end) => {
         if (!hungUp) input.emit('error', askErrorPayload(message))
         finish()
       }
