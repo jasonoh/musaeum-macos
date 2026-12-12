@@ -1,8 +1,9 @@
 import { promises as fs } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 import type { Book } from '@shared/book.types'
-import type { Device } from '@shared/device.types'
+import type { Device, DeviceKind } from '@shared/device.types'
 import * as db from './db'
+import { bookFolderFor, deviceDisplayName } from './device-kind'
 import { runBackfill, type BackfillOrphan } from './device-backfill'
 import { fillDeviceCovers, type DeviceCoverOwner } from './device-covers'
 import { broadcast } from './events'
@@ -59,6 +60,19 @@ async function looksLikeKindle(mountPath: string, name: string): Promise<boolean
 }
 
 /**
+ * A Kobo is a volume with a `.kobo` directory. Only the directory's own `stat`
+ * is taken: nothing inside it is listed or opened (`.kobo/version` holds the
+ * device's serial number), and a file called `.kobo` is not the marker.
+ */
+async function looksLikeKobo(mountPath: string): Promise<boolean> {
+  try {
+    return (await fs.stat(join(mountPath, '.kobo'))).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/**
  * Free space on the device's own volume, or null when `mountPath` is not a
  * mounted volume.
  *
@@ -85,7 +99,7 @@ async function freeBytes(mountPath: string): Promise<number | null> {
 }
 
 /**
- * Recursively walk {mountPath}/documents/ (max depth 2), mapping the
+ * Recursively walk the device's book folder (`bookFolderFor(kind)`: `documents/` on a Kindle, `Musaeum/` on a Kobo; max depth 2), mapping the
  * lowercased, extension-stripped basename of every file to the paths carrying
  * it — used to determine which books are physically present on the device,
  * and to find their files again when one is removed.
@@ -94,9 +108,12 @@ async function freeBytes(mountPath: string): Promise<number | null> {
  * and page-index files inside them after the book, so walking into one would
  * report a book as present from its leftovers alone.
  */
-export async function scanDocuments(mountPath: string): Promise<Map<string, string[]>> {
+export async function scanDocuments(
+  mountPath: string,
+  kind: DeviceKind = 'kindle'
+): Promise<Map<string, string[]>> {
   const stems = new Map<string, string[]>()
-  const documentsDir = join(mountPath, 'documents')
+  const bookFolder = join(mountPath, bookFolderFor(kind))
 
   async function walk(dir: string, depth: number): Promise<void> {
     let entries: import('fs').Dirent[]
@@ -121,7 +138,7 @@ export async function scanDocuments(mountPath: string): Promise<Map<string, stri
   }
 
   try {
-    await walk(documentsDir, 1)
+    await walk(bookFolder, 1)
   } catch {
     return new Map()
   }
@@ -150,11 +167,11 @@ function keysEqual(a: Map<string, unknown>, b: Map<string, unknown>): boolean {
   return true
 }
 
-/** Re-scan a connected device's documents/ folder and broadcast the change. */
+/** Re-scan a connected device's book folder (`documents/` on a Kindle, `Musaeum/` on a Kobo) and broadcast the change. */
 export async function refreshDeviceContents(deviceId: string): Promise<void> {
   const device = getDevice(deviceId)
   if (!device) return
-  deviceContents.set(deviceId, await scanDocuments(device.mountPath))
+  deviceContents.set(deviceId, await scanDocuments(device.mountPath, device.kind))
   broadcast('deviceContentsChanged', deviceId)
   scheduleKeyPass(deviceId)
 }
@@ -183,6 +200,8 @@ const keyPassQueued = new Set<string>()
  * was just written.
  */
 function scheduleKeyPass(deviceId: string): void {
+  // Only a Kindle's files are read: a Kobo connect opens nothing on the device
+  if (getDevice(deviceId)?.kind !== 'kindle') return
   if (keyPasses.has(deviceId)) {
     keyPassQueued.add(deviceId)
     return
@@ -807,42 +826,55 @@ export function deviceFileOwners(deviceId: string): DeviceCoverOwner[] {
 
 /**
  * Delete these files from a connected device, together with each one's `._`
- * AppleDouble sibling (macOS writes these onto the FAT volume) and its
- * `{book}.sdr` folder — matching what deleting from the Kindle itself does.
- * Reading position and annotations go with the `.sdr`.
+ * AppleDouble sibling (macOS writes these onto the FAT volume). On a Kindle
+ * only, each also takes its `{book}.sdr` folder — matching what deleting from
+ * the Kindle itself does; reading position and annotations go with the `.sdr`.
+ * A Kobo keeps no `.sdr`. Only paths inside the book folder
+ * (`bookFolderFor(kind)`) are touched.
  */
-export async function removeFilesAt(mountPath: string, paths: string[]): Promise<number> {
-  const documentsDir = resolve(join(mountPath, 'documents'))
+export async function removeFilesAt(
+  mountPath: string,
+  paths: string[],
+  kind: DeviceKind = 'kindle'
+): Promise<number> {
+  const bookFolder = resolve(join(mountPath, bookFolderFor(kind)))
 
   let removed = 0
   for (const path of paths) {
-    // The paths come from our own walk of documentsDir, so this can only fail
+    // The paths come from our own walk of bookFolder, so this can only fail
     // on a symlink pointing off the volume — never delete through one
-    const inside = relative(documentsDir, resolve(path))
+    const inside = relative(bookFolder, resolve(path))
     if (!inside || inside.startsWith('..')) continue
 
     const dir = dirname(path)
     const name = basename(path)
     await fs.rm(path, { force: true })
     await fs.rm(join(dir, `._${name}`), { force: true })
-    await fs.rm(join(dir, `${name.replace(/\.[^.]+$/, '')}.sdr`), {
-      recursive: true,
-      force: true
-    })
+    // A Kobo keeps no `.sdr`; a folder that happens to carry that name there is not ours
+    if (kind === 'kindle') {
+      await fs.rm(join(dir, `${name.replace(/\.[^.]+$/, '')}.sdr`), {
+        recursive: true,
+        force: true
+      })
+    }
     removed++
   }
   return removed
 }
 
 /**
- * Delete every file under {mountPath}/documents/ whose stem matches.
+ * Delete every file under the device's book folder (`bookFolderFor(kind)`: `documents/` on a Kindle, `Musaeum/` on a Kobo) whose stem matches.
  *
  * Rescans rather than trusting the cached contents: that cache is up to one
  * poll interval stale, and a file added since the last scan has to go too or
  * the book stays "on device" after a successful removal.
  */
-export async function removeFilesWithStem(mountPath: string, stem: string): Promise<number> {
-  return removeFilesAt(mountPath, (await scanDocuments(mountPath)).get(stem) ?? [])
+export async function removeFilesWithStem(
+  mountPath: string,
+  stem: string,
+  kind: DeviceKind = 'kindle'
+): Promise<number> {
+  return removeFilesAt(mountPath, (await scanDocuments(mountPath, kind)).get(stem) ?? [], kind)
 }
 
 /**
@@ -871,12 +903,13 @@ export async function removeBookFromDevice(
   // One rescan for both halves, taken before either is applied: the contents
   // cache is up to a poll interval stale, and a file added since it was taken
   // would otherwise survive and keep the book reading as "on device"
-  const scanned = await scanDocuments(device.mountPath)
+  const scanned = await scanDocuments(device.mountPath, device.kind)
   const library = deviceLibrary(deviceId, db.getBooks(), new Set([...scanned.values()].flat()))
 
   const removed = await removeFilesAt(
     device.mountPath,
-    targetsForBook(deviceId, book, scanned, library)
+    targetsForBook(deviceId, book, scanned, library),
+    device.kind
   )
   if (removed === 0) throw new Error(`“${book.title}” is not on ${device.name}`)
 
@@ -913,7 +946,7 @@ export async function removeBooksFromDevice(
   const device = getDevice(deviceId)
   if (!device) throw new Error('Device is not connected')
 
-  const scanned = await scanDocuments(device.mountPath)
+  const scanned = await scanDocuments(device.mountPath, device.kind)
   const library = deviceLibrary(deviceId, db.getBooks(), new Set([...scanned.values()].flat()))
 
   const removed: string[] = []
@@ -927,7 +960,8 @@ export async function removeBooksFromDevice(
       }
       const count = await removeFilesAt(
         device.mountPath,
-        targetsForBook(deviceId, book, scanned, library)
+        targetsForBook(deviceId, book, scanned, library),
+        device.kind
       )
       if (count === 0) failed.push({ bookId, error: `“${book.title}” is not on ${device.name}` })
       else removed.push(bookId)
@@ -951,12 +985,12 @@ async function scan(): Promise<void> {
   const seen = new Set<string>()
   for (const name of names) {
     const mountPath = join(VOLUMES, name)
-    const id = `kindle:${name}`
+    const id = devices.has(`kobo:${name}`) ? `kobo:${name}` : `kindle:${name}`
     if (devices.has(id)) {
       seen.add(id)
       // Re-scan so presence self-heals: books added/removed on the device
       // outside Musaeum, or a first scan that ran before the volume settled.
-      const next = await scanDocuments(mountPath)
+      const next = await scanDocuments(mountPath, devices.get(id)!.kind)
       const prev = deviceContents.get(id)
       if (!prev || !keysEqual(prev, next)) {
         deviceContents.set(id, next)
@@ -978,20 +1012,27 @@ async function scan(): Promise<void> {
       }
       continue
     }
-    if (await looksLikeKindle(mountPath, name)) {
+    // Before the Kindle test: a volume that is a Kobo says so with `.kobo/`
+    const kind: DeviceKind | null = (await looksLikeKobo(mountPath))
+      ? 'kobo'
+      : (await looksLikeKindle(mountPath, name))
+        ? 'kindle'
+        : null
+    if (kind) {
+      const newId = `${kind}:${name}`
       const device: Device = {
-        id,
-        kind: 'kindle',
-        name,
+        id: newId,
+        kind,
+        name: deviceDisplayName(kind, name),
         mountPath,
         freeBytes: await freeBytes(mountPath)
       }
-      devices.set(id, device)
-      seen.add(id)
-      deviceContents.set(id, await scanDocuments(mountPath))
+      devices.set(newId, device)
+      seen.add(newId)
+      deviceContents.set(newId, await scanDocuments(mountPath, kind))
       broadcast('deviceConnected', device)
-      broadcast('deviceContentsChanged', id)
-      scheduleKeyPass(id)
+      broadcast('deviceContentsChanged', newId)
+      scheduleKeyPass(newId)
     }
   }
 

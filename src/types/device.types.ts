@@ -1,6 +1,6 @@
 import type { BookFormat } from './book.types'
 
-export type DeviceKind = 'kindle' | 'boox'
+export type DeviceKind = 'kindle' | 'boox' | 'kobo'
 
 export interface Device {
   id: string

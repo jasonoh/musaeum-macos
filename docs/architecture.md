@@ -32,7 +32,7 @@ Electron Main Process (Node.js)
 ├── IPC handlers (all file, DB, device, NAS operations)
 ├── SMB mount manager + health check (30s interval)
 ├── File watcher (chokidar) on /imports/
-├── USB device detection (Kindle)
+├── USB device detection (Kindle, Kobo)
 ├── SQLite cache manager (better-sqlite3)
 ├── Transfer queue manager
 ├── REST API listener (tailnet; the phone) and OPDS listener (tailnet; the Boox) — both off by default
@@ -126,7 +126,8 @@ Musaeum/
 │   │   │   ├── nas-manager.ts    # mount detection, backoff reconnect
 │   │   │   ├── file-watcher.ts   # chokidar on {root}/imports/
 │   │   │   ├── importer.ts       # import pipeline + metadata.json writer
-│   │   │   ├── device-manager.ts # /Volumes polling, Kindle detection
+│   │   │   ├── device-manager.ts # /Volumes polling, Kindle and Kobo detection
+│   │   │   ├── device-kind.ts    # per-kind facts: book folder, display name
 │   │   │   ├── transfer-queue.ts # serial queue, conversion, copy progress
 │   │   │   ├── sidecar.ts        # python spawn, JSON-RPC, notifications
 │   │   │   ├── python-env.ts     # interpreter resolution + first-run venv bootstrap

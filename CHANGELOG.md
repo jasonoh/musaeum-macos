@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-12
+
+### Added
+
+- **Kobo e-readers are recognised.** Send books to one, see which are on it, and remove them.
+
 ## [0.17.1] — 2026-12-12
 
 ### Fixed

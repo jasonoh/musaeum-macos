@@ -24,6 +24,7 @@ import {
   noteSentFile,
   refreshDeviceContents,
   removeBookFromDevice,
+  removeFilesAt,
   removeBooksFromDevice,
   removeFilesWithStem,
   scanDocuments,
@@ -229,6 +230,8 @@ async function tracked<T>(run: () => Promise<T>): Promise<T> {
 
 /** Files opened through the stand-in — the device's header reads, and only those. */
 let opens = 0
+/** The (unrehomed) path of each of those opens, so a test can say which volume was read. */
+let openedPaths: string[] = []
 
 /**
  * A real file handle whose `read` and `close` are tracked like the calls around
@@ -299,6 +302,7 @@ function mountVolumesStandIn(): void {
     open: (p: PathLike, flags?: string) =>
       tracked(async () => {
         opens++
+        openedPaths.push(String(p))
         const handle = (await open(rehome(p), flags)) as Awaited<ReturnType<typeof fs.open>>
         return trackingReads(handle)
       }),
@@ -387,6 +391,7 @@ describe('on-device presence', () => {
     mountedVolumes = new Set()
     volumeFreeBytes = new Map()
     opens = 0
+    openedPaths = []
     // `vi.restoreAllMocks` in teardown leaves a bare `vi.fn()` answering
     // `undefined`, which would silently read as "the library is away" for every
     // case after the first — so the answers this suite depends on are set per
@@ -1853,6 +1858,235 @@ describe('on-device presence', () => {
         expect(getBackfillExamined([gone])).toEqual([])
         expect(getBackfillExamined([keep]).map((r) => r.path)).toEqual([keep])
       })
+    })
+  })
+
+  describe('a Kobo', () => {
+    const KOBO_ROOT = '/Volumes/KOBOeReader/'
+
+    /** Write a file under the Kobo's Musaeum/ folder. */
+    async function putOnKobo(relPath: string, contents: string | Buffer = 'x'): Promise<void> {
+      const full = join(volumes, 'KOBOeReader', 'Musaeum', relPath)
+      await fs.mkdir(join(full, '..'), { recursive: true })
+      await fs.writeFile(full, contents)
+    }
+
+    /** A volume carrying a `.kobo/` directory, mounted. */
+    async function plugKobo(volume = 'KOBOeReader', free = 13_000_000_000): Promise<void> {
+      await fs.mkdir(join(volumes, volume, '.kobo'), { recursive: true })
+      mountVolume(volume, free)
+    }
+
+    it('is announced as kind kobo, named Kobo, with its own free space', async () => {
+      await plugKobo()
+
+      await poll()
+
+      expect(getConnectedDevices()).toEqual([
+        {
+          id: 'kobo:KOBOeReader',
+          kind: 'kobo',
+          name: 'Kobo',
+          mountPath: '/Volumes/KOBOeReader',
+          freeBytes: 13_000_000_000
+        }
+      ])
+    })
+
+    it('a renamed Kobo keeps its volume name', async () => {
+      await plugKobo('Ada’s Kobo')
+
+      await poll()
+
+      expect(getConnectedDevices()).toMatchObject([{ id: 'kobo:Ada’s Kobo', name: 'Ada’s Kobo' }])
+    })
+
+    it('a bare KOBOeReader directory, or one whose .kobo is a file, is not a device', async () => {
+      await fs.mkdir(join(volumes, 'KOBOeReader'), { recursive: true })
+      await fs.mkdir(join(volumes, 'Other'), { recursive: true })
+      await fs.writeFile(join(volumes, 'Other', '.kobo'), 'x')
+
+      await poll()
+
+      expect(getConnectedDevices()).toEqual([])
+    })
+
+    it('a volume carrying both .kobo/ and the Kindle signature is a Kobo', async () => {
+      await plugKobo('Both')
+      await fs.mkdir(join(volumes, 'Both', 'documents'), { recursive: true })
+      await fs.mkdir(join(volumes, 'Both', 'system'), { recursive: true })
+
+      await poll()
+
+      expect(getConnectedDevices()).toMatchObject([{ id: 'kobo:Both', kind: 'kobo' }])
+    })
+
+    it('presence reads Musaeum/ only', async () => {
+      await plugKobo()
+      insertBook(makeBook('a', 'The Fixture Codex'))
+      insertBook(makeBook('b', 'The Fixture Almanac'))
+      await putOnKobo('The Fixture Codex.epub')
+      // A book at the volume root and one under .kobo/ are not the app's to credit
+      await fs.writeFile(join(volumes, 'KOBOeReader', 'The Fixture Almanac.epub'), 'x')
+      await fs.writeFile(join(volumes, 'KOBOeReader', '.kobo', 'The Fixture Almanac.epub'), 'x')
+
+      await poll()
+
+      expect(getOnDeviceBookIds('kobo:KOBOeReader')).toEqual(['a'])
+    })
+
+    it('a Kobo connect opens no file and runs no background pass', async () => {
+      await plugKobo()
+      insertBook(makeBook('a', 'The Fixture Codex'))
+      await putOnKobo(
+        'The Fixture Codex.mobi',
+        mobiFile({ title: 'The Fixture Codex', uuid: 'abcdefghi' })
+      )
+
+      await poll()
+
+      expect(getOnDeviceBookIds('kobo:KOBOeReader')).toEqual(['a'])
+      expect(opens).toBe(0)
+      await expect(
+        realFs.stat(join(volumes, 'KOBOeReader', 'system', 'thumbnails'))
+      ).rejects.toThrow()
+    })
+
+    it('nothing under .kobo/ is read', async () => {
+      await plugKobo()
+      await fs.writeFile(join(volumes, 'KOBOeReader', '.kobo', 'version'), 'N000000000000,x')
+      await fs.writeFile(join(volumes, 'KOBOeReader', '.kobo', 'KoboReader.sqlite'), 'x')
+      await putOnKobo('The Fixture Codex.epub')
+      const touched: string[] = []
+      for (const call of ['readdir', 'open', 'readFile'] as const) {
+        const shim = fs[call] as unknown as (p: PathLike, ...rest: unknown[]) => Promise<unknown>
+        vi.spyOn(fs, call as 'readdir').mockImplementation(((p: PathLike, ...rest: unknown[]) => {
+          touched.push(`${call} ${String(p)}`)
+          return shim(p, ...rest)
+        }) as never)
+      }
+      const stats: string[] = []
+      const statShim = fs.stat as unknown as (p: PathLike, ...rest: unknown[]) => Promise<Stats>
+      vi.spyOn(fs, 'stat').mockImplementation(((p: PathLike, ...rest: unknown[]) => {
+        stats.push(String(p))
+        return statShim(p, ...rest)
+      }) as never)
+
+      await poll()
+      await poll()
+
+      expect(getConnectedDevices()).toHaveLength(1)
+      expect(touched.filter((c) => c.includes(`${KOBO_ROOT}.kobo`))).toEqual([])
+      expect(stats.filter((p) => p.startsWith(`${KOBO_ROOT}.kobo/`))).toEqual([])
+      expect(stats).toContain(`${KOBO_ROOT}.kobo`)
+    })
+
+    /** Whether a file is there on the fake Kobo volume (not the walk tests' `exists`). */
+    async function existsOnKobo(relPath: string): Promise<boolean> {
+      return realFs
+        .stat(join(volumes, 'KOBOeReader', relPath))
+        .then(() => true)
+        .catch(() => false)
+    }
+
+    /** The layout a removal must stay inside: one book in Musaeum/, bystanders everywhere else. */
+    async function laydownKobo(): Promise<void> {
+      await plugKobo()
+      insertBook(makeBook('a', 'The Fixture Codex'))
+      await putOnKobo('The Fixture Codex.epub')
+      await putOnKobo('._The Fixture Codex.epub')
+      await putOnKobo('The Fixture Codex.sdr/The Fixture Codex.sdr.json')
+      const root = join(volumes, 'KOBOeReader')
+      await fs.writeFile(join(root, 'The Fixture Codex.epub'), 'x')
+      await fs.writeFile(join(root, '.kobo', 'KoboReader.sqlite'), 'x')
+      await fs.mkdir(join(root, '.kobo-images', '1', '2'), { recursive: true })
+      await fs.writeFile(join(root, '.kobo-images', '1', '2', 'x - N3_FULL.parsed'), 'x')
+    }
+
+    async function expectBystandersSurvived(): Promise<void> {
+      expect(await existsOnKobo('Musaeum/The Fixture Codex.epub')).toBe(false)
+      expect(await existsOnKobo('Musaeum/._The Fixture Codex.epub')).toBe(false)
+      expect(await existsOnKobo('The Fixture Codex.epub')).toBe(true)
+      expect(await existsOnKobo('.kobo/KoboReader.sqlite')).toBe(true)
+      expect(await existsOnKobo('.kobo-images/1/2/x - N3_FULL.parsed')).toBe(true)
+      expect(await existsOnKobo('Musaeum/The Fixture Codex.sdr')).toBe(true)
+    }
+
+    it('removing a book deletes its Musaeum/ file and its ._ sibling, and nothing else', async () => {
+      await laydownKobo()
+      await poll()
+
+      expect(await removeBookFromDevice('a', 'kobo:KOBOeReader')).toEqual({ removed: 1 })
+
+      await expectBystandersSurvived()
+    })
+
+    it('bulk removal on a Kobo stays inside Musaeum/', async () => {
+      await laydownKobo()
+      await poll()
+
+      const result = await removeBooksFromDevice(['a'], 'kobo:KOBOeReader')
+
+      expect(result).toEqual({ removed: ['a'], failed: [] })
+      await expectBystandersSurvived()
+    })
+
+    it('a path outside Musaeum/ is refused even when handed in directly', async () => {
+      // `/Volumes` here is rehomed to the temp stand-in by `mountVolumesStandIn`,
+      // so the literal path below never reaches the real device
+      await plugKobo()
+      const db = join(volumes, 'KOBOeReader', '.kobo', 'KoboReader.sqlite')
+      await fs.writeFile(db, 'x')
+
+      expect(
+        await removeFilesAt(
+          '/Volumes/KOBOeReader',
+          ['/Volumes/KOBOeReader/.kobo/KoboReader.sqlite'],
+          'kobo'
+        )
+      ).toBe(0)
+
+      expect(await existsOnKobo('.kobo/KoboReader.sqlite')).toBe(true)
+    })
+
+    it('a Kindle and a Kobo together', async () => {
+      await plugKobo()
+      mountVolume('Kindle', 8_000_000_000)
+      insertBook(makeBook('a', 'The Fixture Codex'))
+      insertBook(makeBook('b', 'The Fixture Almanac'))
+      await putOnDevice(
+        'Kindle',
+        'The Fixture Codex.mobi',
+        mobiFile({ title: 'The Fixture Codex', uuid: 'abcdefghi' })
+      )
+      await putOnKobo('The Fixture Almanac.epub')
+      // A MOBI under the Kobo too: the Kindle's pass would read it if the kind guard slipped
+      await putOnKobo(
+        'The Fixture Gazetteer.mobi',
+        mobiFile({ title: 'The Fixture Gazetteer', uuid: 'zyxwvutsr' })
+      )
+      const spy = vi.spyOn(events, 'broadcast')
+
+      await poll()
+
+      expect(
+        getConnectedDevices()
+          .map((d) => d.id)
+          .sort()
+      ).toEqual(['kindle:Kindle', 'kobo:KOBOeReader'])
+      expect(getOnDeviceBookIds('kindle:Kindle')).toEqual(['a'])
+      expect(getOnDeviceBookIds('kobo:KOBOeReader')).toEqual(['b'])
+      expect(opens).toBeGreaterThan(0)
+      // Every open was the Kindle's own header read; none reached the Kobo
+      expect(openedPaths.length).toBe(opens)
+      expect(openedPaths.filter((p) => p.startsWith('/Volumes/KOBOeReader/'))).toEqual([])
+      expect(openedPaths.every((p) => p.startsWith('/Volumes/Kindle/'))).toBe(true)
+
+      rmSync(join(volumes, 'KOBOeReader'), { recursive: true, force: true })
+      await poll()
+
+      expect(spy).toHaveBeenCalledWith('deviceDisconnected', 'kobo:KOBOeReader')
+      expect(getConnectedDevices().map((d) => d.id)).toEqual(['kindle:Kindle'])
     })
   })
 })

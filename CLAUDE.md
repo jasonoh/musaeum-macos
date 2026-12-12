@@ -19,7 +19,7 @@ This file loads at the start of every session and is the **index**, not the manu
 | `docs/invariants/nas-and-catalog.md` | NAS detection, offline mode, `catalog.json`, the catalog ⇄ SQLite sync |
 | `docs/invariants/metadata-hydration.md` | the hydration pipeline, identifier precedence, the conflict policy, cover scoring |
 | `docs/invariants/conflicts-and-series.md` | the conflict queue, series display |
-| `docs/invariants/device-transfer.md` | Kindle detection, sends, on-device presence, removal |
+| `docs/invariants/device-transfer.md` | Kindle and Kobo detection, sends, on-device presence, removal |
 | `docs/invariants/library-views.md` | grid, list, sort SQL, virtualization, `BookCard` |
 | `docs/invariants/selection-and-keyboard.md` | selection state, keyboard handling, ⌘A |
 | `docs/invariants/reader.md` | the reader, foliate-js, `musaeum://book`, reading position |
