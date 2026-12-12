@@ -533,7 +533,7 @@ export interface AskDisclosureData {
   /** `describeEgress()`'s string, verbatim: the phone shows it, it does not compose it. */
   text: string
   members: string[]
-  rung: 'pointer' | 'passage'
+  rung: 'pointer' | 'passage' | 'book'
   windowed: boolean
   truncated: string[]
   endpoint: { host: string; isLocal: boolean }
@@ -543,7 +543,7 @@ export interface AskDisclosureData {
 export function askDisclosurePayload(input: {
   text: string
   members: string[]
-  rung: 'pointer' | 'passage'
+  rung: 'pointer' | 'passage' | 'book'
   windowed: boolean
   truncated: string[]
   host: string

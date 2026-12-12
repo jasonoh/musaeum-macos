@@ -41,8 +41,11 @@ import type { AskMode, ChatMessage } from '@shared/ai.types'
  * this feature that *is* the feature testable under `environment: 'node'`.
  */
 
-/** The ladder's rungs. L2 (a CFI window across adjacent sections) is deferred. */
-export type AskRung = 'pointer' | 'passage'
+/**
+ * The ladder's rungs. L2 (a CFI window across adjacent sections) is deferred;
+ * `book` carries the reader's chosen chapters whole, in the system message.
+ */
+export type AskRung = 'pointer' | 'passage' | 'book'
 
 /**
  * The cap on any one block of book text (~1,200 words).
@@ -66,7 +69,7 @@ export const PASSAGE_LEAD_CHARS = 1000
 
 /** Everything the payload can carry, in the order the disclosure line names it. */
 export type PayloadMember =
-  'title' | 'author' | 'section' | 'position' | 'question' | 'highlight' | 'passage'
+  'title' | 'author' | 'section' | 'position' | 'question' | 'highlight' | 'passage' | 'book'
 
 /** Where the reader is — an index into knowledge the model may already have. */
 export interface AskPointer {
@@ -80,6 +83,29 @@ export interface AskPointer {
   sectionLabel?: string | null
   /** `FoliateRelocateDetail.fraction`, 0..1. */
   fraction?: number | null
+}
+
+/**
+ * The book's text as the book rung sends it. `positionLine` is frozen by the
+ * caller at the stretch's first send (D4): the system message must stay
+ * byte-identical across a stretch's turns, so nothing here may follow the
+ * reader's live position.
+ */
+export interface BookBlock {
+  text: string
+  tokens: number
+  chapterCount: number
+  whole: boolean
+  readerChapterLabel: string | null
+  extendsPastReader: boolean
+  positionLine: string
+}
+
+/** The disclosure's view of a book block: size, never the text. */
+export interface BookSummary {
+  tokens: number
+  chapterCount: number
+  whole: boolean
 }
 
 export interface AskContext extends AskPointer {
@@ -100,6 +126,10 @@ export interface AskContext extends AskPointer {
   selection?: string | null
   /** The effective rung — the verdict and the user's override both land here. */
   rung?: AskRung
+  /** The book's text; required at the book rung, ignored elsewhere. */
+  book?: BookBlock | null
+  /** Earlier turns of the stretch; sent only at the book rung. */
+  history?: ChatMessage[]
 }
 
 /** Exactly what a request carries, as data — the disclosure line's only input. */
@@ -113,6 +143,8 @@ export interface AskPayload {
   question: string | null
   highlight: string | null
   passage: string | null
+  /** The book rung's size, for the disclosure; the text itself is never on the payload. */
+  book: BookSummary | null
   /**
    * The passage is a **window** around the reader's position rather than the
    * head of the section — the two are different sentences to the model, and the
@@ -232,6 +264,7 @@ function membersOf(payload: Omit<AskPayload, 'members' | 'truncated'>): PayloadM
   if (payload.question) members.push('question')
   if (payload.highlight) members.push('highlight')
   if (payload.passage) members.push('passage')
+  if (payload.book) members.push('book')
   return members
 }
 
@@ -303,6 +336,22 @@ function askSystem(pointer: AskPointer, windowed: boolean): string {
   return lines.join('\n')
 }
 
+/** The book rung's system suffix: what was shared, where the reader is, then the text. */
+function bookSystem(pointer: AskPointer, block: BookBlock): string {
+  const title = clean(pointer.title)
+  const author = clean(pointer.author)
+  const lines = [
+    `The reader has shared the text of ${title ? `“${title}”` : '(untitled)'}${author ? ` by ${author}` : ''} below.`,
+    block.positionLine
+  ]
+  if (block.extendsPastReader && block.readerChapterLabel)
+    lines.push(
+      `The reader is at ${block.readerChapterLabel}. Don't reveal anything from later chapters unless they ask.`
+    )
+  lines.push('', block.text)
+  return lines.join('\n')
+}
+
 /**
  * The probe's prompt: one strict output contract, because the reply is parsed
  * and scored rather than shown. It says out loud that the opening is checked —
@@ -367,7 +416,8 @@ function basePayload(context: AskContext): Omit<AskPayload, 'members' | 'truncat
     fraction: clampFraction(context.fraction),
     question: null,
     highlight: null,
-    passage: null
+    passage: null,
+    book: null
   }
 }
 
@@ -410,7 +460,10 @@ export function buildAskMessages(context: AskContext): AssembledAsk {
   const question = clean(context.question)
   if (!question) throw new Error('An ask needs a question.')
 
-  const rung: AskRung = context.rung === 'passage' ? 'passage' : 'pointer'
+  const rung: AskRung =
+    context.rung === 'passage' || context.rung === 'book' ? context.rung : 'pointer'
+  const block = context.book ?? null
+  if (rung === 'book' && !block) throw new Error("An ask at the book rung needs the book's text.")
   const highlight = bounded(context.selection)
   const passage =
     rung === 'passage'
@@ -423,6 +476,10 @@ export function buildAskMessages(context: AskContext): AssembledAsk {
     question,
     highlight: highlight.value,
     passage: passage.value,
+    book:
+      rung === 'book' && block
+        ? { tokens: block.tokens, chapterCount: block.chapterCount, whole: block.whole }
+        : null,
     windowed: passage.windowed,
     truncated: []
   }
@@ -430,13 +487,19 @@ export function buildAskMessages(context: AskContext): AssembledAsk {
   if (highlight.truncated) payload.truncated.push('highlight')
   if (passage.truncated) payload.truncated.push('passage')
 
-  const system = askSystem(context, passage.windowed)
+  const askText = askSystem(context, passage.windowed)
+  // The book block is a suffix on the same system text, and depends on nothing
+  // the reader types: question, selection and history ride the user turns, so
+  // the whole system message stays byte-identical across a stretch.
+  const system = rung === 'book' && block ? `${askText}\n\n${bookSystem(context, block)}` : askText
+  const turns = rung === 'book' ? (context.history ?? []) : []
   return {
     mode: 'ask',
     rung,
     system,
     messages: [
       { role: SYSTEM, content: system },
+      ...turns,
       { role: USER, content: askUser(payload) }
     ],
     payload
@@ -454,7 +517,13 @@ const MEMBER_LABELS: Record<PayloadMember, string> = {
   position: 'position',
   question: 'your question',
   highlight: 'your highlight',
-  passage: 'this section’s text'
+  passage: 'this section’s text',
+  book: 'the book’s text'
+}
+
+/** `182,400` → `182k tokens`; under a thousand the exact count is the honest one. */
+function tokenLabel(tokens: number): string {
+  return tokens < 1000 ? `${tokens} tokens` : `${Math.round(tokens / 1000)}k tokens`
 }
 
 function labelFor(member: PayloadMember, payload: AskPayload): string {
@@ -463,6 +532,12 @@ function labelFor(member: PayloadMember, payload: AskPayload): string {
     return `position (${percentOf(payload.fraction)}%)`
   // A window is a different thing to send than a section, and the line that
   // exists to say what leaves the machine says which one it is.
+  if (member === 'book' && payload.book) {
+    const size = `~${tokenLabel(payload.book.tokens)}`
+    if (payload.book.whole) return `the whole book (${size})`
+    const n = payload.book.chapterCount
+    return `${n} ${n === 1 ? 'chapter' : 'chapters'} (${size})`
+  }
   if (member === 'passage' && payload.windowed) return 'this section’s text around where you are'
   return MEMBER_LABELS[member]
 }

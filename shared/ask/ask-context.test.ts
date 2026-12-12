@@ -5,6 +5,7 @@ import {
   PASSAGE_CHAR_CAP,
   PASSAGE_LEAD_CHARS,
   type AskContext,
+  type BookBlock,
   type PayloadMember
 } from './ask-context'
 
@@ -378,5 +379,106 @@ describe('the disclosure line (AC15)', () => {
     const assembled = ask()
     const line = describeEgress({ payload: assembled.payload })
     expect(line).toContain('→ no endpoint configured')
+  })
+})
+
+describe('the book rung', () => {
+  const BLOCK: BookBlock = {
+    text: 'Chapter One\n\nCall me Ishmael.',
+    tokens: 182_400,
+    chapterCount: 6,
+    whole: false,
+    readerChapterLabel: 'Chapter Three',
+    extendsPastReader: true,
+    positionLine: 'The reader is about 31% through the book.'
+  }
+
+  function bookAsk(overrides: Partial<AskContext> = {}) {
+    return buildAskMessages({
+      mode: 'ask',
+      title: 'Moby-Dick',
+      author: 'Herman Melville',
+      question: 'Who is Ishmael?',
+      rung: 'book',
+      book: BLOCK,
+      ...overrides
+    })
+  }
+
+  it('the book rung sends the system block byte-identical across two questions', () => {
+    const a = bookAsk({ question: 'Who is Ishmael?', selection: 'Call me', history: [] })
+    const b = bookAsk({
+      question: 'Something else entirely',
+      selection: 'a different highlight',
+      history: [
+        { role: 'user', content: 'earlier' },
+        { role: 'assistant', content: 'reply' }
+      ]
+    })
+    expect(a.messages[0]!.content).toBe(b.messages[0]!.content)
+    expect(a.system).toBe(a.messages[0]!.content)
+  })
+
+  it('pins the system block layout', () => {
+    const system = bookAsk().messages[0]!.content
+    const suffix = system.slice(system.indexOf('The reader has shared'))
+    expect(suffix).toBe(
+      [
+        'The reader has shared the text of “Moby-Dick” by Herman Melville below.',
+        'The reader is about 31% through the book.',
+        "The reader is at Chapter Three. Don't reveal anything from later chapters unless they ask.",
+        '',
+        BLOCK.text
+      ].join('\n')
+    )
+    expect(system).toContain('\n\nThe reader has shared')
+  })
+
+  it('history travels between system and the new question', () => {
+    const history = [
+      { role: 'user' as const, content: 'first' },
+      { role: 'assistant' as const, content: 'answer' }
+    ]
+    const { messages } = bookAsk({ history, selection: 'Call me' })
+    expect(messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+    expect(messages[1]!.content).toBe('first')
+    expect(messages[2]!.content).toBe('answer')
+    expect(messages[3]!.content).toContain('Call me')
+    expect(messages[3]!.content).toContain('Question: Who is Ishmael?')
+  })
+
+  it('the spoilers line appears only when the selection extends past the reader', () => {
+    const line =
+      "The reader is at Chapter Three. Don't reveal anything from later chapters unless they ask."
+    expect(bookAsk().messages[0]!.content).toContain(line)
+    const off = bookAsk({ book: { ...BLOCK, extendsPastReader: false } }).messages[0]!.content
+    expect(off).not.toContain("Don't reveal")
+    const noLabel = bookAsk({ book: { ...BLOCK, readerChapterLabel: null } }).messages[0]!.content
+    expect(noLabel).not.toContain("Don't reveal")
+  })
+
+  it('the disclosure names the selection and its size', () => {
+    const egress = describeEgress({ payload: bookAsk().payload, endpoint: 'http://x' })
+    expect(egress).toContain('6 chapters (~182k tokens)')
+    expect(bookAsk().payload.members).toContain('book')
+    expect(bookAsk().payload.members).not.toContain('passage')
+    const whole = bookAsk({ book: { ...BLOCK, whole: true, tokens: 412_000 } })
+    expect(describeEgress({ payload: whole.payload })).toContain('the whole book (~412k tokens)')
+    const one = bookAsk({ book: { ...BLOCK, chapterCount: 1, tokens: 640 } })
+    expect(describeEgress({ payload: one.payload })).toContain('1 chapter (~640 tokens)')
+  })
+
+  it('throws without the book block', () => {
+    expect(() => bookAsk({ book: null })).toThrow("An ask at the book rung needs the book's text.")
+  })
+
+  it('the pointer and passage rungs are unchanged and ignore history', () => {
+    const history = [{ role: 'user' as const, content: 'x' }]
+    const p = ask({ history })
+    expect(p.messages).toHaveLength(2)
+    expect(p.rung).toBe('pointer')
+    expect(p.payload.members).not.toContain('book')
+    const q = ask({ rung: 'passage', sectionText: SECTION, history })
+    expect(q.messages).toHaveLength(2)
   })
 })
