@@ -71,7 +71,7 @@ export async function readBookSections(bookId: string): Promise<BookSectionsResu
     BOOK_SECTIONS_TIMEOUT_MS
   )
   if ('error' in answer) {
-    console.warn(`[book-sections] ${bookId}: ${forLog(answer.error)}`)
+    console.warn(`[book-sections] ${forLog(bookId)}: ${forLog(answer.error)}`)
     return { ok: false, reason: 'no-text' }
   }
 

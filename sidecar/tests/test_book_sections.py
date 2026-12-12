@@ -118,7 +118,8 @@ def test_a_meta_charset_decodes_a_chapter_with_no_xml_declaration(tmp_path):
     with zipfile.ZipFile(path) as z:
         raw = z.read("OEBPS/c1.xhtml")
     assert b"<?xml" not in raw
-    assert pytest.raises(UnicodeDecodeError, raw.decode, "utf-8")
+    with pytest.raises(UnicodeDecodeError):
+        raw.decode("utf-8")
     assert book_sections(str(path))["sections"][0]["text"] == "čaj"
 
 

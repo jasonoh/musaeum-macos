@@ -44,7 +44,7 @@ describe('readBookSections', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-    for (const id of ['b1', 'b2', 'b3', 'b4', 'b5']) db.deleteBook(id)
+    for (const id of ['b1', 'b2', 'b3', 'b4', 'b5', 'b1\nforged']) db.deleteBook(id)
     rmSync(root, { recursive: true, force: true })
   })
 
@@ -115,6 +115,16 @@ describe('readBookSections', () => {
     vi.mocked(sidecar.call).mockResolvedValue({ error: 'this book is DRM-protected' } as never)
     expect(await readBookSections('b1')).toEqual({ ok: false, reason: 'no-text' })
     expect(warn).toHaveBeenCalledWith('[book-sections] b1: this book is DRM-protected')
+  })
+
+  it('a book id with a newline is logged escaped, on one line', async () => {
+    addBook('b1\nforged', ['Book.epub'], ['epub'])
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(sidecar.call).mockResolvedValue({ error: 'this book is DRM-protected' } as never)
+    expect(await readBookSections('b1\nforged')).toEqual({ ok: false, reason: 'no-text' })
+    const line = String(warn.mock.calls[0]?.[0])
+    expect(line).toContain('b1\\nforged')
+    expect(line).not.toContain('\n')
   })
 
   it('a sidecar rejection rejects', async () => {
