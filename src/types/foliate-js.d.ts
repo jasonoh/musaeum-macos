@@ -48,7 +48,16 @@ declare module '@vendor/foliate-js/view.js' {
      * skip (`paginator.js:1056-1059`, `#adjacentIndex`), so "is there a next section" is a
      * question about the linear ones after the current index.
      */
-    sections?: { linear?: string }[]
+    sections?: {
+      linear?: string
+      /**
+       * A detached parse of the section. It does not render it, which is how
+       * Ask reads the whole book without paging the reader through it.
+       */
+      createDocument?(): Promise<Document>
+    }[]
+    /** The spine index an href (fragment or not) lands in, or null. */
+    resolveHref?(href: string): { index: number } | null
   }
 
   /**
