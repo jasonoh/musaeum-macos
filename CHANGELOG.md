@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased]
+
+### Fixed
+
+- **Ask finds prices for undated model names.** A model set as plain `gpt-4o`, or any id OpenRouter also lists with dated versions, now takes OpenRouter's undated row instead of asking you to type its figures; a choice it can't make for sure still asks.
+
 ## [0.17.0] — 2026-12-12
 
 ### Added

@@ -73,15 +73,19 @@ export function parseCatalog(body: unknown): CatalogEntry[] {
 }
 
 /** Lowercase, strip a leading `vendor/`, `.` → `-`, strip a trailing `-YYYYMMDD` / `-YYYY-MM-DD`. */
-export function normalizeModelId(id: string): string {
+/** Lowercase, no `vendor/` prefix, `.` → `-`; a trailing date is kept, so `gpt-4o` and `gpt-4o-2024-08-06` stay apart. */
+export function baseModelId(id: string): string {
   return id
     .toLowerCase()
     .replace(/^[^/]*\//, '')
     .replace(/\./g, '-')
-    .replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
 }
 
-/** `===` on normalized ids, never a prefix: `x-4-5` must not claim `x-4-5-haiku`. */
+export function normalizeModelId(id: string): string {
+  return baseModelId(id).replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
+}
+
+/** Exact, then date-stripped; one hit per stage. `===` on normalized ids, never a prefix: `x-4-5` must not claim `x-4-5-haiku`. */
 export function matchCatalogModel(
   modelId: string,
   entries: CatalogEntry[],
@@ -90,10 +94,15 @@ export function matchCatalogModel(
   if (endpointIsOpenRouter) {
     return { entry: entries.find((e) => e.id === modelId) ?? null, candidates: [] }
   }
-  const want = normalizeModelId(modelId)
-  const hits = entries.filter((e) => normalizeModelId(e.id) === want)
-  if (hits.length === 1) return { entry: hits[0] ?? null, candidates: [] }
-  return { entry: null, candidates: hits.map((e) => e.id) }
+  // Exact first: plain `gpt-4o` is OpenRouter's undated alias row, not a guess among its dated siblings.
+  // The date-stripped stage runs only when the exact one finds nothing, so a tie at the exact stage still refuses.
+  for (const key of [baseModelId, normalizeModelId]) {
+    const want = key(modelId)
+    const hits = entries.filter((e) => key(e.id) === want)
+    if (hits.length === 1) return { entry: hits[0] ?? null, candidates: [] }
+    if (hits.length > 1) return { entry: null, candidates: hits.map((e) => e.id) }
+  }
+  return { entry: null, candidates: [] }
 }
 
 const KEYS: FigureKey[] = ['contextWindow', 'inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
