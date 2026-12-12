@@ -14,6 +14,7 @@ import {
   getBookDeviceIdentities,
   getDb,
   insertBook,
+  putBookDeviceIdentity,
   setConfig,
   updateBook
 } from './db'
@@ -747,6 +748,157 @@ describe('the identity receipt', () => {
       expect.stringContaining('could not record the device identity'),
       expect.anything()
     )
+  })
+})
+
+describe('a Kobo send', () => {
+  const KOBO_ID = 'kobo:KOBOeReader'
+  const KOBO_TITLE = 'The Fixture Codex'
+  const AZW3_ONLY = "This book is only in AZW3, which a Kobo can't read."
+  const NOTHING_READABLE = "This book's folder has no EPUB, MOBI or PDF — nothing a Kobo can read."
+
+  beforeEach(() => {
+    updateBook('a', { title: KOBO_TITLE })
+    vi.mocked(deviceManager.getDevice).mockReturnValue({
+      id: KOBO_ID,
+      kind: 'kobo',
+      name: 'Kobo',
+      mountPath: mount,
+      freeBytes: 4_000_000_000
+    })
+  })
+
+  async function koboTransfer(): Promise<TransferJob> {
+    const { jobId } = sendToDevice('a', KOBO_ID)
+    await vi.waitFor(() => {
+      expect(['done', 'error']).toContain(getTransferProgress(jobId)?.status)
+    })
+    return getTransferProgress(jobId)!
+  }
+
+  const musaeum = (): Promise<string[]> => fs.readdir(join(mount, 'Musaeum')).then((f) => f.sort())
+  const arrived = (name: string): Promise<string> =>
+    fs.readFile(join(mount, 'Musaeum', name), 'utf8')
+  const logged = (): { format: string; error: string | null }[] =>
+    getDb()
+      .prepare('SELECT format_sent AS format, error FROM device_history WHERE book_id = ?')
+      .all('a') as {
+      format: string
+      error: string | null
+    }[]
+
+  it('an EPUB book copies the EPUB into Musaeum/ and converts nothing', async () => {
+    await put(`${STEM}.epub`, 'epub bytes')
+    await putCover()
+
+    const job = await koboTransfer()
+
+    expect(job).toMatchObject({ status: 'done', format: 'epub', progress: 1 })
+    expect(await musaeum()).toEqual([`${KOBO_TITLE}.epub`])
+    expect((await fs.stat(join(mount, 'Musaeum', `${KOBO_TITLE}.epub`))).size).toBe(
+      Buffer.byteLength('epub bytes')
+    )
+    expect(logged()).toEqual([{ format: 'epub', error: null }])
+    expect(sidecar.call).not.toHaveBeenCalled()
+    // The Kindle's cover cache is a `system/` tree; a Kobo send writes none
+    expect(existsSync(join(mount, 'system'))).toBe(false)
+    expect(existsSync(join(mount, 'documents'))).toBe(false)
+  })
+
+  it('EPUB beats MOBI', async () => {
+    await put(`${STEM}.mobi`, 'mobi bytes')
+    await put(`${STEM}.epub`, 'epub bytes')
+
+    const job = await koboTransfer()
+
+    expect(job).toMatchObject({ status: 'done', format: 'epub' })
+    expect(await musaeum()).toEqual([`${KOBO_TITLE}.epub`])
+  })
+
+  it('a MOBI-only book sends the MOBI', async () => {
+    await put(`${STEM}.mobi`, 'mobi bytes')
+
+    const job = await koboTransfer()
+
+    expect(job).toMatchObject({ status: 'done', format: 'mobi' })
+    expect(await arrived(`${KOBO_TITLE}.mobi`)).toBe('mobi bytes')
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  describe('a PDF book', () => {
+    const derived = (): string => join(bookDir, 'derived')
+
+    beforeEach(async () => {
+      updateBook('a', { formats: ['pdf'] })
+      await put(`${STEM}.pdf`, '%PDF-1.4 bytes')
+    })
+
+    it('a PDF-only book sends its reflow as {title}.epub without touching formats', async () => {
+      await fs.mkdir(derived())
+      await fs.writeFile(join(derived(), 'reflow.epub'), 'reflowed epub')
+      vi.mocked(reflow.ensure).mockResolvedValue(PRODUCED)
+
+      const job = await koboTransfer()
+
+      expect(job).toMatchObject({ status: 'done', format: 'epub' })
+      expect(await musaeum()).toEqual([`${KOBO_TITLE}.epub`])
+      expect(await arrived(`${KOBO_TITLE}.epub`)).toBe('reflowed epub')
+      expect(logged()).toEqual([{ format: 'epub', error: null }])
+      expect(sidecar.call).not.toHaveBeenCalled()
+      expect(getBook('a')?.formats).toEqual(['pdf'])
+      expect(librarySync.upsertCatalog).not.toHaveBeenCalled()
+      expect(existsSync(join(bookDir, 'metadata.json'))).toBe(false)
+    })
+
+    it('a PDF the reflow refuses goes as the PDF', async () => {
+      const job = await koboTransfer()
+
+      expect(job).toMatchObject({ status: 'done', format: 'pdf' })
+      expect(await arrived(`${KOBO_TITLE}.pdf`)).toBe('%PDF-1.4 bytes')
+    })
+
+    it('an AZW3 + PDF book takes the PDF branch', async () => {
+      await put(`${STEM}.azw3`, 'azw3 bytes')
+
+      const job = await koboTransfer()
+
+      expect(job).toMatchObject({ status: 'done', format: 'pdf' })
+      expect(await musaeum()).toEqual([`${KOBO_TITLE}.pdf`])
+    })
+  })
+
+  it('an AZW3-only book fails with the Kobo sentence and copies nothing', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+
+    const job = await koboTransfer()
+
+    expect(job).toMatchObject({ status: 'error', error: AZW3_ONLY })
+    expect(await musaeum().catch(() => [])).toEqual([])
+    expect(sidecar.call).not.toHaveBeenCalled()
+  })
+
+  it('a folder with nothing readable fails with the Kobo sentence', async () => {
+    await put('cover_full.jpg', 'not a book')
+
+    const job = await koboTransfer()
+
+    expect(job).toMatchObject({ status: 'error', error: NOTHING_READABLE })
+  })
+
+  it('a MOBI sent to a Kobo records no identity', async () => {
+    await put(`${STEM}.mobi`, mobiFile({ title: KOBO_TITLE, uuid: UUID, cdetype: 'EBOK' }))
+    await putCover()
+    putBookDeviceIdentity('a', UUID, 'backfill')
+    const rows = (): unknown[] =>
+      getDb().prepare('SELECT book_id, uuid, source, recorded_at FROM book_device_identity').all()
+    const before = rows()
+    expect(before).toHaveLength(1)
+
+    const job = await koboTransfer()
+
+    expect(job.status).toBe('done')
+    expect(rows()).toEqual(before)
+    expect(existsSync(join(mount, 'system'))).toBe(false)
   })
 })
 

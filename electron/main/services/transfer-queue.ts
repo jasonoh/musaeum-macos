@@ -3,12 +3,13 @@ import { createWriteStream, promises as fs } from 'fs'
 import { extname, join } from 'path'
 import { Transform } from 'stream'
 import { pipeline } from 'stream/promises'
-import type { BookFormat } from '@shared/book.types'
+import type { Book, BookFormat } from '@shared/book.types'
 import type { TransferJob } from '@shared/device.types'
 import { resolveReflowFile } from './book-bytes'
 import { computeFileSizeBytes } from './book-files'
 import { writeDeviceCover } from './device-covers'
 import * as db from './db'
+import { bookFolderFor } from './device-kind'
 import { getDevice, noteSentFile, refreshDeviceContents } from './device-manager'
 import { broadcast } from './events'
 import * as importer from './importer'
@@ -21,6 +22,12 @@ import * as sidecar from './sidecar'
 
 /** Kindle format preference: azw3 renders best on modern devices. */
 const KINDLE_FORMAT_PREFERENCE: BookFormat[] = ['azw3', 'mobi']
+
+/** A Kobo reads EPUB natively and MOBI as a fallback; AZW3 is Amazon's and is not a Kobo format. */
+const KOBO_FORMAT_PREFERENCE: BookFormat[] = ['epub', 'mobi']
+const KOBO_AZW3_ONLY = "This book is only in AZW3, which a Kobo can't read."
+const KOBO_NOTHING_READABLE =
+  "This book's folder has no EPUB, MOBI or PDF — nothing a Kobo can read."
 
 const jobs = new Map<string, TransferJob>()
 const queue: string[] = []
@@ -87,74 +94,14 @@ async function runTransfer(job: TransferJob): Promise<void> {
     const libraryRoot = nas.getLibraryRoot()!
     const bookDir = join(libraryRoot, book.nasPath)
 
-    // Pick the best cached format, or convert (and cache the result on NAS)
-    let sourceFile: string | null = null
-    let format: BookFormat | null = null
-    for (const candidate of KINDLE_FORMAT_PREFERENCE) {
-      const found = await findFormatFile(bookDir, candidate)
-      if (found) {
-        sourceFile = found
-        format = candidate
-        break
-      }
-    }
-
-    if (!sourceFile) {
-      const epub = await findFormatFile(bookDir, 'epub')
-      if (epub) {
-        format = 'azw3'
-        emit(job, { status: 'converting', format })
-        const target = epub.replace(/\.epub$/i, '.azw3')
-        try {
-          await sidecar.call('convert_format', { input_path: epub, output_path: target }, 300_000)
-        } catch (err) {
-          throw conversionFailure(err)
-        }
-        sourceFile = target
-        const formats = [...new Set([...book.formats, format])]
-        // The converted file is cached on the NAS permanently, so it belongs in
-        // file_size_bytes like any other format the book gains.
-        const fileSizeBytes = (await computeFileSizeBytes(bookDir)) ?? book.fileSizeBytes
-        db.updateBook(book.id, { formats, fileSizeBytes })
-        // …and the **canonical** record has to say so, not just the cache.
-        // `db.updateBook` writes SQLite, which is a disposable local cache:
-        // `metadata.json` is what a catalog rebuild and another machine's
-        // adoption read back, so a format recorded only here is a format those
-        // paths lose. The add-format import path does the same three things
-        // (`importer.ts:580-582`) for the same reason. Re-read the row rather
-        // than reusing `book`: the patch above moved `last_modified`, and the
-        // file would otherwise claim the old one.
-        const updated = db.getBook(book.id)
-        if (!updated) throw new Error(NO_LONGER_IN_LIBRARY)
-        await importer.writeMetadataJson(bookDir, updated)
-        librarySync.upsertCatalog([updated])
-        broadcast('libraryChanged')
-      } else {
-        // PDF-only book. The original is the *last resort*, not the plan: a
-        // Kindle renders a PDF at the page's fixed size, which on a six-inch
-        // screen is barely readable. The reflowed EPUB the reader already makes
-        // (`services/reflow.ts`) is the readable rendering, so it is laid out,
-        // converted by the same writer an EPUB send uses, and that goes out.
-        const pdf = await findFormatFile(bookDir, 'pdf')
-        if (!pdf) {
-          throw new Error(
-            "This book's folder has no EPUB, AZW3, MOBI or PDF — nothing a Kindle can read."
-          )
-        }
-        emit(job, { status: 'converting', format: 'azw3' })
-        const reflowed = await reflowedAzw3(book.id, bookDir)
-        if (reflowed) {
-          sourceFile = reflowed
-          format = 'azw3'
-        } else {
-          sourceFile = pdf
-          format = 'pdf'
-        }
-      }
-    }
+    const kind = device.kind
+    const { sourceFile, format } =
+      kind === 'kobo'
+        ? await chooseKoboSource(book, bookDir, job)
+        : await chooseKindleSource(book, bookDir, job)
 
     emit(job, { status: 'copying', format })
-    const documentsDir = join(device.mountPath, 'documents')
+    const documentsDir = join(device.mountPath, bookFolderFor(kind))
     await fs.mkdir(documentsDir, { recursive: true }).catch((err: unknown) => {
       throw copyFailure(err, device.name, device.mountPath)
     })
@@ -172,43 +119,48 @@ async function runTransfer(job: TransferJob): Promise<void> {
       throw copyFailure(err, device.name, device.mountPath)
     }
 
-    db.logDeviceTransfer(job.bookId, job.deviceId, job.deviceName, format!)
+    db.logDeviceTransfer(job.bookId, job.deviceId, job.deviceName, format)
     // The name it went out under, remembered against the book: the destination
     // filename is built from the title *now*, and once the device holds the file
     // nothing on the device says which book it was once the title moves on.
     noteSentFile(job.deviceId, job.bookId, deviceName)
 
-    // Read the identity inside the file that was copied — once. `sourceFile` is
-    // the file whose bytes were just copied and size-checked, so its EXTH 113 is
-    // the device copy's. It names the cover entry below and is recorded against
-    // the book, because a retitle can never reach the device's copy: the 113 is
-    // the one fact in it that still finds the book after an unplug. A header
-    // that cannot be read yields nothing and fails nothing (invariant 12).
-    const identity = await readEmbeddedIdentity(sourceFile).catch(() => null)
-    try {
-      db.putBookDeviceIdentity(job.bookId, identity?.uuid ?? null, 'sent')
-    } catch (err) {
-      console.warn(`[transfer] could not record the device identity for “${book.title}”:`, err)
-    }
+    // A Kobo has no identity to record and no cover cache to fill: it reads the
+    // EPUB itself, and nothing here may open a file on it or write outside
+    // `Musaeum/`. Both steps are the Kindle's alone.
+    if (kind === 'kindle') {
+      // Read the identity inside the file that was copied — once. `sourceFile` is
+      // the file whose bytes were just copied and size-checked, so its EXTH 113 is
+      // the device copy's. It names the cover entry below and is recorded against
+      // the book, because a retitle can never reach the device's copy: the 113 is
+      // the one fact in it that still finds the book after an unplug. A header
+      // that cannot be read yields nothing and fails nothing (invariant 12).
+      const identity = await readEmbeddedIdentity(sourceFile).catch(() => null)
+      try {
+        db.putBookDeviceIdentity(job.bookId, identity?.uuid ?? null, 'sent')
+      } catch (err) {
+        console.warn(`[transfer] could not record the device identity for “${book.title}”:`, err)
+      }
 
-    // The device's own cover cache, which it no longer fills in for itself. The
-    // entry is named from the identity inside *this* file — not the book, which
-    // carries a different uuid per format — so it is written here, where the
-    // file that was copied is known. Nothing in it can fail the send: the bytes
-    // verified above are what "sent" means, and a missing cover is a cosmetic
-    // device-side cache miss (invariant 12).
-    const cover = await writeDeviceCover({
-      mountPath: device.mountPath,
-      sourceFile,
-      coverPath: book.coverFullPath ? join(bookDir, book.coverFullPath) : null,
-      identity
-    })
-    // A PDF send and a book with no jacket are ordinary: they write no entry and
-    // have nothing to say. A jacket that cannot be turned into one, or a device
-    // that refuses the write, is worth a line — but never an error, because the
-    // book's bytes are on the device either way.
-    if (!cover.ok && cover.reason !== 'identity' && cover.reason !== 'cover') {
-      console.warn(`[transfer] no cover entry for “${book.title}”: ${cover.reason}`)
+      // The device's own cover cache, which it no longer fills in for itself. The
+      // entry is named from the identity inside *this* file — not the book, which
+      // carries a different uuid per format — so it is written here, where the
+      // file that was copied is known. Nothing in it can fail the send: the bytes
+      // verified above are what "sent" means, and a missing cover is a cosmetic
+      // device-side cache miss (invariant 12).
+      const cover = await writeDeviceCover({
+        mountPath: device.mountPath,
+        sourceFile,
+        coverPath: book.coverFullPath ? join(bookDir, book.coverFullPath) : null,
+        identity
+      })
+      // A PDF send and a book with no jacket are ordinary: they write no entry and
+      // have nothing to say. A jacket that cannot be turned into one, or a device
+      // that refuses the write, is worth a line — but never an error, because the
+      // book's bytes are on the device either way.
+      if (!cover.ok && cover.reason !== 'identity' && cover.reason !== 'cover') {
+        console.warn(`[transfer] no cover entry for “${book.title}”: ${cover.reason}`)
+      }
     }
 
     emit(job, { status: 'done', progress: 1 })
@@ -218,6 +170,112 @@ async function runTransfer(job: TransferJob): Promise<void> {
     db.logDeviceTransfer(job.bookId, job.deviceId, job.deviceName, job.format ?? 'unknown', message)
     emit(job, { status: 'error', error: message })
   }
+}
+
+/** A book's chosen file, and the format recorded for the send. */
+interface ChosenSource {
+  sourceFile: string
+  format: BookFormat
+}
+
+/**
+ * The Kobo's choice (K3): the EPUB, else the MOBI, else — for a book with a PDF
+ * — the reflow's EPUB, else the PDF. Nothing is converted and no format is
+ * added to the book; AZW3 is not a Kobo format, but a PDF beside it still wins.
+ */
+async function chooseKoboSource(
+  book: Book,
+  bookDir: string,
+  job: TransferJob
+): Promise<ChosenSource> {
+  for (const candidate of KOBO_FORMAT_PREFERENCE) {
+    const found = await findFormatFile(bookDir, candidate)
+    if (found) return { sourceFile: found, format: candidate }
+  }
+  const pdf = await findFormatFile(bookDir, 'pdf')
+  if (pdf) {
+    emit(job, { status: 'converting', format: 'epub' })
+    const reflowed = await reflowedEpub(book.id)
+    return reflowed ? { sourceFile: reflowed, format: 'epub' } : { sourceFile: pdf, format: 'pdf' }
+  }
+  if (await findFormatFile(bookDir, 'azw3')) {
+    throw new Error(KOBO_AZW3_ONLY)
+  }
+  throw new Error(KOBO_NOTHING_READABLE)
+}
+
+/** The Kindle's choice: azw3, else mobi, else convert the EPUB, else the PDF's reflow or the PDF. */
+async function chooseKindleSource(
+  book: Book,
+  bookDir: string,
+  job: TransferJob
+): Promise<ChosenSource> {
+  // Pick the best cached format, or convert (and cache the result on NAS)
+  let sourceFile: string | null = null
+  let format: BookFormat | null = null
+  for (const candidate of KINDLE_FORMAT_PREFERENCE) {
+    const found = await findFormatFile(bookDir, candidate)
+    if (found) {
+      sourceFile = found
+      format = candidate
+      break
+    }
+  }
+
+  if (!sourceFile) {
+    const epub = await findFormatFile(bookDir, 'epub')
+    if (epub) {
+      format = 'azw3'
+      emit(job, { status: 'converting', format })
+      const target = epub.replace(/\.epub$/i, '.azw3')
+      try {
+        await sidecar.call('convert_format', { input_path: epub, output_path: target }, 300_000)
+      } catch (err) {
+        throw conversionFailure(err)
+      }
+      sourceFile = target
+      const formats = [...new Set([...book.formats, format])]
+      // The converted file is cached on the NAS permanently, so it belongs in
+      // file_size_bytes like any other format the book gains.
+      const fileSizeBytes = (await computeFileSizeBytes(bookDir)) ?? book.fileSizeBytes
+      db.updateBook(book.id, { formats, fileSizeBytes })
+      // …and the **canonical** record has to say so, not just the cache.
+      // `db.updateBook` writes SQLite, which is a disposable local cache:
+      // `metadata.json` is what a catalog rebuild and another machine's
+      // adoption read back, so a format recorded only here is a format those
+      // paths lose. The add-format import path does the same three things
+      // (`importer.ts:580-582`) for the same reason. Re-read the row rather
+      // than reusing `book`: the patch above moved `last_modified`, and the
+      // file would otherwise claim the old one.
+      const updated = db.getBook(book.id)
+      if (!updated) throw new Error(NO_LONGER_IN_LIBRARY)
+      await importer.writeMetadataJson(bookDir, updated)
+      librarySync.upsertCatalog([updated])
+      broadcast('libraryChanged')
+    } else {
+      // PDF-only book. The original is the *last resort*, not the plan: a
+      // Kindle renders a PDF at the page's fixed size, which on a six-inch
+      // screen is barely readable. The reflowed EPUB the reader already makes
+      // (`services/reflow.ts`) is the readable rendering, so it is laid out,
+      // converted by the same writer an EPUB send uses, and that goes out.
+      const pdf = await findFormatFile(bookDir, 'pdf')
+      if (!pdf) {
+        throw new Error(
+          "This book's folder has no EPUB, AZW3, MOBI or PDF — nothing a Kindle can read."
+        )
+      }
+      emit(job, { status: 'converting', format: 'azw3' })
+      const reflowed = await reflowedAzw3(book.id, bookDir)
+      if (reflowed) {
+        sourceFile = reflowed
+        format = 'azw3'
+      } else {
+        sourceFile = pdf
+        format = 'pdf'
+      }
+    }
+  }
+  return { sourceFile: sourceFile!, format: format! }
 }
 
 /**
@@ -240,12 +298,7 @@ async function runTransfer(job: TransferJob): Promise<void> {
  */
 async function reflowedAzw3(bookId: string, bookDir: string): Promise<string | null> {
   try {
-    const result = await reflow.ensure(bookId)
-    if (result.status === 'fallback') {
-      console.warn(`[transfer] sending the original PDF for ${bookId}: ${result.reason}`)
-      return null
-    }
-    const epub = await resolveReflowFile(bookId)
+    const epub = await reflowedEpub(bookId)
     if (!epub) return null
     const target = join(bookDir, 'derived', 'reflow.azw3')
     const [epubStat, azwStat] = await Promise.all([
@@ -256,6 +309,25 @@ async function reflowedAzw3(bookId: string, bookDir: string): Promise<string | n
       await sidecar.call('convert_format', { input_path: epub, output_path: target }, 300_000)
     }
     return target
+  } catch (err) {
+    console.warn(`[transfer] could not reflow ${bookId} for the device; sending the PDF:`, err)
+    return null
+  }
+}
+
+/**
+ * The reflow's EPUB for a PDF-only book, or null when it refuses, the engine is
+ * down or the pass throws (one log line). The file is `derived/reflow.epub`, a
+ * rendering cache that never enters `formats`.
+ */
+async function reflowedEpub(bookId: string): Promise<string | null> {
+  try {
+    const result = await reflow.ensure(bookId)
+    if (result.status === 'fallback') {
+      console.warn(`[transfer] sending the original PDF for ${bookId}: ${result.reason}`)
+      return null
+    }
+    return await resolveReflowFile(bookId)
   } catch (err) {
     console.warn(`[transfer] could not reflow ${bookId} for the device; sending the PDF:`, err)
     return null
