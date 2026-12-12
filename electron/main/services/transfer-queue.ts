@@ -96,13 +96,13 @@ async function runTransfer(job: TransferJob): Promise<void> {
 
     const kind = device.kind
     const { sourceFile, format } =
-      kind === 'kobo'
-        ? await chooseKoboSource(book, bookDir, job)
-        : await chooseKindleSource(book, bookDir, job)
+      kind === 'kindle'
+        ? await chooseKindleSource(book, bookDir, job)
+        : await chooseKoboSource(book, bookDir, job)
 
     emit(job, { status: 'copying', format })
-    const documentsDir = join(device.mountPath, bookFolderFor(kind))
-    await fs.mkdir(documentsDir, { recursive: true }).catch((err: unknown) => {
+    const bookFolder = join(device.mountPath, bookFolderFor(kind))
+    await fs.mkdir(bookFolder, { recursive: true }).catch((err: unknown) => {
       throw copyFailure(err, device.name, device.mountPath)
     })
     // Named from the book's *current* title, not the source file: renaming a
@@ -112,7 +112,7 @@ async function runTransfer(job: TransferJob): Promise<void> {
     // reading "Send to Kindle" forever, even right after a successful send.
     const deviceName = `${sanitizeTitle(book.title)}${extname(sourceFile)}`
     try {
-      await copyWithProgress(sourceFile, join(documentsDir, deviceName), (p) =>
+      await copyWithProgress(sourceFile, join(bookFolder, deviceName), (p) =>
         emit(job, { progress: p })
       )
     } catch (err) {

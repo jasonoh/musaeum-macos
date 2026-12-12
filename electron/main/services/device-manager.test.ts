@@ -230,6 +230,8 @@ async function tracked<T>(run: () => Promise<T>): Promise<T> {
 
 /** Files opened through the stand-in — the device's header reads, and only those. */
 let opens = 0
+/** The (unrehomed) path of each of those opens, so a test can say which volume was read. */
+let openedPaths: string[] = []
 
 /**
  * A real file handle whose `read` and `close` are tracked like the calls around
@@ -300,6 +302,7 @@ function mountVolumesStandIn(): void {
     open: (p: PathLike, flags?: string) =>
       tracked(async () => {
         opens++
+        openedPaths.push(String(p))
         const handle = (await open(rehome(p), flags)) as Awaited<ReturnType<typeof fs.open>>
         return trackingReads(handle)
       }),
@@ -388,6 +391,7 @@ describe('on-device presence', () => {
     mountedVolumes = new Set()
     volumeFreeBytes = new Map()
     opens = 0
+    openedPaths = []
     // `vi.restoreAllMocks` in teardown leaves a bare `vi.fn()` answering
     // `undefined`, which would silently read as "the library is away" for every
     // case after the first — so the answers this suite depends on are set per
@@ -2028,6 +2032,8 @@ describe('on-device presence', () => {
     })
 
     it('a path outside Musaeum/ is refused even when handed in directly', async () => {
+      // `/Volumes` here is rehomed to the temp stand-in by `mountVolumesStandIn`,
+      // so the literal path below never reaches the real device
       await plugKobo()
       const db = join(volumes, 'KOBOeReader', '.kobo', 'KoboReader.sqlite')
       await fs.writeFile(db, 'x')
@@ -2054,6 +2060,11 @@ describe('on-device presence', () => {
         mobiFile({ title: 'The Fixture Codex', uuid: 'abcdefghi' })
       )
       await putOnKobo('The Fixture Almanac.epub')
+      // A MOBI under the Kobo too: the Kindle's pass would read it if the kind guard slipped
+      await putOnKobo(
+        'The Fixture Gazetteer.mobi',
+        mobiFile({ title: 'The Fixture Gazetteer', uuid: 'zyxwvutsr' })
+      )
       const spy = vi.spyOn(events, 'broadcast')
 
       await poll()
@@ -2066,6 +2077,10 @@ describe('on-device presence', () => {
       expect(getOnDeviceBookIds('kindle:Kindle')).toEqual(['a'])
       expect(getOnDeviceBookIds('kobo:KOBOeReader')).toEqual(['b'])
       expect(opens).toBeGreaterThan(0)
+      // Every open was the Kindle's own header read; none reached the Kobo
+      expect(openedPaths.length).toBe(opens)
+      expect(openedPaths.filter((p) => p.startsWith('/Volumes/KOBOeReader/'))).toEqual([])
+      expect(openedPaths.every((p) => p.startsWith('/Volumes/Kindle/'))).toBe(true)
 
       rmSync(join(volumes, 'KOBOeReader'), { recursive: true, force: true })
       await poll()
