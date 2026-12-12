@@ -11,6 +11,7 @@ import {
   ASK_SECTION_TEXT_MAX_CHARS,
   frame,
   healthAi,
+  ASK_TURNS_MAX_CHARS,
   parseAskRequest,
   runAsk,
   type AskEventName,
@@ -160,6 +161,8 @@ function request(overrides: Partial<AskWireRequest> = {}): AskWireRequest {
     fraction: 0.1,
     selection: null,
     question: 'What is the tone of this opening?',
+    book: null,
+    turns: [],
     ...overrides
   }
 }
@@ -189,7 +192,9 @@ describe('parseAskRequest', () => {
         section: { label: null, text: null, offset: null, truncated: false },
         fraction: null,
         selection: null,
-        question: null
+        question: null,
+        book: null,
+        turns: []
       }
     })
   })
@@ -264,6 +269,141 @@ describe('parseAskRequest', () => {
     ['an over-long question', { bookId: 'b1', mode: 'ask', question: 'q'.repeat(10_001) }]
   ])('refuses %s', (_name, body) => {
     expect(parseAskRequest(body)).toEqual({ ok: false })
+  })
+})
+
+describe('the book rung request', () => {
+  const budget = { spent: 0.5, budget: 2, estimated: false, freeSendUsed: true }
+  const book = { chapters: ['c1', 'c2'], budget, approvedBudgetUsd: null }
+  const base = { bookId: 'b1', mode: 'ask', rung: 'book', question: 'q', book }
+  const withBook = (over: object) => ({ ...base, book: { ...book, ...over } })
+
+  it('parses a full book body, with the position defaulting to nothing', () => {
+    const parsed = parseAskRequest({
+      ...base,
+      turns: [{ question: 'a', answer: 'b' }]
+    })
+    expect(parsed.ok && parsed.request).toMatchObject({
+      rung: 'book',
+      book: {
+        chapters: ['c1', 'c2'],
+        budget,
+        approvedBudgetUsd: null,
+        at: { href: null, fraction: null }
+      },
+      turns: [{ question: 'a', answer: 'b' }]
+    })
+  })
+
+  it('carries a given position and a given approved budget', () => {
+    const parsed = parseAskRequest(
+      withBook({ at: { href: 'ch1.xhtml#a', fraction: 0.25 }, approvedBudgetUsd: 10_000 })
+    )
+    expect(parsed.ok && parsed.request.book).toMatchObject({
+      at: { href: 'ch1.xhtml#a', fraction: 0.25 },
+      approvedBudgetUsd: 10_000
+    })
+  })
+
+  it('answers book: null and turns: [] off the book rung', () => {
+    const parsed = parseAskRequest({ bookId: 'b1', mode: 'preview', rung: 'passage', book })
+    expect(parsed.ok && parsed.request).toMatchObject({ book: null, turns: [] })
+  })
+
+  it('parses a book preview with no question', () => {
+    const parsed = parseAskRequest({ bookId: 'b1', mode: 'preview', rung: 'book', book })
+    expect(parsed.ok && parsed.request.question).toBeNull()
+  })
+
+  it('ignores turns on the passage rung, even malformed ones', () => {
+    const parsed = parseAskRequest({
+      bookId: 'b1',
+      mode: 'ask',
+      rung: 'passage',
+      question: 'q',
+      turns: 'nonsense'
+    })
+    expect(parsed.ok && parsed.request.turns).toEqual([])
+  })
+
+  it('holds the passage rung to its section-text cap still', () => {
+    const body = (n: number) => ({
+      bookId: 'b1',
+      mode: 'probe',
+      rung: 'passage',
+      section: { text: 'x'.repeat(n) }
+    })
+    expect(parseAskRequest(body(200_000)).ok).toBe(true)
+    expect(parseAskRequest(body(200_001)).ok).toBe(false)
+  })
+
+  it('holds turns to their cap across questions and answers: at passes, one past is refused', () => {
+    const turns = (n: number) => [
+      { question: 'q'.repeat(n / 2), answer: 'a'.repeat(n / 4) },
+      { question: 'q'.repeat(n / 8), answer: 'a'.repeat(n / 8) }
+    ]
+    expect(ASK_TURNS_MAX_CHARS).toBe(200_000)
+    expect(parseAskRequest({ ...base, turns: turns(ASK_TURNS_MAX_CHARS) }).ok).toBe(true)
+    const over = turns(ASK_TURNS_MAX_CHARS)
+    over[1]!.answer += 'x'
+    expect(parseAskRequest({ ...base, turns: over })).toEqual({ ok: false })
+  })
+
+  it('counts answers toward the turns cap, not just questions', () => {
+    const turns = [{ question: 'q', answer: 'a'.repeat(ASK_TURNS_MAX_CHARS) }]
+    expect(parseAskRequest({ ...base, turns })).toEqual({ ok: false })
+  })
+
+  it.each([
+    ['no book', { ...base, book: undefined }],
+    ['a null book', { ...base, book: null }],
+    ['a non-object book', { ...base, book: 'x' }],
+    ['no budget', withBook({ budget: undefined })],
+    ['a null budget', withBook({ budget: null })],
+    ['a negative spent', withBook({ budget: { ...budget, spent: -0.01 } })],
+    ['a negative budget', withBook({ budget: { ...budget, budget: -1 } })],
+    ['an infinite budget', withBook({ budget: { ...budget, budget: Infinity } })],
+    ['a NaN spent', withBook({ budget: { ...budget, spent: Number.NaN } })],
+    ['a string estimated', withBook({ budget: { ...budget, estimated: 'no' } })],
+    ['no estimated', withBook({ budget: { ...budget, estimated: undefined } })],
+    ['no freeSendUsed', withBook({ budget: { ...budget, freeSendUsed: undefined } })],
+    ['no spent', withBook({ budget: { ...budget, spent: undefined } })],
+    ['no budget amount', withBook({ budget: { ...budget, budget: undefined } })],
+    ['no chapters', withBook({ chapters: undefined })],
+    ['empty chapters', withBook({ chapters: [] })],
+    ['a non-array chapters', withBook({ chapters: 'c1' })],
+    ['a non-string chapter', withBook({ chapters: ['c1', 4] })],
+    // An array has a `length`, so only the type test refuses it, not the length cap.
+    ['a short array as a chapter key', withBook({ chapters: ['c1', ['k']] })],
+    ['a 33-character key', withBook({ chapters: ['k'.repeat(33)] })],
+    ['10,001 chapters', withBook({ chapters: Array.from({ length: 10_001 }, () => 'k') })],
+    ['a negative approved budget', withBook({ approvedBudgetUsd: -1 })],
+    ['a string approved budget', withBook({ approvedBudgetUsd: '1' })],
+    ['an approved budget past 10,000', withBook({ approvedBudgetUsd: 10_001 })],
+    ['a non-object at', withBook({ at: 'x' })],
+    ['a numeric href', withBook({ at: { href: 3, fraction: null } })],
+    ['an over-long href', withBook({ at: { href: 'h'.repeat(2_001), fraction: null } })],
+    ['a fraction above 1', withBook({ at: { href: null, fraction: 1.5 } })],
+    ['a negative at fraction', withBook({ at: { href: null, fraction: -0.1 } })],
+    ['a non-number at fraction', withBook({ at: { href: null, fraction: '0.5' } })],
+    ['probe mode', { ...base, mode: 'probe' }],
+    ['non-array turns', { ...base, turns: 'x' }],
+    ['a turn missing its answer', { ...base, turns: [{ question: 'q' }] }],
+    ['a turn missing its question', { ...base, turns: [{ answer: 'a' }] }],
+    ['a non-object turn', { ...base, turns: ['x'] }],
+    ['a null turn', { ...base, turns: [null] }],
+    ['a non-string answer', { ...base, turns: [{ question: 'q', answer: 2 }] }]
+  ])('refuses %s', (_name, body) => {
+    expect(parseAskRequest(body)).toEqual({ ok: false })
+  })
+
+  it('accepts a zero budget, a zero spent and approvedBudgetUsd 0 or absent', () => {
+    expect(
+      parseAskRequest(
+        withBook({ budget: { ...budget, spent: 0, budget: 0 }, approvedBudgetUsd: 0 })
+      ).ok
+    ).toBe(true)
+    expect(parseAskRequest(withBook({ approvedBudgetUsd: undefined })).ok).toBe(true)
   })
 })
 

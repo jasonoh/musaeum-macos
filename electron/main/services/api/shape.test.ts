@@ -666,7 +666,13 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
     const parsed = parseAskRequest(askExample())
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    expect(keyPaths(parsed.request).sort()).toEqual(askTableMembers())
+    // `book` and `turns` are the book rung's members: a pointer or passage request
+    // parses them as `null` and `[]`, so they are not read from this example. Task 8
+    // documents them and gives the book rung its own example.
+    const readFromExample = keyPaths(parsed.request)
+      .filter((member) => member !== 'book' && member !== 'turns')
+      .sort()
+    expect(readFromExample).toEqual(askTableMembers())
   })
 
   it('carries the ai member on health with the same field list whether or not it is available', () => {

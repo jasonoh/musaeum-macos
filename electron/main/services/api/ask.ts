@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AiStatus } from '@shared/ai.types'
 import { buildAskMessages, describeEgress, type AskRung } from '@ask/ask-context'
+import type { BookBudget } from '@ask/book-budget'
 import { parseProbe, scoreRecall } from '@ask/recall'
 import * as ai from '../ai'
 import {
@@ -43,13 +44,29 @@ const MAX_QUESTION_CHARS = 10_000
 /** `preview` assembles and discloses without calling the model. */
 export type AskWireMode = 'preview' | 'probe' | 'ask'
 
-/** The phone has no book rung; the type keeps `'book'` from reaching the wire. */
-type WireRung = Exclude<AskRung, 'book'>
+/**
+ * The most characters the `turns` of a book-rung request may carry, counted as
+ * the sum of every question's and every answer's length. Past it is a 400.
+ */
+export const ASK_TURNS_MAX_CHARS = 200_000
+
+const MAX_BOOK_CHAPTERS = 10_000
+const MAX_CHAPTER_KEY_CHARS = 32
+const MAX_APPROVED_BUDGET_USD = 10_000
+const MAX_HREF_CHARS = 2_000
+
+/** The book rung's member (R9): the chosen chapter keys, the phone's budget, and its frozen place. */
+export interface AskWireBook {
+  chapters: string[]
+  budget: BookBudget
+  approvedBudgetUsd: number | null
+  at: { href: string | null; fraction: number | null }
+}
 
 export interface AskWireRequest {
   bookId: string
   mode: AskWireMode
-  rung: WireRung
+  rung: AskRung
   section: {
     label: string | null
     /** The section from its start — a prefix, never a window. */
@@ -61,6 +78,10 @@ export interface AskWireRequest {
   fraction: number | null
   selection: string | null
   question: string | null
+  /** Non-null exactly when `rung === 'book'`. */
+  book: AskWireBook | null
+  /** The stretch's earlier exchanges; `[]` off the book rung. */
+  turns: { question: string; answer: string }[]
 }
 
 const BAD: unique symbol = Symbol('bad')
@@ -82,6 +103,55 @@ function numberOrNull(value: unknown, min: number, max: number): number | null |
   return value
 }
 
+function parseBook(value: unknown): AskWireBook | typeof BAD {
+  if (!isRecord(value)) return BAD
+  const { chapters } = value
+  if (!Array.isArray(chapters) || chapters.length === 0 || chapters.length > MAX_BOOK_CHAPTERS) {
+    return BAD
+  }
+  if (!chapters.every((k) => typeof k === 'string' && k.length <= MAX_CHAPTER_KEY_CHARS)) {
+    return BAD
+  }
+
+  // No default: a missing budget would re-arm the free send.
+  const raw = value.budget
+  if (!isRecord(raw)) return BAD
+  const { spent, budget, estimated, freeSendUsed } = raw
+  if (typeof spent !== 'number' || !Number.isFinite(spent) || spent < 0) return BAD
+  if (typeof budget !== 'number' || !Number.isFinite(budget) || budget < 0) return BAD
+  if (typeof estimated !== 'boolean' || typeof freeSendUsed !== 'boolean') return BAD
+
+  const approvedBudgetUsd = numberOrNull(value.approvedBudgetUsd, 0, MAX_APPROVED_BUDGET_USD)
+  if (approvedBudgetUsd === BAD) return BAD
+
+  const rawAt = value.at === undefined || value.at === null ? {} : value.at
+  if (!isRecord(rawAt)) return BAD
+  const href = textOrNull(rawAt.href, MAX_HREF_CHARS)
+  const atFraction = numberOrNull(rawAt.fraction, 0, 1)
+  if (href === BAD || atFraction === BAD) return BAD
+
+  return {
+    chapters: chapters as string[],
+    budget: { spent, budget, estimated, freeSendUsed },
+    approvedBudgetUsd,
+    at: { href, fraction: atFraction }
+  }
+}
+
+function parseTurns(value: unknown): AskWireRequest['turns'] | typeof BAD {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) return BAD
+  let chars = 0
+  const turns: AskWireRequest['turns'] = []
+  for (const t of value) {
+    if (!isRecord(t) || typeof t.question !== 'string' || typeof t.answer !== 'string') return BAD
+    chars += t.question.length + t.answer.length
+    if (chars > ASK_TURNS_MAX_CHARS) return BAD
+    turns.push({ question: t.question, answer: t.answer })
+  }
+  return turns
+}
+
 /**
  * Validate a request body. **Never throws** (invariant 12): a body this route
  * cannot make sense of is `{ ok: false }`, which the socket answers 400 — and
@@ -101,7 +171,8 @@ export function parseAskRequest(
   if (mode !== 'preview' && mode !== 'probe' && mode !== 'ask') return bad
 
   const rung = body.rung === undefined || body.rung === null ? 'pointer' : body.rung
-  if (rung !== 'pointer' && rung !== 'passage') return bad
+  if (rung !== 'pointer' && rung !== 'passage' && rung !== 'book') return bad
+  if (rung === 'book' && mode === 'probe') return bad
 
   const rawSection = body.section === undefined || body.section === null ? {} : body.section
   if (!isRecord(rawSection)) return bad
@@ -119,6 +190,17 @@ export function parseAskRequest(
 
   if (mode === 'ask' && !question?.trim()) return bad
 
+  // `book` and `turns` exist on the book rung only; off it they are ignored.
+  let book: AskWireBook | null = null
+  let turns: AskWireRequest['turns'] = []
+  if (rung === 'book') {
+    const parsedBook = parseBook(body.book)
+    const parsedTurns = parseTurns(body.turns)
+    if (parsedBook === BAD || parsedTurns === BAD) return bad
+    book = parsedBook
+    turns = parsedTurns
+  }
+
   return {
     ok: true,
     request: {
@@ -128,7 +210,9 @@ export function parseAskRequest(
       section: { label, text, offset, truncated },
       fraction,
       selection,
-      question
+      question,
+      book,
+      turns
     }
   }
 }
