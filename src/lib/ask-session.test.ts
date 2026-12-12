@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelFigures } from '@shared/ai-figures.types'
-import { suggestBudgetUsd } from '@ask/book-cost'
+import { DEFAULT_THRESHOLD_USD, suggestBudgetUsd } from '@ask/book-cost'
 import {
   appendProbeDelta,
   approveBudget,
@@ -330,17 +330,35 @@ describe('the book budget', () => {
   })
 
   it('sends a cheap first send free, and never a second free one (AC16)', () => {
-    // suggestBudgetUsd rounds up to $0.25, so the free send only exists at a threshold of $0.25 or more.
-    const cheap = { promptTokens: 1000, selectionTokens: 900, thresholdUsd: 0.25 }
+    const cheap = {
+      figures: figures({ outputPerMTok: 1 }),
+      promptTokens: 1000,
+      selectionTokens: 900,
+      thresholdUsd: DEFAULT_THRESHOLD_USD
+    }
     expect(gate(cheap)).toEqual({ kind: 'send' })
-    const armed = armFreeSend(EMPTY_BOOK_BUDGET, 0.25)
-    expect(armed).toEqual({ spent: 0, budget: 0.25, estimated: false, freeSendUsed: true })
+    const armed = armFreeSend(EMPTY_BOOK_BUDGET, DEFAULT_THRESHOLD_USD)
+    expect(armed).toEqual({ spent: 0, budget: 0.1, estimated: false, freeSendUsed: true })
     // A second stretch's first send costing more than threshold - spent asks.
-    expect(gate({ ...cheap, budget: { ...armed, spent: 0.24 } }).kind).toBe('approve')
+    expect(gate({ ...cheap, budget: { ...armed, spent: 0.098 } }).kind).toBe('approve')
     // A used free send with no budget never re-arms.
     expect(gate({ ...cheap, budget: { ...EMPTY_BOOK_BUDGET, freeSendUsed: true } }).kind).toBe(
       'approve'
     )
+  })
+
+  it('compares the unrounded estimate to the threshold: exactly $0.10 sends, just over asks', () => {
+    // Free output and a fully-cached selection: first = P / 1e6, follow-up = 0, so the estimate is P / 1e6.
+    const free = figures({ inputPerMTok: 1, outputPerMTok: 0, cachedInputPerMTok: 0 })
+    const at = (p: number) =>
+      gate({
+        figures: free,
+        promptTokens: p,
+        selectionTokens: p,
+        thresholdUsd: DEFAULT_THRESHOLD_USD
+      })
+    expect(at(100_000)).toEqual({ kind: 'send' })
+    expect(at(100_001).kind).toBe('approve')
   })
 
   it('asks again past the budget with budget plus the follow-up increment', () => {

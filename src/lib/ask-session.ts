@@ -24,6 +24,7 @@ import type { AskDoneReason, AiUsage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import {
   canPrice,
+  FOLLOW_UPS_IN_BUDGET,
   firstSendUsd,
   fitsContext,
   followUpUsd,
@@ -355,13 +356,15 @@ export function gateBookSend(input: {
   const next = input.isFirstOfStretch ? first : perFollowUp
 
   if (budget.budget === 0 && !budget.freeSendUsed) {
-    const suggested = suggestBudgetUsd(next, perFollowUp)
-    if (suggested <= thresholdUsd) return { kind: 'send' }
+    // Unrounded on purpose: the suggested budget rounds up to $0.25, so against the $0.10
+    // default every non-zero cost would exceed the threshold and "ask only above $0.10" could never happen.
+    const estimate = next + FOLLOW_UPS_IN_BUDGET * perFollowUp
+    if (estimate <= thresholdUsd) return { kind: 'send' }
     return {
       kind: 'approve',
       firstUsd: next,
       perFollowUpUsd: perFollowUp,
-      suggestedBudget: suggested
+      suggestedBudget: suggestBudgetUsd(next, perFollowUp)
     }
   }
   if (budget.spent + next <= budget.budget) return { kind: 'send' }
