@@ -107,6 +107,24 @@ export function matchBookPath(pathname: string): BookPath | null {
   return id ? { id, resource } : null
 }
 
+/**
+ * `/api/books/{id}/ask/chapters` — the phone book rung's chapter list. The
+ * decoded id, else null.
+ *
+ * **A second matcher rather than a fifth `BookResource`**, for the reason the
+ * shelf position matcher is one: `matchBookPath` refuses a path with extra
+ * segments, and that refusal is what keeps `…/file/junk` a uniform 404. Exactly
+ * `{id}`, `ask`, `chapters` — nothing before, between or after. The method is
+ * the router's business (D11).
+ */
+export function matchBookChaptersPath(pathname: string): string | null {
+  if (!pathname.startsWith(BOOKS_PREFIX)) return null
+
+  const [segment, ask, chapters, ...rest] = pathname.slice(BOOKS_PREFIX.length).split('/')
+  if (!segment || rest.length || ask !== 'ask' || chapters !== 'chapters') return null
+  return decodeSegment(segment) || null
+}
+
 /** Only `/api/shelves/`-prefixed paths reach the membership matcher below. */
 export const SHELVES_PREFIX = '/api/shelves/'
 
