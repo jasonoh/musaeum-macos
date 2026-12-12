@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased]
+
+### Added
+
+- **You can send a book's own text to Ask.** The reader's Ask panel has a new **Send chapters…** button, for a book the model doesn't know, such as one published after it was trained. Choose any of the book's chapters, up to the whole book; it starts with everything up to where you are reading. Before anything is sent you see how many tokens the chapters come to, what the first question and each follow-up will cost, and where the price comes from, and a selection too large for the model is refused rather than cut short. Above a threshold, $0.10 unless you change it in Settings → AI, you approve a budget for the conversation first, and the panel shows what has been spent against it. Under the threshold, the first question just goes. If the chapters run past where you are, the model is asked not to reveal anything later unless you ask. Settings → AI now shows the selected model's context window and prices, with **Fetch prices** to look them up and **Edit** to enter your own.
+
 ## [0.16.0] — 2026-12-12
 
 ### Changed
