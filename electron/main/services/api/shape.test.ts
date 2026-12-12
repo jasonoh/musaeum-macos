@@ -6,6 +6,7 @@ import type { Book } from '@shared/book.types'
 import { makeBook } from '../../../../test/helpers/book'
 import { BOOK_CONTENT_TYPES } from '../book-bytes'
 import { parseAskRequest } from './ask'
+import { chaptersPayload } from './chapters'
 import {
   API_ERRORS,
   API_VERSION,
@@ -138,6 +139,9 @@ const AI: HealthAi = {
   model: 'llama3.2'
 }
 
+/** A fixed clock for the chapters golden; the catalog fetch is stamped at the same instant, so `fetched today` holds in every timezone. */
+const NOW_MS = Date.parse('2026-12-12T12:00:00Z')
+
 /** The payloads the document must describe. Built by the shaper, never by hand. */
 const PAYLOADS: Record<string, unknown> = {
   health: healthPayload({ version: APP_VERSION, books: 7100, online: true, ai: AI }),
@@ -200,6 +204,41 @@ const PAYLOADS: Record<string, unknown> = {
   'ask-error': askErrorPayload(
     'Nothing is listening at http://localhost:11434/v1 — is your local model server running?'
   ),
+  // The phone book rung's chapter list (slice 3a). A fixed three-document book
+  // with a two-entry TOC (so `Front matter` is in the golden) and the figures
+  // the OpenRouter catalog would give a hosted model, on a fixed clock.
+  'ask-chapters': chaptersPayload({
+    sections: {
+      sections: [
+        { href: 'OEBPS/cover.xhtml', text: 'Moby-Dick; or, The Whale. Herman Melville.' },
+        {
+          href: 'OEBPS/ch01.xhtml',
+          text: 'Call me Ishmael. Some years ago, never mind how long precisely.'
+        },
+        { href: 'OEBPS/ch02.xhtml', text: 'I stuffed a shirt or two into my old carpet-bag.' }
+      ],
+      toc: [
+        { label: 'Loomings', href: 'OEBPS/ch01.xhtml#loomings', depth: 0 },
+        { label: 'The Carpet-Bag', href: 'OEBPS/ch02.xhtml', depth: 0 }
+      ]
+    },
+    model: 'openai/gpt-4o',
+    figures: {
+      contextWindow: 128000,
+      inputPerMTok: 2.5,
+      outputPerMTok: 10,
+      cachedInputPerMTok: 1.25,
+      source: 'catalog',
+      catalogFetchedAt: NOW_MS,
+      candidates: [],
+      localHint: null,
+      overridden: [],
+      catalogFailed: false
+    },
+    isLocal: false,
+    thresholdUsd: 0.5,
+    now: NOW_MS
+  }),
   error: errorPayload('notFound')
 }
 
@@ -280,7 +319,8 @@ describe('the contract document and the goldens (AC19)', () => {
       '/api/books/{id}',
       '/api/books/{id}/cover',
       '/api/books/{id}/file',
-      '/api/books/{id}/reading'
+      '/api/books/{id}/reading',
+      '/api/books/{id}/ask/chapters'
     ]) {
       expect(DOC).toContain(path)
     }
@@ -329,6 +369,20 @@ describe('the contract document and the goldens (AC19)', () => {
     // has to say it, which is what this asserts.
     expect(DOC).toMatch(/HEAD/)
     expect(DOC).toMatch(/GET-only/)
+  })
+})
+
+describe('the chapters route in the document (phone book 3a)', () => {
+  it('has its own section, says GET-only, and says what a 404 no text is', () => {
+    const section =
+      DOC.split(/^### `GET \/api\/books\/\{id\}\/ask\/chapters`$/m)[1]?.split(/^#{1,3} /m)[0] ?? ''
+    expect(section).not.toBe('')
+    expect(section).toContain('payload=ask-chapters')
+    expect(section).toContain(`"error": "${API_ERRORS.noText}"`)
+    expect(DOC).toMatch(/`GET \/api\/books\/\{id\}\/ask\/chapters` is \*\*GET-only\*\*/)
+    const row =
+      DOC.split('\n').find((l) => l.includes(`\`${API_ERRORS.noText}\``) && /^\| 404/.test(l)) ?? ''
+    expect(row).not.toBe('')
   })
 })
 

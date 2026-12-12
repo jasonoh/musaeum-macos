@@ -4,7 +4,7 @@
  * "OpenRouter's listed price", never a claim to know the vendor's own).
  */
 import type { FigureKey, ModelFigures } from '@shared/ai-figures.types'
-import { costsNothing } from '@ask/book-cost'
+import { costsNothing } from './book-cost'
 
 const FIELD_NAMES: Record<FigureKey, string> = {
   contextWindow: 'context window',

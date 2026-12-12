@@ -63,6 +63,14 @@ export const API_ERRORS = {
   busy: 'busy',
   /** 503 — the share is not mounted, so there are no bytes to serve. */
   offline: 'library offline',
+  /**
+   * 404 — `GET /api/books/{id}/ask/chapters` only: the book exists but has no
+   * text to list (a PDF with no produced reflow, or a file the sidecar cannot
+   * read). A *reason* where `notFound` is deliberately reasonless, because the
+   * phone shows the reader a different sentence for "this book cannot be asked
+   * about" than for "this book is gone".
+   */
+  noText: 'no text',
   /** 416 — a range this file cannot satisfy. */
   rangeNotSatisfiable: 'range not satisfiable',
   /** 422 — the reflow pass refused this book; the body also carries `reason`. */

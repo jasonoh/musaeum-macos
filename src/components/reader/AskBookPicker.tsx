@@ -12,7 +12,7 @@ import {
 import { canPrice, costsNothing, DEFAULT_THRESHOLD_USD, estimateTokens } from '@ask/book-cost'
 import { bookCostLine, tokensShort, usd } from '@/lib/ask-book'
 import { measureBook, sectionIndexOf } from '@/lib/book-text'
-import { isLocalFigures } from '@/lib/figures-text'
+import { isLocalFigures } from '@ask/figures-text'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useReaderStore } from '@/stores/reader.store'
 import { ModalBackdrop } from '@/components/shared/Backdrop'

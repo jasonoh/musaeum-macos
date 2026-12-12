@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FigureKey, ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import { costsNothing } from '@ask/book-cost'
-import { describeFigureSource, isLocalFigures } from '@/lib/figures-text'
+import { describeFigureSource, isLocalFigures } from '@ask/figures-text'
 import { SpinnerIcon } from '@/components/shared/icons'
 
 /**

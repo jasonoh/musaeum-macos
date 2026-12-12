@@ -1,6 +1,6 @@
 # The Musaeum REST API — the client contract
 
-**Version 1** (`apiVersion` in the health payload; a payload change bumps it). **Status:** the read surface, the one write, and the upload — slices 1b, 1c and 2 of the iOS companion workstream (`docs/superpowers/specs/2026-09-22-ios-companion-design.md`; `docs/superpowers/specs/2026-09-23-phone-upload-design.md` for `POST /api/books`). **The shelf surface** — `GET /api/shelves`, the `shelf` scope on the library and its facets, the `shelves` member on every book payload, and the membership writes — landed 2026-09-28 as slice 5 of the bookshelves workstream (`docs/superpowers/specs/2026-09-27-bookshelves-design.md`). The client lives in its own repository — `jasonoh/musaeum-ios`, locally `../musaeum-ios` — and is written against this document without restating it: it extracts its test fixtures from the `json payload=` blocks below by script (`scripts/vendor-contract-fixtures.sh` there), so a field this document does not name and the wire does not carry fails its suite. **The reflow surface** — the `reflow` member on every book payload and `GET /api/books/{id}/file?format=reflow` — landed 2026-10-09 as slice 4 of the PDF-reflow workstream (`docs/superpowers/specs/2026-10-07-pdf-reflow-reader-design.md`); it is additive and does not bump `apiVersion`, as `shelves` did not. **The ask surface** — `POST /api/ai/ask` and the `ai` member on the health payload — landed 2026-10-13–2026-10-14 as slices 1–2 of the phone-ask workstream (`docs/superpowers/specs/2026-10-13-phone-ask-design.md`); it is additive and does not bump `apiVersion` either.
+**Version 1** (`apiVersion` in the health payload; a payload change bumps it). **Status:** the read surface, the one write, and the upload — slices 1b, 1c and 2 of the iOS companion workstream (`docs/superpowers/specs/2026-09-22-ios-companion-design.md`; `docs/superpowers/specs/2026-09-23-phone-upload-design.md` for `POST /api/books`). **The shelf surface** — `GET /api/shelves`, the `shelf` scope on the library and its facets, the `shelves` member on every book payload, and the membership writes — landed 2026-09-28 as slice 5 of the bookshelves workstream (`docs/superpowers/specs/2026-09-27-bookshelves-design.md`). The client lives in its own repository — `jasonoh/musaeum-ios`, locally `../musaeum-ios` — and is written against this document without restating it: it extracts its test fixtures from the `json payload=` blocks below by script (`scripts/vendor-contract-fixtures.sh` there), so a field this document does not name and the wire does not carry fails its suite. **The reflow surface** — the `reflow` member on every book payload and `GET /api/books/{id}/file?format=reflow` — landed 2026-10-09 as slice 4 of the PDF-reflow workstream (`docs/superpowers/specs/2026-10-07-pdf-reflow-reader-design.md`); it is additive and does not bump `apiVersion`, as `shelves` did not. **The ask surface** — `POST /api/ai/ask` and the `ai` member on the health payload — landed 2026-10-13–2026-10-14 as slices 1–2 of the phone-ask workstream (`docs/superpowers/specs/2026-10-13-phone-ask-design.md`); it is additive and does not bump `apiVersion` either. **The chapters route** — `GET /api/books/{id}/ask/chapters` — landed 2026-12-12 as slice 3a of the phone book rung (`docs/superpowers/specs/2026-12-12-phone-ask-book-design.md`); it is additive and does not bump `apiVersion` either.
 
 This file, the golden payloads in `electron/main/services/api/shape.test.ts` and `scripts/api-smoke.sh` are the contract, and they are each other's decider: the goldens are parsed from the `json payload=…` blocks below and compared field for field with what the server builds, so a field added to one and not the other fails the suite (AC19). A contract change is a change to all three in one slice — a field the document does not name, or names and the wire does not carry, is the drift this pair exists to catch.
 
@@ -36,27 +36,30 @@ The two byte routes are **GET-only**: `/api/books/{id}/cover` and `/api/books/{i
 
 `POST /api/ai/ask` is **POST-only**, takes a JSON body and streams its answer; it answers 404 to every other method.
 
+`GET /api/books/{id}/ask/chapters` is **GET-only**: a `HEAD` would read the whole book to learn a length, so it answers 404, as does every other method.
+
 Every other method, and every path that is not one of the routes below, answers **404 with `{"error":"not found"}`** — uniformly, and without telling a client whether a _known_ path was behind the wrong method.
 
 ## Routes
 
 Base URL: `http://<tailnet-address>:<port>`. Every response is JSON except the two byte routes, the upload's body and the ask route's event stream, and every response carries `cache-control: no-store`.
 
-| Route                                           | Answers                                                                     | Statuses                               |
-| ----------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- |
-| `GET /api/health`                               | the connect check: contract version, app version, book count, library state | 200, 401, 500                          |
-| `GET /api/library`                              | one page of the library, or of a search                                     | 200, 400, 401, 500                     |
-| `GET /api/library/facets`                       | the filter counts                                                           | 200, 401, 500                          |
-| `GET /api/shelves`                              | the shelves, alphabetically                                                 | 200, 401, 500                          |
-| `PUT /api/shelves/{id}/books/{bookId}`          | the book, after adding it to the shelf                                      | 200, 401, 404, 500, 503                |
-| `DELETE /api/shelves/{id}/books/{bookId}`       | the book, after removing it                                                 | 200, 401, 404, 500, 503                |
-| `PUT /api/shelves/{id}/books/{bookId}/position` | the book, after moving it to the top or bottom of a queue                   | 200, 400, 401, 404, 500, 503           |
-| `GET /api/books/{id}`                           | one book                                                                    | 200, 401, 404, 500                     |
-| `GET /api/books/{id}/cover?size=thumb\|full`    | `image/jpeg`                                                                | 200, 206, 400, 401, 404, 416, 500, 503 |
-| `GET /api/books/{id}/file?format=epub`          | the book's bytes                                                            | 200, 206, 400, 401, 404, 416, 500, 503 |
-| `PUT /api/books/{id}/reading`                   | the book, after writing the reported fraction                               | 200, 400, 401, 404, 500                |
-| `POST /api/books?format=epub&filename=…`        | the book it imported, and the collision it found                            | 201, 400, 401, 404, 413, 500, 503      |
-| `POST /api/ai/ask`                              | asked about the book being read, answered as an event stream                | 200, 400, 401, 404, 500, 503           |
+| Route                                           | Answers                                                                                 | Statuses                               |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
+| `GET /api/health`                               | the connect check: contract version, app version, book count, library state             | 200, 401, 500                          |
+| `GET /api/library`                              | one page of the library, or of a search                                                 | 200, 400, 401, 500                     |
+| `GET /api/library/facets`                       | the filter counts                                                                       | 200, 401, 500                          |
+| `GET /api/shelves`                              | the shelves, alphabetically                                                             | 200, 401, 500                          |
+| `PUT /api/shelves/{id}/books/{bookId}`          | the book, after adding it to the shelf                                                  | 200, 401, 404, 500, 503                |
+| `DELETE /api/shelves/{id}/books/{bookId}`       | the book, after removing it                                                             | 200, 401, 404, 500, 503                |
+| `PUT /api/shelves/{id}/books/{bookId}/position` | the book, after moving it to the top or bottom of a queue                               | 200, 400, 401, 404, 500, 503           |
+| `GET /api/books/{id}`                           | one book                                                                                | 200, 401, 404, 500                     |
+| `GET /api/books/{id}/cover?size=thumb\|full`    | `image/jpeg`                                                                            | 200, 206, 400, 401, 404, 416, 500, 503 |
+| `GET /api/books/{id}/file?format=epub`          | the book's bytes                                                                        | 200, 206, 400, 401, 404, 416, 500, 503 |
+| `PUT /api/books/{id}/reading`                   | the book, after writing the reported fraction                                           | 200, 400, 401, 404, 500                |
+| `POST /api/books?format=epub&filename=…`        | the book it imported, and the collision it found                                        | 201, 400, 401, 404, 413, 500, 503      |
+| `POST /api/ai/ask`                              | asked about the book being read, answered as an event stream                            | 200, 400, 401, 404, 500, 503           |
+| `GET /api/books/{id}/ask/chapters`              | the book's chapters with their size, and the model's figures, for the phone's book rung | 200, 401, 404, 500, 503                |
 
 ### `GET /api/health`
 
@@ -393,13 +396,13 @@ The book's bytes. `format` is required and is one of `epub`, `mobi`, `azw3`, `pd
 
 The media type follows the format:
 
-| Format | `Content-Type`                   |
-| ------ | -------------------------------- |
-| `epub` | `application/epub+zip`           |
-| `mobi` | `application/x-mobipocket-ebook` |
-| `azw3` | `application/vnd.amazon.ebook`   |
-| `pdf`  | `application/pdf`                |
-| `reflow` | `application/epub+zip`         |
+| Format   | `Content-Type`                   |
+| -------- | -------------------------------- |
+| `epub`   | `application/epub+zip`           |
+| `mobi`   | `application/x-mobipocket-ebook` |
+| `azw3`   | `application/vnd.amazon.ebook`   |
+| `pdf`    | `application/pdf`                |
+| `reflow` | `application/epub+zip`           |
 
 | Answer  | When                                                                                                                                                                                                   |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -423,6 +426,68 @@ The book's PDF laid out as an EPUB (`{book}/derived/reflow.epub`, produced by th
 | **503** | The share is not mounted (`Retry-After: 5`), or the byte budget is spent (`Retry-After: 1`) — a 202 holds no byte slot.                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 A pass can take minutes (a 535-page book measured 176 s); the client keeps polling. Hanging up does not cancel it. The Mac lays out at most two books at once, so a 202 can also carry `phase: "queued"`, with `0`/`0`, while this book waits for another book's pass to finish; the polling is the same.
+
+### `GET /api/books/{id}/ask/chapters`
+
+The book's chapters and what each would cost to send, with the Mac's model and figures, so the phone's book rung can offer a picker and price a selection before it asks. **JSON, GET-only.** It answers from what the Mac already holds: **it never fetches the model catalog** — `figures` and `priceSource` are the cached ones, and the route reports the Mac's cached figures; they refresh when the Mac's own Ask panel or Settings → AI fetches the catalog.
+
+It reads the book's **EPUB**, else the PDF's **produced reflow** (`derived/reflow.epub`). **It never starts a reflow:** a PDF-only book whose reflow has not been made answers `404 no text` rather than waiting minutes on a layout pass, and nothing is written to the book's folder.
+
+```json payload=ask-chapters
+{
+  "chapters": [
+    {
+      "key": "s0",
+      "label": "Front matter",
+      "href": "OEBPS/cover.xhtml",
+      "tokens": 15
+    },
+    {
+      "key": "s1",
+      "label": "Loomings",
+      "href": "OEBPS/ch01.xhtml",
+      "tokens": 19
+    },
+    {
+      "key": "s2",
+      "label": "The Carpet-Bag",
+      "href": "OEBPS/ch02.xhtml",
+      "tokens": 17
+    }
+  ],
+  "model": "openai/gpt-4o",
+  "figures": {
+    "contextWindow": 128000,
+    "inputPerMTok": 2.5,
+    "outputPerMTok": 10,
+    "cachedInputPerMTok": 1.25
+  },
+  "priceSource": "OpenRouter's listed price, fetched today",
+  "isLocal": false,
+  "thresholdUsd": 0.5
+}
+```
+
+| Member              | Type           | Meaning                                                                                                                                                                                                           |
+| ------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chapters`          | array          | One row per top-level contents entry, in reading order and non-overlapping; sections before the first entry are one `Front matter` row, and a book with no usable contents gets one `Section N` row per document. |
+| `chapters[].key`    | string         | Stable for a book: `s` and the index of the row's first document.                                                                                                                                                 |
+| `chapters[].label`  | string         | The contents entry's own label.                                                                                                                                                                                   |
+| `chapters[].href`   | string         | The row's first document, as a path inside the EPUB, with no `#fragment`.                                                                                                                                         |
+| `chapters[].tokens` | number         | An **estimate** of the row's size in tokens, over the text a selection would send (heading included). It can differ a few percent from the Mac reader's own count for the same selection.                         |
+| `model`             | string or null | The configured model, or `null` when there is none.                                                                                                                                                               |
+| `figures`           | object or null | `contextWindow` (tokens) and `inputPerMTok`, `outputPerMTok`, `cachedInputPerMTok` (dollars per million tokens), each a number or `null`. `null` as a whole when there is no model or no figures for it.          |
+| `priceSource`       | string or null | One sentence saying where the figures came from; `null` exactly when `figures` is. A local endpoint's `contextWindow` is `null` unless one was typed in Settings.                                                 |
+| `isLocal`           | boolean        | Whether the model's endpoint is on the Mac itself (loopback), so nothing leaves the machine.                                                                                                                      |
+| `thresholdUsd`      | number         | The Mac's confirm-above cost, in dollars, for sending a book.                                                                                                                                                     |
+
+| Answer  | When                                                                                                                                                                   |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **200** | The payload above — with `model`, `figures` and `priceSource` all `null` when no model is configured.                                                                  |
+| **401** | No credential, or the wrong one.                                                                                                                                       |
+| **404** | An unknown book (`{"error": "not found"}`); or a book with no text to list (`{"error": "no text"}`): a PDF with no produced reflow, or a file the sidecar cannot read. |
+| **500** | The sidecar failed to read the file.                                                                                                                                   |
+| **503** | The share is not mounted. Carries `Retry-After: 5`.                                                                                                                    |
 
 ### `PUT /api/books/{id}/reading`
 
@@ -748,6 +813,7 @@ Every refusal is JSON with one member:
 | 400    | `bad request`           | The request this route received cannot be made sense of: a malformed `limit`/`offset`/`minRating`, an unknown `sort`/`dir`, an unknown `formats`/`readStatus` value, an empty `shelf`, a `sort=shelf_added` or `sort=shelf_position` with no `shelf` to order by, no `format`, a `size` that is neither `thumb` nor `full`, or a progress report whose body this route cannot read; or, on the place route, a body that is not `{"to":"top"}` or `{"to":"bottom"}`, or a shelf that is not a queue; or, on the upload, no `format`, a `format` this API does not store, no `filename`, a `filename` with no usable stem, an empty body, or a body that stopped arriving |
 | 401    | `unauthorized`          | No credential, or the wrong one. Carries `WWW-Authenticate: Bearer`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 404    | `not found`             | An unknown path, a known path behind a method it does not answer (including any method but `POST` on `/api/books`, any method but `PUT` or `DELETE` on `/api/shelves/{id}/books/{bookId}`, and any method but `PUT` on `…/books/{bookId}/position`), an unknown shelf, an unknown book (including an unknown book id on the reading route), a book that is not on the queue a place move names, an unknown format, a format the book does not hold, a cover the book does not have, or a file that is gone.                                                                                                                                                             |
+| 404    | `no text`               | `GET /api/books/{id}/ask/chapters` only: the book exists but has no text to list — a PDF whose reflow has not been produced (the route never starts one), or a file the sidecar cannot read. The one 404 that carries a reason; every other is the uniform `not found`.                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 413    | `content too large`     | An upload's body past the 1 GiB it may carry. Answered **at the breach, while the client is still sending**, and the client must read the response rather than assume a reset — see `POST /api/books`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 416    | `range not satisfiable` | A `Range` this file cannot satisfy — including a malformed one. Carries `Content-Range: bytes */<length>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 422    | `cannot reflow`         | The PDF could not be laid out as an EPUB (`format=reflow`). The only refusal with a second member, `reason` — one sentence saying why. Only a pipeline refusal is remembered for 60 s; a pass that could not run is a 500, not this.                                                                                                                                                                                                                                                                                                                                                                                                                                    |

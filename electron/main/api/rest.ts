@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import * as ai from '../services/ai'
 import { ASK_BODY_MAX_BYTES, frame, healthAi, parseAskRequest, runAsk } from '../services/api/ask'
 import { checkBearer, logRejectedAttempt } from '../services/api/auth'
+import { chaptersPayload } from '../services/api/chapters'
 import { forLog } from '../services/api/log-safe'
 import { resolveBindAddress, type InterfaceMap } from '../services/api/bind'
 import { parsePositionBody } from '../services/api/position'
@@ -15,6 +16,7 @@ import { applyReadingReport, parseReadingReport } from '../services/api/reading'
 import {
   isAskRoute,
   isBooksCollection,
+  matchBookChaptersPath,
   matchBookPath,
   matchShelfMembershipPath,
   matchShelfPositionPath,
@@ -59,6 +61,7 @@ import {
   shelfKind,
   shelfMemberExists
 } from '../services/db'
+import { readBookSections } from '../services/book-sections'
 import * as nas from '../services/nas-manager'
 import * as reflow from '../services/reflow'
 import { addBooks, isShelfGone, moveBooks, removeBooks } from '../services/shelves'
@@ -114,7 +117,10 @@ import { resolveRestApiConfig, type ResolvedRestApiConfig } from '../services/se
  * the reading queue's `PUT /api/shelves/{id}/books/{bookId}/position`, which
  * reads a body to set one book's place in a queue, and the phone-ask slice's
  * `POST /api/ai/ask`, which sends no JSON back: it
- * streams (`docs/superpowers/specs/2026-10-13-phone-ask-design.md`, D3).
+ * streams (`docs/superpowers/specs/2026-10-13-phone-ask-design.md`, D3), and
+ * the phone book rung's `GET /api/books/{id}/ask/chapters`, a book's chapters
+ * with their size and the model's figures
+ * (`docs/superpowers/specs/2026-12-12-phone-ask-book-design.md`, P2).
  *
  * **Never fatal (invariant 12, D11).** A bind failure is logged, recorded and
  * the app starts normally; a thrown handler answers 500; a failed read is 404, a
@@ -1337,6 +1343,38 @@ async function handleRequest(
     const position = matchShelfPositionPath(url.pathname)
     if (position && req.method === 'PUT') {
       await handleShelfPosition(req, res, position, deps.bodyTimeoutMs)
+      return
+    }
+
+    // **The book rung's chapter list** (phone book 3a): GET-only — a `HEAD`
+    // would read the whole book to learn a length — so any other method falls
+    // through to the uniform 404. Offline is answered before the book is read;
+    // the read never starts a reflow, and the figures are the cached ones (this
+    // route never fetches the catalog).
+    const chaptersId = req.method === 'GET' ? matchBookChaptersPath(url.pathname) : null
+    if (chaptersId) {
+      if (!nas.isOnline()) {
+        sendUnavailable(res, 'offline')
+        return
+      }
+      const read = await readBookSections(chaptersId)
+      if (!read.ok) {
+        sendJson(res, 404, errorPayload(read.reason === 'no-text' ? 'noText' : 'notFound'))
+        return
+      }
+      const model = ai.resolveModel().value
+      sendJson(
+        res,
+        200,
+        chaptersPayload({
+          sections: read.value,
+          model,
+          figures: model ? ai.getModelFiguresSync() : null,
+          isLocal: ai.isLoopback(ai.resolveBaseUrl().value),
+          thresholdUsd: ai.resolveBookThreshold(),
+          now: Date.now()
+        })
+      )
       return
     }
 

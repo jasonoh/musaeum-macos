@@ -1,6 +1,6 @@
 # Ask with the book's own text, on the phone — design
 
-**Status:** Draft for the owner's review, written 2026-12-12. **The direction is my call, not the owner's:** asked what he would use this for on the phone, the owner said to pick a direction for now. Every decision below is therefore _my call_ unless it repeats a decision of the parent spec, and each carries the condition that would reverse it.
+**Status:** Approved by the owner 2026-12-12 (#190). **The direction was my call, not the owner's:** asked what he would use this for on the phone, the owner said to pick a direction for now. Every decision below is therefore _my call_ unless it repeats a decision of the parent spec, and each carries the condition that would reverse it. Slice 3a is built on `feat/phone-book-3a` (commits d3ae0d7..87f9bdf: 525c26c + c1d3bc4 the sidecar RPC and its fix, a5d6442 the figures-text move, 11e7e4d the book-sections service, 87f9bdf the chapters route and contract): sidecar pytest 571 passed, 35 skipped; `npm test` 183 files, 3820 passed; typecheck and lint clean; live smoke on an isolated profile (2026-12-12) `scripts/api-smoke.sh` passed 95, failed 0, including the four new chapters-route checks. Next: 3b, then 3c. Note (2026-12-12): the build added three rulings: the payload builder lives in its own module `electron/main/services/api/chapters.ts` rather than `shape.ts`, because `shape.ts`'s import list is pinned by its AC16 test; a spine document that cannot be parsed counts as an empty section rather than failing the whole book (matching the Mac reader's `measureBook`); and a known book with no readable text gets a new refusal word `no text` (404).
 **Scope:** Slice 3 of `docs/superpowers/specs/2026-12-12-ask-with-book-text-design.md` (the parent spec): the phone's Ask sheet gains the same user-chosen book rung the Mac reader has: a chapter selection up to the whole book, priced, approved and spent against a budget.
 **Depends on:** the parent spec (every decision there that this document does not name still holds, in particular D3's chapter rows, D5's estimate, D6's gate, D7's budget and D8's disclosure), `docs/superpowers/specs/2026-10-13-phone-ask-design.md` (the relay: the Mac assembles the prompt, the phone never sends one, the key never leaves the Mac), `docs/rest-api.md` (the contract this design adds to).
 
@@ -56,6 +56,8 @@ A new sidecar RPC, `book_sections`, reads an EPUB with the AZW3 writer's existin
 **Cache:** the main process keeps the last few results in memory, keyed by the file's path and its `mtime` and size, so a follow-up costs a `stat`, not a re-read. _Builder's call:_ how many (a handful; a conversation is about one book).
 
 The text is not foliate's, so a selection can estimate a few percent differently on the phone than the same selection on the Mac. That is the estimate's existing ±20% tolerance, not a new risk (parent _Known limits_), and recorded below.
+
+> **Amended 2026-12-12 (slice 3a):** a refusal is answered as a result `{ "error": … }` rather than a JSON-RPC error (the `tts_synthesize` convention), and section text is the raw `body.textContent` (no collapsing or trimming), matching the Mac reader's `measureBook`; a spine document that cannot be parsed is an empty section.
 
 ### P2 — The chapter list is a read route
 

@@ -16,6 +16,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from conversion.converter import convert_format
+from extractors.book_sections import book_sections
 from extractors.calibre_db import read_calibre_db
 from extractors.epub_metadata import extract_epub_metadata
 from extractors.pdf_metadata import extract_pdf_metadata
@@ -138,6 +139,10 @@ METHODS = {
         p["model_dir"], job_id=p["job_id"], notify=notify
     ),
     "tts_cancel_download": lambda p: cancel_download(p["job_id"]),
+    # The phone's book rung: a book's spine text and flattened TOC. It reads only and
+    # writes nothing, so it runs on the shared pool; a refusal (DRM, no spine) answers
+    # `{ "error": ... }` rather than raising.
+    "book_sections": lambda p: book_sections(p["path"]),
 }
 
 # Three pools. The shared one is the four threads hydration, conversion, covers and the

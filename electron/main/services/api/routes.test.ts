@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { matchShelfMembershipPath, matchShelfPositionPath } from './routes'
+import {
+  matchBookChaptersPath,
+  matchBookPath,
+  matchShelfMembershipPath,
+  matchShelfPositionPath
+} from './routes'
 
 /**
  * The position path's cases (reading-queue slice 3, Task 3; design D6).
@@ -101,5 +106,23 @@ describe('the two shelf matchers cannot both claim a path (R1)', () => {
     const position = matchShelfPositionPath(pathname)
 
     expect(membership !== null && position !== null).toBe(false)
+  })
+})
+
+describe("matchBookChaptersPath — the book rung's chapter list (phone book 3a)", () => {
+  it('decodes the id', () => {
+    expect(matchBookChaptersPath('/api/books/abc/ask/chapters')).toBe('abc')
+    expect(matchBookChaptersPath('/api/books/a%20b%2Fc/ask/chapters')).toBe('a b/c')
+  })
+
+  it('answers null for any other shape', () => {
+    expect(matchBookChaptersPath('/api/books/x/ask')).toBeNull()
+    expect(matchBookChaptersPath('/api/books/x/ask/chapters/y')).toBeNull()
+    expect(matchBookChaptersPath('/api/books//ask/chapters')).toBeNull()
+    expect(matchBookChaptersPath('/api/books/%E0%A4%A/ask/chapters')).toBeNull()
+  })
+
+  it('is a path matchBookPath does not claim, since it has extra segments', () => {
+    expect(matchBookPath('/api/books/x/ask/chapters')).toBeNull()
   })
 })

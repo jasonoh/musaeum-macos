@@ -444,6 +444,26 @@ else
   fail 'the uploaded book reads back off the detail route' 'the answer carried no id'
 fi
 
+# The phone book rung's chapter list (slice 3a). The fixture is one document with
+# no contents page, so it is exactly one `Section 1` row, and the document has
+# text so its size is not zero. The route is GET-only, and an unknown book is
+# the uniform 404.
+if [ -n "$UPLOAD_ID" ]; then
+  code=$(request "/api/books/$UPLOAD_ID/ask/chapters")
+  check 'GET /api/books/{id}/ask/chapters answers 200' 200 "$code"
+  check 'the fixture is one chapter row' 1 "$(jq -r '.chapters | length' "$BODY")"
+  check 'the row is labelled for its document' 'Section 1' "$(jq -r '.chapters[0].label' "$BODY")"
+  check 'the row has a size' yes \
+    "$(jq -r 'if (.chapters[0].tokens | type) == "number" and .chapters[0].tokens > 0 then "yes" else "no" end' "$BODY")"
+  check 'thresholdUsd is a number' number "$(jq -r '.thresholdUsd | type' "$BODY")"
+  code=$(request "/api/books/$UPLOAD_ID/ask/chapters" -I)
+  check 'HEAD of the chapters route answers 404 (GET-only)' 404 "$code"
+else
+  fail 'GET /api/books/{id}/ask/chapters answers 200' 'the upload carried no id'
+fi
+code=$(request '/api/books/no-such-book/ask/chapters')
+check 'the chapters of an unknown book answer 404' 404 "$code"
+
 # The refusals, observed as statuses. Their rules are the suite's
 # (`electron/main/api/upload.test.ts`, `services/api/upload.test.ts`); what this
 # proves is that a live server refuses them the same way.
