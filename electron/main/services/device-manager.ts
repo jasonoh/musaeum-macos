@@ -1,8 +1,9 @@
 import { promises as fs } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 import type { Book } from '@shared/book.types'
-import type { Device } from '@shared/device.types'
+import type { Device, DeviceKind } from '@shared/device.types'
 import * as db from './db'
+import { bookFolderFor, deviceDisplayName } from './device-kind'
 import { runBackfill, type BackfillOrphan } from './device-backfill'
 import { fillDeviceCovers, type DeviceCoverOwner } from './device-covers'
 import { broadcast } from './events'
@@ -59,6 +60,19 @@ async function looksLikeKindle(mountPath: string, name: string): Promise<boolean
 }
 
 /**
+ * A Kobo is a volume with a `.kobo` directory. Only the directory's own `stat`
+ * is taken: nothing inside it is listed or opened (`.kobo/version` holds the
+ * device's serial number), and a file called `.kobo` is not the marker.
+ */
+async function looksLikeKobo(mountPath: string): Promise<boolean> {
+  try {
+    return (await fs.stat(join(mountPath, '.kobo'))).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/**
  * Free space on the device's own volume, or null when `mountPath` is not a
  * mounted volume.
  *
@@ -94,9 +108,12 @@ async function freeBytes(mountPath: string): Promise<number | null> {
  * and page-index files inside them after the book, so walking into one would
  * report a book as present from its leftovers alone.
  */
-export async function scanDocuments(mountPath: string): Promise<Map<string, string[]>> {
+export async function scanDocuments(
+  mountPath: string,
+  kind: DeviceKind = 'kindle'
+): Promise<Map<string, string[]>> {
   const stems = new Map<string, string[]>()
-  const documentsDir = join(mountPath, 'documents')
+  const documentsDir = join(mountPath, bookFolderFor(kind))
 
   async function walk(dir: string, depth: number): Promise<void> {
     let entries: import('fs').Dirent[]
@@ -154,7 +171,7 @@ function keysEqual(a: Map<string, unknown>, b: Map<string, unknown>): boolean {
 export async function refreshDeviceContents(deviceId: string): Promise<void> {
   const device = getDevice(deviceId)
   if (!device) return
-  deviceContents.set(deviceId, await scanDocuments(device.mountPath))
+  deviceContents.set(deviceId, await scanDocuments(device.mountPath, device.kind))
   broadcast('deviceContentsChanged', deviceId)
   scheduleKeyPass(deviceId)
 }
@@ -183,6 +200,8 @@ const keyPassQueued = new Set<string>()
  * was just written.
  */
 function scheduleKeyPass(deviceId: string): void {
+  // Only a Kindle's files are read: a Kobo connect opens nothing on the device
+  if (getDevice(deviceId)?.kind !== 'kindle') return
   if (keyPasses.has(deviceId)) {
     keyPassQueued.add(deviceId)
     return
@@ -951,12 +970,12 @@ async function scan(): Promise<void> {
   const seen = new Set<string>()
   for (const name of names) {
     const mountPath = join(VOLUMES, name)
-    const id = `kindle:${name}`
+    const id = devices.has(`kobo:${name}`) ? `kobo:${name}` : `kindle:${name}`
     if (devices.has(id)) {
       seen.add(id)
       // Re-scan so presence self-heals: books added/removed on the device
       // outside Musaeum, or a first scan that ran before the volume settled.
-      const next = await scanDocuments(mountPath)
+      const next = await scanDocuments(mountPath, devices.get(id)!.kind)
       const prev = deviceContents.get(id)
       if (!prev || !keysEqual(prev, next)) {
         deviceContents.set(id, next)
@@ -978,17 +997,24 @@ async function scan(): Promise<void> {
       }
       continue
     }
-    if (await looksLikeKindle(mountPath, name)) {
+    // Before the Kindle test: a volume that is a Kobo says so with `.kobo/`
+    const kind: DeviceKind | null = (await looksLikeKobo(mountPath))
+      ? 'kobo'
+      : (await looksLikeKindle(mountPath, name))
+        ? 'kindle'
+        : null
+    if (kind) {
+      const id = `${kind}:${name}`
       const device: Device = {
         id,
-        kind: 'kindle',
-        name,
+        kind,
+        name: deviceDisplayName(kind, name),
         mountPath,
         freeBytes: await freeBytes(mountPath)
       }
       devices.set(id, device)
       seen.add(id)
-      deviceContents.set(id, await scanDocuments(mountPath))
+      deviceContents.set(id, await scanDocuments(mountPath, kind))
       broadcast('deviceConnected', device)
       broadcast('deviceContentsChanged', id)
       scheduleKeyPass(id)
