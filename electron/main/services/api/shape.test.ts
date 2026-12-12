@@ -6,6 +6,7 @@ import type { Book } from '@shared/book.types'
 import { makeBook } from '../../../../test/helpers/book'
 import { BOOK_CONTENT_TYPES } from '../book-bytes'
 import { parseAskRequest } from './ask'
+import { askBookDisclosurePayload, askBookDonePayload, askGatePayload } from './ask-book'
 import { chaptersPayload } from './chapters'
 import {
   API_ERRORS,
@@ -204,6 +205,33 @@ const PAYLOADS: Record<string, unknown> = {
   'ask-error': askErrorPayload(
     'Nothing is listening at http://localhost:11434/v1 — is your local model server running?'
   ),
+  // The book rung's three additions (slice 3b): the `gate` event, the disclosure's
+  // `book` member and the `done` event's `usage`. Fixed inputs, so each golden is
+  // a pure function of the shapers the socket frames.
+  'ask-gate': askGatePayload(
+    {
+      kind: 'approve',
+      firstUsd: 0.31,
+      perFollowUpUsd: 0.04,
+      suggestedBudget: 0.5,
+      minimumBudget: 0.31
+    },
+    { spent: 0, budget: 0, estimated: false, freeSendUsed: false }
+  ),
+  'ask-disclosure-book': askBookDisclosurePayload(
+    askDisclosurePayload({
+      text: 'Sends: title, author, position (42%), your question, 2 chapters (~18k tokens) → https://openrouter.ai/api/v1 · openai/gpt-4o',
+      members: ['title', 'author', 'position', 'question', 'book'],
+      rung: 'book',
+      windowed: false,
+      truncated: [],
+      host: 'openrouter.ai',
+      isLocal: false,
+      model: 'openai/gpt-4o'
+    }),
+    { chapters: 2, tokens: 18400, estimateUsd: 0.0473 }
+  ),
+  'ask-done-book': askBookDonePayload('stop', { costUsd: 0.0473, estimated: false }),
   // The phone book rung's chapter list (slice 3a). A fixed three-document book
   // with a two-entry TOC (so `Front matter` is in the golden) and the figures
   // the OpenRouter catalog would give a hosted model, on a fixed clock.
@@ -666,13 +694,12 @@ describe('the ask route on the wire (phone-ask D3, D7)', () => {
     const parsed = parseAskRequest(askExample())
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) return
-    // `book` and `turns` are the book rung's members: a pointer or passage request
-    // parses them as `null` and `[]`, so they are not read from this example. Task 8
-    // documents them and gives the book rung its own example.
-    const readFromExample = keyPaths(parsed.request)
-      .filter((member) => member !== 'book' && member !== 'turns')
-      .sort()
-    expect(readFromExample).toEqual(askTableMembers())
+    expect(keyPaths(parsed.request).sort()).toEqual(askTableMembers())
+  })
+
+  it("the old done event still carries exactly its reason; usage is the book rung's alone", () => {
+    expect(Object.keys(PAYLOADS['ask-done'] as object)).toEqual(['reason'])
+    expect(Object.keys(PAYLOADS['ask-done-book'] as object)).toEqual(['reason', 'usage'])
   })
 
   it('carries the ai member on health with the same field list whether or not it is available', () => {
