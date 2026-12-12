@@ -1,7 +1,7 @@
 # Design: Ask with the book's own text (chapters up to the whole book, Mac first)
 
 **Date:** 2026-12-12
-**Status:** Draft for the owner's review. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not. **Slice 1 (the main process and the shared modules) is built on branch `feat/ask-book-text-slice1`, in review; slice 2 (the reader) is next.**
+**Status:** Draft for the owner's review. The product calls below were settled with Jason on 2026-12-12, one at a time; anything marked _builder's call_ or _my call_ was not. **Slice 1 (the main process and the shared modules) is merged to `main` (PR #185); slice 2 (the reader: the picker, the approval, the spend line and Settings → AI's figures row) landed on branch `feat/ask-book-text-slice2`, and two sentences of D7, item 1 of D4 and AC4 were amended in place when it did (see the notes under D4, D7 and AC4). The phone is next, with its own short design.**
 **Scope:** The reader's Ask panel on the Mac gains an explicit, user-chosen rung that sends the book's own text — a chapter selection up to the whole book — when the selected model's context window can hold it, under a per-conversation spending budget. The phone is a later slice with its own short design.
 **Depends on:** `docs/superpowers/specs/2026-09-19-reader-ai-panel-design.md` (every decision there that this document does not name still holds), `docs/superpowers/specs/2026-10-13-phone-ask-design.md` (the shared `shared/ask/` home and `ai.ask`'s sink option).
 **Amends:** the AI-panel spec's D5 thesis ("the pointer is an index, the referent is verbatim") gains one explicit, opt-in exception, and its _L2, closed 2026-12-09_ note gains a pointer here. The amendment is written into that spec in the same change that lands slice 1.
@@ -100,11 +100,13 @@ Resolution for the selected `(endpoint, model)`, first hit wins:
 
 _My call_ (the AI-panel design is single-turn because each question carried its own small context; a conversation about a chapter selection needs its referents). While `book` is active, each request is:
 
-1. `system` — the panel's existing instructions, plus the book block: title, author, the reader's position (chapter label and fraction), **the no-spoilers line (owner, 2026-12-12):** _"The reader is at ‹chapter label›. Don't reveal anything from later chapters unless they ask."_ — included whenever the selection extends past the reader's chapter, then the selected text.
+1. `system` — the book rung's own instructions, plus the book block: title, author, the reader's position (chapter label and fraction), **the no-spoilers line (owner, 2026-12-12):** _"The reader is at ‹chapter label›. Don't reveal anything from later chapters unless they ask."_ — included whenever the selection extends past the reader's chapter, then the selected text.
 2. The earlier turns of **this book-rung stretch** of the conversation, as alternating `user` / `assistant` messages (answers as they settled; a canceled or failed answer is omitted along with its question).
 3. `user` — the new question, with the reader's highlight if any.
 
 The book block is byte-identical across the conversation's requests (same order, same text, the position line frozen at the first send), so a provider's automatic prompt caching can hit on the repeated prefix. _Builder's call:_ whether the renderer resends the text over IPC each turn or the main process holds it for the conversation; either is acceptable because nothing persists.
+
+**Amended 2026-12-12, when slice 2 landed:** item 1 read "the panel's existing instructions, plus the book block". The pointer rung's instructions tell the model to answer from what it knows of the book and not to judge what the reader has read; under shared text that contradicts the text itself and the no-spoilers line. The book rung has its own system prompt (`shared/ask/ask-context.ts`); the decision stands.
 
 ### D5 — The estimate
 
@@ -125,14 +127,16 @@ In `ai.ask`, a book-rung request is checked against `context window × 4.4` char
 
 **What "conversation" means here** (_my call_, the safe reading of the owner's "budget per conversation"): **the panel's lifetime**, the same unit AI-panel D8 uses. `spent` and `budget` live in the panel's session state and reset only when the panel closes. Leaving the book rung and re-entering it, changing the selection (allowed: it starts a new book-rung stretch with a new book block and no earlier turns, D4), and D6's fresh book conversation all keep `spent` and `budget`. **The threshold is checked once per panel session**: at most one no-dialog send per panel, and every later entry whose estimate would pass the remaining budget asks. Re-entering can never re-arm $0.10 of unasked spending.
 
-- **Threshold.** If the suggested budget (D5) is **≤ the threshold** (default $0.10, setting D10), the first send goes without a dialog and the conversation's budget is the threshold. Otherwise a confirmation shows the first-send cost, the per-follow-up cost and an editable budget prefilled with the suggestion: _"About $0.56 to send these 6 chapters, then about $0.07 per follow-up. Allow up to $1.25 for this conversation?"_ Cancel sends nothing.
+- **Threshold.** If the estimate of the first send plus 10 follow-ups (D5's suggested budget _before_ its rounding up to $0.25) is **≤ the threshold** (default $0.10, setting D10), the first send goes without a dialog and the conversation's budget is the threshold. Otherwise a confirmation shows the first-send cost, the per-follow-up cost and an editable budget prefilled with the suggestion: _"About $0.56 to send these 6 chapters, then about $0.07 per follow-up. Allow up to $1.25 for this conversation?"_ Cancel sends nothing.
 - **Spend.** After each answer, `spent += cost(usage)` where `usage` is the stream's final `usage` chunk: `(prompt_tokens − cached_tokens) × input + cached_tokens × cached-input + completion_tokens × output`, with `cached_tokens` read from `prompt_tokens_details.cached_tokens` when present. The request asks for it with `stream_options: { include_usage: true }`.
 - **No usage reported** (the endpoint ignores the option): the estimate for that request is added instead, and the spend line says _"estimated"_ from then on.
 - **A request that ends without a `usage` chunk** (_my call_). Stopped by the reader, failed partway or timed out **after the endpoint answered with HTTP 2xx**: charge the request's estimated prompt cost (its input tokens at the input price, or the cached-input price for the selection when there is one) plus the output tokens actually streamed (characters ÷ 4) at the output price, and mark the spend line _"estimated"_. A provider usually bills the prompt once it accepts it, so this errs high rather than hiding spend. **Failed before any 2xx** (connection refused, DNS, HTTP 4xx/5xx): charge nothing. `ai.ts` reports which case it was on the terminal event; _builder's call:_ the field's name and shape.
 - **The endpoint rejects the option** (an HTTP 400 that names `stream_options`): retry that one request once without it and treat it as "no usage reported". _Builder's call:_ how the rejection is recognized, kept to that one case.
-- **Before every follow-up**, if `spent + estimate(next follow-up) > budget`, the panel asks again with the same dialog, prefilled with the current budget plus the suggested increment (10 more follow-ups, rounded up to $0.25). Cancel leaves the conversation open and unsent.
+- **Before every follow-up**, if `spent + estimate(next follow-up) > budget`, the panel asks again with the same dialog, prefilled with the larger of the current budget plus the suggested increment (10 more follow-ups, rounded up to $0.25) and `spent` plus the send it quotes plus 10 follow-ups, rounded up to $0.25 — so one approval always covers the send it names and ten after it. Cancel leaves the conversation open and unsent.
 - **A local endpoint never asks**: its price is zero.
 - **The panel shows** _"$0.47 of $1.25"_ beside the disclosure line while the book rung is active (with _"estimated"_ when it is).
+
+**Amended 2026-12-12, when slice 2 landed:** two sentences above are amended in place; the decisions stand. (1) _Threshold_ read "If the suggested budget (D5) is ≤ the threshold". The suggested budget rounds up to the next $0.25, so every non-zero cost came out at $0.25 or more and the $0.10 default could never be met: "ask only above $0.10" would have meant "always ask". The comparison is now with the unrounded estimate (`gateBookSend` in `shared/ask/book-budget.ts`). (2) _Before every follow-up_ read "prefilled with the current budget plus the suggested increment". After an overspend (a send charged from `usage` above its estimate), or on a new stretch whose first send is larger than the increment, that prefill could sit below the send it quotes, and allowing it would ask again for the same send. The prefill is now the larger of the two (`gateBookSend`'s last step).
 
 ### D8 — Disclosure
 
@@ -159,7 +163,7 @@ Settings → AI shows, for the selected model: _"Context 1,000,000 tokens · $3.
 1. With a cloud endpoint and a catalog-matched model, opening _Send chapters…_ lists the book's chapters with token estimates and preselects the start through the reader's chapter.
 2. The picker's footer shows the selection's tokens, first-send cost, per-follow-up cost and the price source; changing the selection updates all three.
 3. A selection whose gated size exceeds the context window cannot be sent, and the picker says by how much.
-4. With the suggested budget ≤ the threshold, the first send goes without a dialog; above it, the dialog appears and Cancel sends nothing.
+4. With the first send plus 10 follow-ups ≤ the threshold (unrounded, D7), the first send goes without a dialog; above it, the dialog appears and Cancel sends nothing. _Amended 2026-12-12, when slice 2 landed:_ it read "With the suggested budget ≤ the threshold", the rounded wording D7's amendment retired.
 5. A follow-up carries the book block byte-identical to the first request, plus the earlier turns of the stretch.
 6. The spend line updates from the provider's `usage` after each answer; with an endpoint that reports none, it shows "estimated".
 7. A follow-up whose estimate would pass the budget asks again before sending.

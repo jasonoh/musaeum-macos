@@ -9,6 +9,7 @@ import type {
 import { useNASStore } from '@/stores/nas.store'
 import { useUIStore } from '@/stores/ui.store'
 import { AppearanceSection } from './AppearanceSection'
+import { AiFiguresRow } from './AiFiguresRow'
 import { MetadataEngineRow } from './MetadataEngineRow'
 import { OpdsSection } from './OpdsSection'
 import { RestApiSection } from './RestApiSection'
@@ -64,6 +65,7 @@ interface FormState {
   aiBaseUrl: string
   aiModel: string
   aiApiKey: string
+  aiBookThresholdUsd: string
   pythonPath: string
   googleBooksApiKey: string
 }
@@ -77,6 +79,7 @@ const EMPTY_FORM: FormState = {
   aiBaseUrl: '',
   aiModel: '',
   aiApiKey: '',
+  aiBookThresholdUsd: '',
   pythonPath: '',
   googleBooksApiKey: ''
 }
@@ -95,6 +98,7 @@ function toForm(view: SettingsView): FormState {
     aiBaseUrl: view.values.aiBaseUrl ?? '',
     aiModel: view.values.aiModel ?? '',
     aiApiKey: view.values.aiApiKey ?? '',
+    aiBookThresholdUsd: view.values.aiBookThresholdUsd ?? '',
     pythonPath: view.values.pythonPath ?? '',
     googleBooksApiKey: view.values.googleBooksApiKey ?? ''
   }
@@ -663,6 +667,20 @@ export function SettingsModal() {
                   {probe.message}
                 </p>
               )}
+              {/* Keyed by the saved endpoint and model: a Save that changes either
+                  re-reads the figures for the model the panel will actually use. */}
+              <AiFiguresRow
+                key={`${view.resolved.aiBaseUrl.value ?? ''} ${view.resolved.aiModel.value ?? ''}`}
+                model={view.resolved.aiModel.value}
+              />
+              <Field
+                label="Ask before sending a book above ($)"
+                value={form.aiBookThresholdUsd}
+                onChange={set('aiBookThresholdUsd')}
+                placeholder="0.10"
+                mono
+                hint="Chapters sent to Ask go without a question, once per panel, when the first send plus about ten follow-ups comes to this or less; anything more asks you for a budget first."
+              />
               <Note>
                 What the reader’s ask panel sends: the title, author, section and your highlight —
                 the book’s own text only when the model can’t place it, or when you ask for it. Read

@@ -6,6 +6,7 @@
  * renderer shows the same numbers, and both call these functions. No I/O.
  * Prices are dollars per million tokens (`ModelFigures`).
  */
+import type { ChatMessage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 
 /** An answer is assumed to run about this long when a send is priced ahead of time. */
@@ -91,6 +92,22 @@ export function usageUsd(
   )
 }
 
+/**
+ * The one definition of free: both prices zero, or unset on a local endpoint.
+ * Read off the prices, not the source, because a typed price follows its model
+ * id to a loopback endpoint (or a local proxy fronts a paid API), and a cost
+ * the gate charges must be one the picker shows (D5, "shown, never hidden").
+ */
+export function costsNothing(f: ModelFigures): boolean {
+  const zero = (v: number | null) => v === 0 || (v === null && f.source === 'local')
+  return zero(f.inputPerMTok) && zero(f.outputPerMTok)
+}
+
 export function canPrice(f: ModelFigures): boolean {
   return f.contextWindow != null && f.inputPerMTok != null
+}
+
+/** Every message a request carries, estimated as the gate counts it (D6). */
+export function promptTokensOf(messages: readonly ChatMessage[]): number {
+  return estimateTokens(messages.map((m) => m.content).join('\n'))
 }

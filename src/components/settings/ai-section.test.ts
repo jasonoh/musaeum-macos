@@ -1,6 +1,8 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
+import type { ModelFigures } from '@shared/ai-figures.types'
+import { describeFigures } from './AiFiguresRow'
 
 /**
  * Source walks over the Ask (AI) section of the settings dialog.
@@ -106,5 +108,96 @@ describe('the Ask (AI) section', () => {
     expect(count('onClick={() => void save()}')).toBe(2)
     expect(count('void save()')).toBe(3)
     expect(SOURCE).not.toMatch(/const saveAi|saveAskSection/)
+  })
+})
+
+/** Noon local time, so "today" is never a DST hour from midnight. */
+const NOW = new Date(2026, 11, 12, 12, 0, 0).getTime()
+
+const SONNET: ModelFigures = {
+  contextWindow: 1_000_000,
+  inputPerMTok: 3,
+  outputPerMTok: 15,
+  cachedInputPerMTok: 0.3,
+  source: 'catalog',
+  catalogFetchedAt: new Date(2026, 11, 12, 8, 0, 0).getTime(),
+  candidates: [],
+  localHint: null,
+  overridden: [],
+  catalogFailed: false
+}
+
+/** The row's source with whitespace removed, so a reformatted call chain still reads as one call. */
+const ROW = readFileSync(
+  join(process.cwd(), 'src', 'components', 'settings', 'AiFiguresRow.tsx'),
+  'utf8'
+).replace(/\s+/g, '')
+
+describe("the Ask section's figures row", () => {
+  it('reads the figures and their source in one line (spec D10)', () => {
+    expect(describeFigures(SONNET, NOW)).toBe(
+      'Context 1,000,000 tokens · $3.00 in / $15.00 out / $0.30 cached per M — OpenRouter, fetched today'
+    )
+  })
+
+  it('says the figures are yours when the reader typed every one', () => {
+    const typed: ModelFigures = {
+      ...SONNET,
+      source: 'manual',
+      overridden: ['contextWindow', 'inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
+    }
+    expect(describeFigures(typed, NOW)).toBe(
+      'Context 1,000,000 tokens · $3.00 in / $15.00 out / $0.30 cached per M — your figures'
+    )
+  })
+
+  it('says there are no prices yet when nothing resolved', () => {
+    const none: ModelFigures = {
+      ...SONNET,
+      contextWindow: null,
+      inputPerMTok: null,
+      outputPerMTok: null,
+      cachedInputPerMTok: null,
+      source: 'none',
+      catalogFetchedAt: null
+    }
+    expect(describeFigures(none, NOW)).toBe('No prices yet')
+  })
+
+  it('leaves out a price the source does not have, and calls a local model free', () => {
+    const noCache: ModelFigures = { ...SONNET, cachedInputPerMTok: null }
+    expect(describeFigures(noCache, NOW)).toBe(
+      'Context 1,000,000 tokens · $3.00 in / $15.00 out per M — OpenRouter, fetched today'
+    )
+    const local: ModelFigures = {
+      ...SONNET,
+      contextWindow: 32_768,
+      inputPerMTok: 0,
+      outputPerMTok: 0,
+      cachedInputPerMTok: 0,
+      source: 'local',
+      catalogFetchedAt: null,
+      overridden: ['contextWindow']
+    }
+    expect(describeFigures(local, NOW)).toBe(
+      'Context 32,768 tokens — free (local); context window yours'
+    )
+  })
+
+  it('never fetches the catalog on open — only Fetch prices does', () => {
+    // D10 / AC9: Settings shows the cached figures; the press is the reader causing the request.
+    expect(ROW.split('ai.fetchFigures()').length - 1).toBe(1)
+    const fetchAt = ROW.indexOf('ai.fetchFigures()')
+    const handler = ROW.lastIndexOf('constfetchPrices', fetchAt)
+    expect(handler, 'fetchFigures lives in the Fetch prices handler').toBeGreaterThan(-1)
+    expect(ROW.slice(handler, fetchAt)).not.toContain('useEffect')
+    expect(ROW).toContain('Fetchprices')
+    const effect = ROW.slice(ROW.indexOf('useEffect('), ROW.indexOf('},['))
+    expect(effect).toContain('ai.getFigures()')
+  })
+
+  it('binds the threshold to the saved form, not a save of its own', () => {
+    expect(SOURCE).toContain('aiBookThresholdUsd: view.values.aiBookThresholdUsd ??')
+    expect(SOURCE).toContain("onChange={set('aiBookThresholdUsd')}")
   })
 })

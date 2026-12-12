@@ -140,7 +140,10 @@ export function resolveFigures(input: {
       overridden.push(k)
     }
   }
-  const manual = overridden.length > 0
+  // A local endpoint stays `local` with a typed window: the endpoint is what
+  // makes it free, and the label must not be read back off zero prices — a free
+  // remote model with an override would pass for local that way.
+  const manual = overridden.length > 0 && source !== 'local'
 
   return {
     ...figures,

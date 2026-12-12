@@ -147,10 +147,13 @@ describe('resolveFigures', () => {
   })
 
   it('takes a local endpoint window from the override and keeps prices at zero', () => {
+    // The source stays `local`: the endpoint is what makes it free, and a free
+    // remote model with an override must not be mistaken for one
     expect(resolveFigures({ ...local, override: { contextWindow: 32768 } })).toMatchObject({
       contextWindow: 32768,
       inputPerMTok: 0,
-      source: 'manual'
+      source: 'local',
+      overridden: ['contextWindow']
     })
   })
 
