@@ -43,10 +43,13 @@ const MAX_QUESTION_CHARS = 10_000
 /** `preview` assembles and discloses without calling the model. */
 export type AskWireMode = 'preview' | 'probe' | 'ask'
 
+/** The phone has no book rung; the type keeps `'book'` from reaching the wire. */
+type WireRung = Exclude<AskRung, 'book'>
+
 export interface AskWireRequest {
   bookId: string
   mode: AskWireMode
-  rung: AskRung
+  rung: WireRung
   section: {
     label: string | null
     /** The section from its start — a prefix, never a window. */
@@ -206,6 +209,8 @@ export async function runAsk(input: RunAskInput): Promise<void> {
     selection: request.selection,
     rung: request.rung
   })
+
+  if (assembled.rung === 'book') throw new Error('the relay has no book rung')
 
   input.emit(
     'disclosure',
