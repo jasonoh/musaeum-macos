@@ -2,10 +2,15 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import type { FoliateView } from '@vendor/foliate-js/view.js'
 import type { ModelFigures, ModelOverride } from '@shared/ai-figures.types'
 import type { BookBlock } from '@ask/ask-context'
-import { assembleBookText, buildChapterRows, defaultSelection } from '@ask/book-chapters'
+import { gateBookSend, type BookBudget, type BookGate } from '@ask/book-budget'
+import {
+  assembleBookText,
+  buildBookBlock,
+  buildChapterRows,
+  defaultSelection
+} from '@ask/book-chapters'
 import { canPrice, estimateTokens, firstSendUsd, followUpUsd } from '@ask/book-cost'
-import { buildBookBlock, tokensShort, usd } from '@/lib/ask-book'
-import { gateBookSend, type BookBudget, type BookGate } from '@/lib/ask-session'
+import { tokensShort, usd } from '@/lib/ask-book'
 import { measureBook, sectionIndexOf } from '@/lib/book-text'
 import { describeFigureSource, isLocalFigures } from '@/lib/figures-text'
 import { useDialogFocus } from '@/hooks/useDialogFocus'

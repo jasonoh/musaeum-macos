@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assembleBookText,
+  buildBookBlock,
   buildChapterRows,
   defaultSelection,
   readerChapter,
@@ -128,5 +129,39 @@ describe('assembleBookText', () => {
   })
   it('returns an empty string for an empty selection', () => {
     expect(assembleBookText(rows, new Set(), (i) => texts[i] ?? '')).toBe('')
+  })
+})
+
+const BLOCK_ROWS: ChapterRow[] = [
+  { key: 's0', label: 'Chapter 1', firstSection: 0, lastSection: 1 },
+  { key: 's2', label: 'Chapter 2', firstSection: 2, lastSection: 2 },
+  { key: 's3', label: 'Chapter 3', firstSection: 3, lastSection: 3 }
+]
+const TEXTS = ['one', 'one more', 'two', 'three']
+
+describe('buildBookBlock', () => {
+  it('earns the no-spoilers line only with a row past the reader’s chapter (AC12)', () => {
+    const upTo = buildBookBlock({
+      rows: BLOCK_ROWS,
+      selected: ['s0', 's2'],
+      texts: TEXTS,
+      currentSection: 2,
+      fraction: 0.5
+    })
+    expect(upTo.extendsPastReader).toBe(false)
+    expect(upTo.readerChapterLabel).toBe('Chapter 2')
+    expect(upTo.whole).toBe(false)
+    expect(upTo.chapterCount).toBe(2)
+    expect(upTo.positionLine).toBe('The reader is about 50% through the book at Chapter 2.')
+
+    const past = buildBookBlock({
+      rows: BLOCK_ROWS,
+      selected: ['s0', 's2', 's3'],
+      texts: TEXTS,
+      currentSection: 1,
+      fraction: 0.2
+    })
+    expect(past.extendsPastReader).toBe(true)
+    expect(past.whole).toBe(true)
   })
 })

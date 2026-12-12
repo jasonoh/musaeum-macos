@@ -11,18 +11,17 @@ import type { FoliateView } from '@vendor/foliate-js/view.js'
 import type { AiStatus, ChatMessage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import { buildAskMessages, describeEgress, type BookBlock } from '@ask/ask-context'
-import { DEFAULT_THRESHOLD_USD } from '@ask/book-cost'
-import { bookPromptUsd, buildBookBlock, promptTokensOf, usd } from '@/lib/ask-book'
 import {
   approveBudget,
   armFreeSend,
-  askStatusOf,
-  citationFor,
+  bookPromptUsd,
   gateBookSend,
-  nextRequestId,
-  verdictNotice,
   type BookGate
-} from '@/lib/ask-session'
+} from '@ask/book-budget'
+import { buildBookBlock } from '@ask/book-chapters'
+import { DEFAULT_THRESHOLD_USD, promptTokensOf } from '@ask/book-cost'
+import { usd } from '@/lib/ask-book'
+import { askStatusOf, citationFor, nextRequestId, verdictNotice } from '@/lib/ask-session'
 import { useLibraryStore } from '@/stores/library.store'
 import { useReaderStore, type BookAskCharge } from '@/stores/reader.store'
 import { useUIStore } from '@/stores/ui.store'

@@ -6,6 +6,7 @@
  * renderer shows the same numbers, and both call these functions. No I/O.
  * Prices are dollars per million tokens (`ModelFigures`).
  */
+import type { ChatMessage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 
 /** An answer is assumed to run about this long when a send is priced ahead of time. */
@@ -93,4 +94,9 @@ export function usageUsd(
 
 export function canPrice(f: ModelFigures): boolean {
   return f.contextWindow != null && f.inputPerMTok != null
+}
+
+/** Every message a request carries, estimated as the gate counts it (D6). */
+export function promptTokensOf(messages: readonly ChatMessage[]): number {
+  return estimateTokens(messages.map((m) => m.content).join('\n'))
 }

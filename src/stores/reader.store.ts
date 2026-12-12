@@ -9,17 +9,15 @@ import type { AnnotationLocator } from '@/lib/annotations'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import type { AskRung, BookBlock } from '@ask/ask-context'
 import type { ChapterRow } from '@ask/book-chapters'
+import { chargeBookRequest, EMPTY_BOOK_BUDGET, type BookBudget } from '@ask/book-budget'
 import {
   appendProbeDelta,
-  chargeBookRequest,
   effectiveRung,
   EMPTY_ASK_SESSION,
-  EMPTY_BOOK_BUDGET,
   probeVerdict,
   reduceAsk,
   type AskProbe,
-  type AskSession,
-  type BookBudget
+  type AskSession
 } from '@/lib/ask-session'
 import type { RecallVerdict } from '@ask/recall'
 // The reader's page theme is the palette module's type, so the store, the

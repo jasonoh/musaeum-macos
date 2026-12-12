@@ -5,6 +5,8 @@
  * Pure on purpose: the reader hands in its flattened TOC, the spine length and
  * a href → spine-index resolver, so nothing here touches foliate or the DOM.
  */
+import type { BookBlock } from './ask-context'
+import { estimateTokens } from './book-cost'
 
 export interface ChapterRow {
   /** Stable across renders: `s${firstSection}`. */
@@ -109,4 +111,37 @@ export function assembleBookText(
     blocks.push(parts.length ? `## ${row.label}\n\n${parts.join('\n\n')}` : `## ${row.label}`)
   }
   return blocks.join('\n\n')
+}
+
+/**
+ * The block a selection sends. `positionLine` reads the reader's place now, so
+ * the caller freezes the block at the stretch's first send (D4); the
+ * no-spoilers line is earned by any selected row past the reader's chapter (D3).
+ */
+export function buildBookBlock(input: {
+  rows: ChapterRow[]
+  selected: readonly string[]
+  texts: readonly string[]
+  currentSection: number | null
+  fraction: number | null
+}): BookBlock {
+  const { rows, texts, currentSection } = input
+  const keys = new Set(input.selected)
+  const text = assembleBookText(rows, keys, (i) => texts[i] ?? '')
+  const here = readerChapter(rows, currentSection)
+  const chosen = rows.filter((r) => keys.has(r.key))
+  const pct = input.fraction == null ? null : Math.round(input.fraction * 100)
+  const at = here ? ` at ${here.label}` : ''
+  return {
+    text,
+    tokens: estimateTokens(text),
+    chapterCount: chosen.length,
+    whole: rows.length > 0 && chosen.length === rows.length,
+    readerChapterLabel: here?.label ?? null,
+    extendsPastReader: here !== null && chosen.some((r) => r.firstSection > here.lastSection),
+    positionLine:
+      pct === null
+        ? `The reader is${at || ' somewhere'} in the book.`
+        : `The reader is about ${pct}% through the book${at}.`
+  }
 }

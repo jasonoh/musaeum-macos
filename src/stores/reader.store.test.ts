@@ -20,7 +20,7 @@ import type {
 import type { AnnotationLocator } from '@/lib/annotations'
 import type { BookBlock } from '@ask/ask-context'
 import type { ModelFigures } from '@shared/ai-figures.types'
-import { EMPTY_BOOK_BUDGET } from '@/lib/ask-session'
+import { EMPTY_BOOK_BUDGET } from '@ask/book-budget'
 import { countHits } from '@/lib/reader-search'
 import { useLibraryStore } from '@/stores/library.store'
 import { useUIStore } from '@/stores/ui.store'
