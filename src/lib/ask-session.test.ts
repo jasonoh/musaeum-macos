@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { ModelFigures } from '@shared/ai-figures.types'
+import { suggestBudgetUsd } from '@ask/book-cost'
 import {
   appendProbeDelta,
+  approveBudget,
+  armFreeSend,
+  chargeBookRequest,
+  EMPTY_BOOK_BUDGET,
+  gateBookSend,
   askStatusOf,
   citationFor,
   effectiveRung,
@@ -284,5 +291,129 @@ describe('nextRequestId', () => {
     const ids = new Set(Array.from({ length: 50 }, () => nextRequestId()))
     expect(ids.size).toBe(50)
     for (const id of ids) expect(id.length).toBeLessThan(64)
+  })
+})
+
+describe('the book budget', () => {
+  const figures = (over: Partial<ModelFigures> = {}): ModelFigures => ({
+    contextWindow: 1_000_000,
+    inputPerMTok: 5,
+    outputPerMTok: 10,
+    cachedInputPerMTok: 0.1,
+    source: 'catalog',
+    catalogFetchedAt: null,
+    candidates: [],
+    localHint: null,
+    overridden: [],
+    catalogFailed: false,
+    ...over
+  })
+  const gate = (over: Partial<Parameters<typeof gateBookSend>[0]> = {}) =>
+    gateBookSend({
+      figures: figures(),
+      budget: EMPTY_BOOK_BUDGET,
+      promptTokens: 110_000,
+      selectionTokens: 100_000,
+      isFirstOfStretch: true,
+      thresholdUsd: 0.1,
+      ...over
+    })
+
+  it('asks over the threshold, suggesting 1.5 for first 0.56 / follow-up 0.07', () => {
+    // 110k prompt tokens at $5 + 1000 out at $10 = 0.56; follow-up 100k cached at 0.1 + 10k at 5 + out = 0.07
+    expect(gate()).toEqual({
+      kind: 'approve',
+      firstUsd: expect.closeTo(0.56, 9),
+      perFollowUpUsd: expect.closeTo(0.07, 9),
+      suggestedBudget: 1.5
+    })
+  })
+
+  it('sends a cheap first send free, and never a second free one (AC16)', () => {
+    // suggestBudgetUsd rounds up to $0.25, so the free send only exists at a threshold of $0.25 or more.
+    const cheap = { promptTokens: 1000, selectionTokens: 900, thresholdUsd: 0.25 }
+    expect(gate(cheap)).toEqual({ kind: 'send' })
+    const armed = armFreeSend(EMPTY_BOOK_BUDGET, 0.25)
+    expect(armed).toEqual({ spent: 0, budget: 0.25, estimated: false, freeSendUsed: true })
+    // A second stretch's first send costing more than threshold - spent asks.
+    expect(gate({ ...cheap, budget: { ...armed, spent: 0.24 } }).kind).toBe('approve')
+    // A used free send with no budget never re-arms.
+    expect(gate({ ...cheap, budget: { ...EMPTY_BOOK_BUDGET, freeSendUsed: true } }).kind).toBe(
+      'approve'
+    )
+  })
+
+  it('asks again past the budget with budget plus the follow-up increment', () => {
+    const budget = { spent: 1.45, budget: 1.5, estimated: false, freeSendUsed: true }
+    const g = gate({ budget, isFirstOfStretch: false })
+    const per = 0.07
+    expect(g).toMatchObject({ kind: 'approve', suggestedBudget: 1.5 + suggestBudgetUsd(0, per) })
+    expect(gate({ budget: { ...budget, spent: 1.0 }, isFirstOfStretch: false })).toEqual({
+      kind: 'send'
+    })
+  })
+
+  it('never asks for a local model, even past the budget', () => {
+    const budget = { spent: 9, budget: 1, estimated: false, freeSendUsed: true }
+    expect(gate({ figures: figures({ inputPerMTok: 0, outputPerMTok: 0 }), budget })).toEqual({
+      kind: 'send'
+    })
+  })
+
+  it('reports no figures when the window is unknown', () => {
+    expect(gate({ figures: figures({ contextWindow: null }) })).toEqual({ kind: 'no-figures' })
+  })
+
+  it('reports too-large with how far over', () => {
+    const g = gate({ figures: figures({ contextWindow: 100_000 }) })
+    expect(g.kind).toBe('too-large')
+    expect(g).toMatchObject({ overBy: Math.ceil(110_000 * 1.1 + 4096 - 100_000) })
+  })
+
+  it('approveBudget consumes the free send', () => {
+    expect(approveBudget(EMPTY_BOOK_BUDGET, 1.5)).toEqual({
+      spent: 0,
+      budget: 1.5,
+      estimated: false,
+      freeSendUsed: true
+    })
+  })
+
+  describe('chargeBookRequest (AC15)', () => {
+    const base = { spent: 0.2, budget: 1, estimated: false, freeSendUsed: true }
+    it('charges reported usage exactly', () => {
+      const out = chargeBookRequest(base, {
+        figures: figures(),
+        usage: { promptTokens: 100_000, completionTokens: 500, cachedTokens: 0 },
+        accepted: true,
+        estimatedPromptUsd: 9,
+        streamedChars: 9999
+      })
+      expect(out.spent).toBeCloseTo(0.2 + 0.505, 9)
+      expect(out.estimated).toBe(false)
+    })
+    it('estimates when accepted with no usage, and marks it', () => {
+      const out = chargeBookRequest(base, {
+        figures: figures(),
+        usage: null,
+        accepted: true,
+        estimatedPromptUsd: 0.5,
+        streamedChars: 401
+      })
+      // 101 tokens at $10/MTok
+      expect(out.spent).toBeCloseTo(0.2 + 0.5 + 0.00101, 9)
+      expect(out.estimated).toBe(true)
+    })
+    it('charges nothing when the request was not accepted', () => {
+      expect(
+        chargeBookRequest(base, {
+          figures: figures(),
+          usage: null,
+          accepted: false,
+          estimatedPromptUsd: 0.5,
+          streamedChars: 400
+        })
+      ).toEqual(base)
+    })
   })
 })
