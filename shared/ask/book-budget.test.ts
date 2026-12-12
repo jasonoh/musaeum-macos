@@ -6,6 +6,7 @@ import {
   approveBudget,
   armFreeSend,
   bookPromptUsd,
+  bookSendQuoteUsd,
   chargeBookRequest,
   EMPTY_BOOK_BUDGET,
   gateBookSend,
@@ -252,5 +253,30 @@ describe('bookPromptUsd', () => {
     expect(bookPromptUsd(F, 1_000_000, 900_000, true)).toBeCloseTo(3)
     // 900k cached at $0.30/M + 100k at $3/M
     expect(bookPromptUsd(F, 1_000_000, 900_000, false)).toBeCloseTo(0.27 + 0.3)
+  })
+})
+
+describe('bookSendQuoteUsd', () => {
+  const f = (over: Partial<ModelFigures> = {}): ModelFigures => ({
+    contextWindow: 128_000,
+    inputPerMTok: 2.5,
+    outputPerMTok: 10,
+    cachedInputPerMTok: 1.25,
+    source: 'catalog',
+    catalogFetchedAt: null,
+    candidates: [],
+    localHint: null,
+    overridden: [],
+    catalogFailed: false,
+    ...over
+  })
+
+  it('quotes the first send, a follow-up, a free model and an unpriceable one', () => {
+    // First: 10,000 prompt at $2.50 + 1,000 output at $10 = $0.035
+    expect(bookSendQuoteUsd(f(), 10_000, 8_000, true)).toBeCloseTo(0.035, 12)
+    // Follow-up: 8,000 cached at $1.25 + 2,000 at $2.50 + 1,000 output at $10 = $0.025
+    expect(bookSendQuoteUsd(f(), 10_000, 8_000, false)).toBeCloseTo(0.025, 12)
+    expect(bookSendQuoteUsd(f({ inputPerMTok: 0, outputPerMTok: 0 }), 10_000, 8_000, true)).toBe(0)
+    expect(bookSendQuoteUsd(f({ contextWindow: null }), 10_000, 8_000, true)).toBeNull()
   })
 })

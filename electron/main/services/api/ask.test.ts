@@ -798,6 +798,7 @@ describe('the book rung', () => {
 
     expect(names()).toEqual(['disclosure', 'gate', 'done'])
     expect(event('gate').kind).toBe('too-large')
+    expect(event('gate').budget).toEqual(EMPTY)
     expect(event('done').reason).toBe('gated')
     expect(relay.requests).toHaveLength(0)
   })
@@ -809,6 +810,7 @@ describe('the book rung', () => {
 
     expect(names()).toEqual(['disclosure', 'gate', 'done'])
     expect(event('gate').kind).toBe('no-figures')
+    expect(event('gate').budget).toEqual(EMPTY)
     expect(event('done').reason).toBe('gated')
     expect(relay.requests).toHaveLength(0)
   })
@@ -921,6 +923,14 @@ describe('the book rung', () => {
       reason: 'stop',
       usage: { costUsd: promptUsd + (100 * 10) / 1e6, estimated: true }
     })
+  })
+
+  it('R8: a done the provider never accepted reports a zero, exact charge', async () => {
+    relay.script = (sink) => sink.done('stop', { accepted: false, usage: null })
+
+    await runBook(bookRequest({}, { budget: APPROVED }))
+
+    expect(event('done')).toEqual({ reason: 'stop', usage: { costUsd: 0, estimated: false } })
   })
 
   it('R5: an error the provider never accepted carries no usage', async () => {

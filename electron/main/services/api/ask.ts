@@ -6,11 +6,12 @@ import {
   admitBookSend,
   approveBudget,
   bookPromptUsd,
+  bookSendQuoteUsd,
   chargeBookRequest,
   EMPTY_BOOK_BUDGET,
   type BookBudget
 } from '@ask/book-budget'
-import { canPrice, costsNothing, firstSendUsd, followUpUsd, promptTokensOf } from '@ask/book-cost'
+import { promptTokensOf } from '@ask/book-cost'
 import { BOOK_QUESTION_PLACEHOLDER } from '@ask/book-chapters'
 import { parseProbe, scoreRecall } from '@ask/recall'
 import * as ai from '../ai'
@@ -376,6 +377,7 @@ function disclosureOf(
  */
 async function runBookAsk(input: RunAskInput): Promise<void> {
   const { request, book, status } = input
+  // The route validates the sections and the chapter keys before any 200 is written, so these throws are caller bugs.
   if (!request.book) throw new Error('A book-rung ask needs its book member.')
   if (!input.bookSections) throw new Error('A book-rung ask needs the book’s sections.')
   const prepared = prepareBookBlock(input.bookSections, request.book)
@@ -421,12 +423,8 @@ async function runBookAsk(input: RunAskInput): Promise<void> {
     thresholdUsd
   })
 
-  // The gate's own quote for this send (R7), in the gate's order: unpriceable first, then free.
-  let estimateUsd: number | null
-  if (!canPrice(f)) estimateUsd = null
-  else if (costsNothing(f)) estimateUsd = 0
-  else if (isFirst) estimateUsd = firstSendUsd(f, promptTokens)
-  else estimateUsd = followUpUsd(f, block.tokens, Math.max(0, promptTokens - block.tokens))
+  // The gate's own quote for this send (R7), from the function the gate prices `next` with.
+  const estimateUsd = bookSendQuoteUsd(f, promptTokens, block.tokens, isFirst)
 
   input.emit(
     'disclosure',
