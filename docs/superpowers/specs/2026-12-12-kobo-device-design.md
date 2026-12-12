@@ -1,6 +1,6 @@
 # Kobo as a second device kind — design
 
-**Status:** Approved by the owner 2026-12-12. Plan: `docs/superpowers/plans/2026-12-12-kobo-device.md` (4 tasks, not started). The owner chose the approach (a second device kind in the existing pipeline) and the scope of presence (files only, no database). Every other decision below is _my call_ unless it is marked as the owner's.
+**Status:** Approved by the owner 2026-12-12. Plan: `docs/superpowers/plans/2026-12-12-kobo-device.md` (4 tasks, done). **Built and live-checked 2026-12-12** on branch `feat/kobo-device` (commits 596585f..HEAD): gates clean, `npm test` 3845 passed; on the owner's Kobo an EPUB, MOBI and PDF landed byte-identical and opened, nothing under `.kobo/` changed, and removal took only the file and its `._` sibling. The reflow-EPUB branch has not yet been seen on the device. Rules now live in `docs/invariants/device-transfer.md` → _Kobo_. The owner chose the approach (a second device kind in the existing pipeline) and the scope of presence (files only, no database). Every other decision below is _my call_ unless it is marked as the owner's.
 **Scope:** Musaeum recognises a connected Kobo, sends books to it, shows which books are on it, and removes them from it. This closes `tasks.md`'s _Kobo — not detected as a device_ entry.
 **Depends on:** `docs/invariants/device-transfer.md` (every rule there that this document does not name still holds for a Kindle and is unchanged), `docs/invariants/files-and-deletion.md` (lookup by extension, the `derived/` folder).
 
@@ -60,7 +60,7 @@ The Kobo shows each book under the title and author inside the file, not under i
 The Kobo's format order is decided per book, finding each file by extension (invariant 2):
 
 1. **EPUB**, if the book has one.
-2. **MOBI**, if the book has one. The Kobo opens unprotected MOBI. _This is to be confirmed in the live check (AC9); if it fails there, MOBI leaves the list and a MOBI-only book is refused like AZW3._
+2. **MOBI**, if the book has one. The Kobo opens unprotected MOBI. _Settled in the live check (AC9, 2026-12-12): MOBI opens on the owner's Kobo, so it stays in the list._
 3. **A PDF-only book: its reflow.** Run `reflow.ensure` (the reader's own pass, as the Kindle path already does) and copy `derived/reflow.epub` as `{title}.epub`. There is no AZW3 step. The derived-folder rules hold: nothing is added to `formats` or written to `metadata.json`.
 4. **The PDF itself**, only as the fallback when the reflow refuses the book, the engine is down or the pass fails. Each case logs one line and never fails the send (invariant 12), as on the Kindle. The Kobo reads PDF natively.
 5. **Otherwise, the send fails** with a sentence. An AZW3-only book (29 in the owner's library) gets: _"This book is only in AZW3, which a Kobo can't read."_ A folder with no readable file keeps the Kindle sentence's shape, naming the Kobo.
