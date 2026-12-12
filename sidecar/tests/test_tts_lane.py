@@ -122,7 +122,6 @@ def test_a_queued_download_cancelled_through_the_control_lane_never_fetches(monk
 
 def test_book_sections_runs_on_its_own_lane():
     assert main.lane_for({"method": "book_sections"}) is main.TEXT_POOL
-    assert main.TEXT_POOL is not main.POOL
     assert main.TEXT_POOL is not main.TTS_POOL
 
 

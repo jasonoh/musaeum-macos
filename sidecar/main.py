@@ -152,8 +152,8 @@ METHODS = {
 # quick and must never queue behind a Google Books call or a reflow, so those two get a
 # small control lane; the download itself is long and stays on the shared pool. A phone's
 # book read is short and CPU-light, so it gets a single thread of its own: the shared
-# queue is FIFO and unbounded, and a read behind a bulk refresh would outlast its timeout. CPU
-# contention remains and is measured live (spec AC21), not assumed away here.
+# queue is FIFO and unbounded, and a read behind a bulk refresh would outlast its timeout.
+# CPU contention remains and is measured live (spec AC21), not assumed away here.
 POOL = ThreadPoolExecutor(max_workers=4)
 TTS_POOL = ThreadPoolExecutor(max_workers=1)
 CONTROL_POOL = ThreadPoolExecutor(max_workers=2)
