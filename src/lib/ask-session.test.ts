@@ -366,6 +366,12 @@ describe('the book budget', () => {
     const g = gate({ budget, isFirstOfStretch: false })
     const per = 0.07
     expect(g).toMatchObject({ kind: 'approve', suggestedBudget: 1.5 + suggestBudgetUsd(0, per) })
+    // Where the budget is not on a $0.25 step, the increment is what wins: 1.51 + 0.75, not
+    // spent-plus-send rounded (1.45 + 0.07 + 0.70 → 2.25). The case above cannot tell them apart.
+    expect(gate({ budget: { ...budget, budget: 1.51 }, isFirstOfStretch: false })).toMatchObject({
+      kind: 'approve',
+      suggestedBudget: expect.closeTo(2.26, 9)
+    })
     expect(gate({ budget: { ...budget, spent: 1.0 }, isFirstOfStretch: false })).toEqual({
       kind: 'send'
     })

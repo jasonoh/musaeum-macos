@@ -12,8 +12,6 @@ const FIELD_NAMES: Record<FigureKey, string> = {
   cachedInputPerMTok: 'cached price'
 }
 
-const KEYS: FigureKey[] = ['contextWindow', 'inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
-
 /** `a`, `a and b`, `a, b and c`. */
 function listOf(items: string[]): string {
   if (items.length <= 1) return items.join('')
@@ -32,23 +30,45 @@ function fetchedPhrase(at: number, now: number): string {
   return `fetched ${days} days ago`
 }
 
-export function describeFigureSource(f: ModelFigures, now: number): string {
+/**
+ * Local is the endpoint, never the price: a free remote model has zero prices
+ * too, and it still runs on someone else's machine with its catalog's window.
+ */
+export function isLocalFigures(f: ModelFigures): boolean {
+  return f.source === 'local'
+}
+
+const PRICE_KEYS: FigureKey[] = ['inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
+
+/**
+ * `short` is Settings' row, which shows the numbers beside it and needs only
+ * the name ("OpenRouter, fetched today"); the picker's footer shows a cost, so
+ * it says whose price that cost is from.
+ */
+export function describeFigureSource(
+  f: ModelFigures,
+  now: number,
+  opts: { short?: boolean } = {}
+): string {
   const failed = f.catalogFailed ? " (couldn't refresh)" : ''
   if (f.source === 'none') return `No prices yet${failed}`
-  if (f.source === 'local') return 'free (local)'
 
-  const listed = (at: number) => `OpenRouter's listed price, ${fetchedPhrase(at, now)}`
+  const yours = listOf(f.overridden.map((k) => FIELD_NAMES[k]))
+  if (isLocalFigures(f)) {
+    // A typed price on a local endpoint is the reader's, and no longer "free"
+    if (f.overridden.some((k) => k !== 'contextWindow')) return 'your figures'
+    return f.overridden.length ? `free (local); ${yours} yours` : 'free (local)'
+  }
+
+  const name = opts.short ? 'OpenRouter' : "OpenRouter's listed price"
+  const listed = (at: number) => `${name}, ${fetchedPhrase(at, now)}`
   if (f.source === 'catalog') return listed(f.catalogFetchedAt ?? now) + failed
 
-  // `manual`: any override makes the whole source manual, so what the rest came
-  // from has to be read off the values the override left alone.
-  const yours = listOf(f.overridden.map((k) => FIELD_NAMES[k]))
-  const leftAlone = KEYS.filter((k) => !f.overridden.includes(k))
-  const prices = leftAlone.filter((k) => k !== 'contextWindow' && f[k] != null)
-  // A local server's zero prices survive a typed window; only a local model is free that way.
-  if (prices.length > 0 && prices.every((k) => f[k] === 0)) return `free (local); ${yours} yours`
-  const fromCatalog = leftAlone.some((k) => f[k] != null)
-  if (fromCatalog && f.catalogFetchedAt != null)
+  // `manual`: any override makes the whole source manual, so where the rest
+  // came from is read off the values the override left alone — the prices
+  // only: a window from the catalog does not make typed prices its listing.
+  const pricesFromCatalog = PRICE_KEYS.some((k) => !f.overridden.includes(k) && f[k] != null)
+  if (pricesFromCatalog && f.catalogFetchedAt != null)
     return `${listed(f.catalogFetchedAt)}; ${yours} yours${failed}`
   return `your figures${failed}`
 }

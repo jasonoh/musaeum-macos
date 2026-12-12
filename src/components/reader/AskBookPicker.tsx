@@ -7,7 +7,7 @@ import { canPrice, estimateTokens, firstSendUsd, followUpUsd } from '@ask/book-c
 import { buildBookBlock, tokensShort, usd } from '@/lib/ask-book'
 import { gateBookSend, type BookBudget, type BookGate } from '@/lib/ask-session'
 import { measureBook, sectionIndexOf } from '@/lib/book-text'
-import { describeFigureSource } from '@/lib/figures-text'
+import { describeFigureSource, isLocalFigures } from '@/lib/figures-text'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useReaderStore } from '@/stores/reader.store'
 import { ModalBackdrop } from '@/components/shared/Backdrop'
@@ -287,7 +287,7 @@ function PickerFooter({
     )
   }
   const tokens = `~${tokensShort(block.tokens)} tokens`
-  if (figures.source === 'local' || (figures.inputPerMTok === 0 && !figures.outputPerMTok)) {
+  if (isLocalFigures(figures)) {
     return (
       <p className="text-[10px] leading-tight text-parchment-faint">
         {tokens} · {describeFigureSource(figures, now)}
@@ -318,9 +318,7 @@ function ManualFigures({
   figures: ModelFigures | null
   onFigures: (figures: ModelFigures) => void
 }) {
-  const local =
-    !!figures &&
-    (figures.source === 'local' || (figures.inputPerMTok === 0 && !figures.outputPerMTok))
+  const local = !!figures && isLocalFigures(figures)
   const [fields, setFields] = useState({ contextWindow: '', input: '', output: '', cached: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)

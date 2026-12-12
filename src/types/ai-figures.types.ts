@@ -1,4 +1,4 @@
-/** Where a model's context window and prices came from (spec D2, first hit wins). */
+/** Where a model's context window and prices came from (spec D2, first hit wins). A local endpoint stays `local` with a typed window; `overridden` says what was typed. */
 export type FiguresSource = 'manual' | 'local' | 'catalog' | 'none'
 
 /** The four numbers a model's figures carry, in the order a manual override reports them. */

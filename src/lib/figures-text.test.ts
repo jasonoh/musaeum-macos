@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelFigures } from '@shared/ai-figures.types'
-import { describeFigureSource } from './figures-text'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { describeFigureSource, isLocalFigures } from './figures-text'
 
 /** Noon local time, so a day's arithmetic is never a DST hour away from midnight. */
 const NOW = new Date(2026, 11, 12, 12, 0, 0).getTime()
@@ -65,6 +67,39 @@ describe('describeFigureSource', () => {
     expect(describeFigureSource(typed, NOW)).toBe('your figures')
   })
 
+  it('reads the catalog off the prices it left alone, not the window', () => {
+    // Every price typed: the catalog supplied only the window, so the prices are not its listing
+    const prices: ModelFigures = {
+      ...CATALOG,
+      source: 'manual',
+      overridden: ['inputPerMTok', 'outputPerMTok', 'cachedInputPerMTok']
+    }
+    expect(describeFigureSource(prices, NOW)).toBe('your figures')
+  })
+
+  it('never calls a free remote model local because its prices are zero', () => {
+    const free: ModelFigures = {
+      ...CATALOG,
+      inputPerMTok: 0,
+      outputPerMTok: 0,
+      cachedInputPerMTok: 0,
+      source: 'manual',
+      overridden: ['contextWindow']
+    }
+    expect(describeFigureSource(free, NOW)).toBe(
+      "OpenRouter's listed price, fetched today; context window yours"
+    )
+    expect(isLocalFigures(free)).toBe(false)
+  })
+
+  it('has a short form for Settings that names the catalog without the price claim', () => {
+    expect(describeFigureSource(CATALOG, NOW, { short: true })).toBe('OpenRouter, fetched today')
+    const over: ModelFigures = { ...CATALOG, source: 'manual', overridden: ['contextWindow'] }
+    expect(describeFigureSource(over, NOW, { short: true })).toBe(
+      'OpenRouter, fetched today; context window yours'
+    )
+  })
+
   it('calls a local model free, and an empty one unpriced', () => {
     const local: ModelFigures = {
       ...CATALOG,
@@ -76,15 +111,15 @@ describe('describeFigureSource', () => {
       catalogFetchedAt: null
     }
     expect(describeFigureSource(local, NOW)).toBe('free (local)')
-    // A typed window makes the source `manual`; the zero prices are still the local server's
+    // A typed window keeps the source `local`: the endpoint, not the prices, is what makes it free
     const typedLocal: ModelFigures = {
       ...local,
       contextWindow: 32_768,
-      source: 'manual',
       catalogFetchedAt: daysAgo(1),
       overridden: ['contextWindow']
     }
     expect(describeFigureSource(typedLocal, NOW)).toBe('free (local); context window yours')
+    expect(isLocalFigures(typedLocal)).toBe(true)
     const none: ModelFigures = {
       ...CATALOG,
       contextWindow: null,
@@ -101,5 +136,18 @@ describe('describeFigureSource', () => {
     expect(describeFigureSource(stale, NOW)).toBe(
       "OpenRouter's listed price, fetched 2 days ago (couldn't refresh)"
     )
+  })
+})
+
+describe('the picker keys "local" on the source', () => {
+  it('reads isLocalFigures, never an all-zero price test', () => {
+    // No DOM harness for the picker: the wiring is decided by reading the file.
+    // A zero-price check there would call a free remote model local again.
+    const picker = readFileSync(
+      join(process.cwd(), 'src', 'components', 'reader', 'AskBookPicker.tsx'),
+      'utf8'
+    )
+    expect(picker.split('isLocalFigures(figures)').length - 1).toBe(2)
+    expect(picker).not.toMatch(/inputPerMTok === 0/)
   })
 })
