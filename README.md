@@ -6,7 +6,7 @@
 
 **Your ebook library, where you keep it — on a NAS, an external drive, or a folder on your Mac.**
 
-Import once, let the metadata fill itself in, read the books, and send them to a Kindle. No server, no account, no Docker, and no database in your library folder.
+Import once, let the metadata fill itself in, read the books, and send them to a Kindle or a Kobo. No server, no account, no Docker, and no database in your library folder.
 
 [![CI](https://github.com/jasonoh/musaeum-macos/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonoh/musaeum-macos/actions/workflows/ci.yml)
 [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=jasonoh_musaeum-macos&metric=security_rating)](https://sonarcloud.io/summary/overall?id=jasonoh_musaeum-macos)
@@ -39,7 +39,7 @@ Import once, let the metadata fill itself in, read the books, and send them to a
 | 🔎 **Metadata**          | Hydrated automatically          | The file itself, Google Books, OpenLibrary and Goodreads. Disagreements go to a review queue; a field you edit stays yours.                                                                                                                                                                         |
 | 🗂️ **Library**           | Built for 7,000+ books          | Virtualized grid and list, full-text search in about 18 ms, facets, six sorts, shelves and reading queues, bulk actions.                                                                                                                                                                            |
 | 📖 **Reader**            | EPUB, MOBI, AZW3 and PDF in-app | Search inside the book, highlights and notes, listening in a free local voice, an optional Ask panel pointed at a model you choose, and a reading position that follows you between machines. A PDF-only book is prepared into a readable EPUB on demand, and its original PDF is one gesture away. |
-| 📲 **Kindle**            | Over USB                        | Knows what's already on the device, converts to AZW3 on demand, and says what a send actually did.                                                                                                                                                                                                  |
+| 📲 **Kindle and Kobo**   | Over USB                        | Knows what's already on the device and says what a send actually did. A Kindle gets AZW3, converted on demand; a Kobo gets the EPUB as it is, with nothing converted and its library loans left alone.                                                                                              |
 | 📟 **E-readers**         | OPDS over Tailscale             | Browse by author, series, title or unread, search, and download from KOReader or Librera on an e-ink reader, at home or away. Off by default, tailnet-only, behind a token.                                                                                                                         |
 | 💾 **Storage**           | A share, a drive or a folder    | A NAS gets mount recovery and an offline read-only cache; a plain folder doesn't pretend a server exists.                                                                                                                                                                                           |
 | 🎨 **Theming**           | A dark library, in your colors  | Import a base16, iTerm2 or Obsidian palette. Contrast floors are enforced, and a palette that can't hold them is refused.                                                                                                                                                                           |
@@ -77,7 +77,7 @@ Musaeum is one person's Mac app, so the servers beat it on reach and Calibre bea
 | **Comics and manga**       | ❌                                  | ⚠️                     | ❔                        | ✅             | ✅               | ✅            |
 | **Audiobooks**             | ❌                                  | ❔                     | ❔                        | ✅             | ❌               | ❌            |
 | **Kindle**                 | ✅ USB, judged by content           | ✅                     | ✅ Auto-send              | ❔             | ❔               | ❔            |
-| **Kobo / KOReader / OPDS** | ⚠️ OPDS over Tailscale, no sync     | ❔                     | ✅                        | ✅             | ✅               | ✅            |
+| **Kobo / KOReader / OPDS** | ⚠️ Kobo on USB, OPDS, no sync       | ❔                     | ✅                        | ✅             | ✅               | ✅            |
 | **iPhone app**             | ⚠️ Build from source                | ❔                     | ❔                        | ✅ App Store   | ❔               | ❔            |
 | **License**                | MIT                                 | GPL-3.0                | GPL-3.0                   | AGPL-3.0       | GPL-3.0          | MIT           |
 
