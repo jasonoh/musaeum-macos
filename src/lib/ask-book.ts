@@ -6,7 +6,7 @@
  */
 import type { ModelFigures } from '@shared/ai-figures.types'
 import { costsNothing, firstSendUsd, followUpUsd } from '@ask/book-cost'
-import { describeFigureSource } from './figures-text'
+import { describeFigureSource } from '@ask/figures-text'
 
 /** `$0.56`; a non-zero amount under half a cent reads `$0.01`, so "about" never says nothing. */
 export function usd(amount: number): string {
