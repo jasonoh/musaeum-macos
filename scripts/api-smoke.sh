@@ -863,6 +863,27 @@ if [ -n "$ASK_BOOK_ID" ]; then
   fi
 fi
 
+# The book rung (phone book slice 3b). Needs a model set (the stream is the same
+# route) and this run's own upload, whose one chapter is the key `s0`. A preview
+# assembles, discloses and gates but calls no model, so nothing is spent.
+if [ "$AI_AVAILABLE" = "true" ] && [ -n "${UPLOAD_ID:-}" ]; then
+  BOOK_PREVIEW="{\"bookId\":\"$UPLOAD_ID\",\"mode\":\"preview\",\"rung\":\"book\",\"book\":{\"chapters\":[\"s0\"],\"budget\":{\"spent\":0,\"budget\":0,\"estimated\":false,\"freeSendUsed\":false}}}"
+  code=$(request /api/ai/ask -X POST -H 'Content-Type: application/json' --data "$BOOK_PREVIEW")
+  check 'a book-rung preview answers 200' 200 "$code"
+  check 'its first event is a disclosure' 'event: disclosure' "$(grep -m1 '^event:' "$BODY")"
+  check 'the disclosure is at the book rung' book \
+    "$(grep -m1 -A1 '^event: disclosure' "$BODY" | sed -n 's/^data: //p' | jq -r '.rung')"
+  check 'the disclosure counts the one chapter' 1 \
+    "$(grep -m1 -A1 '^event: disclosure' "$BODY" | sed -n 's/^data: //p' | jq -r '.book.chapters')"
+  check 'its second event is the gate' 'event: gate' "$(grep '^event:' "$BODY" | sed -n 2p)"
+  check 'its last event is a done' 'event: done' "$(grep '^event:' "$BODY" | tail -1)"
+
+  code=$(request /api/ai/ask -X POST -H 'Content-Type: application/json' \
+    --data "{\"bookId\":\"$UPLOAD_ID\",\"mode\":\"preview\",\"rung\":\"book\",\"book\":{\"chapters\":[\"s0\"]}}")
+  check 'a book-rung request with no budget answers 400' 400 "$code"
+  check 'the refusal is the contract body' 'bad request' "$(jq -r '.error' "$BODY")"
+fi
+
 code=$(request /api/ai/ask -X POST -H 'Content-Type: application/json' --data '{"bookId":"x","mode":"stream"}')
 check 'an unknown mode answers 400' 400 "$code"
 check 'the refusal is the contract body' 'bad request' "$(jq -r '.error' "$BODY")"

@@ -1,4 +1,5 @@
-import { readFileSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import { connect } from 'node:net'
@@ -9,8 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeBook } from '../../../test/helpers/book'
 import { AI_CONFIG_KEYS } from '../services/ai'
 import { ASK_BODY_MAX_BYTES } from '../services/api/ask'
+import { resetBookSectionsCacheForTests } from '../services/book-sections'
 import * as db from '../services/db'
 import { setMainWindow } from '../services/events'
+import * as nas from '../services/nas-manager'
+import * as sidecar from '../services/sidecar'
 import { ASK_HEARTBEAT_MS, createRestApiServer } from './rest'
 
 /**
@@ -39,6 +43,17 @@ vi.mock('electron', async (importOriginal) => {
   // method (which is why `rest.test.ts` carries this same mock): without it the
   // two health cases below answer 500 from the handler's own catch.
   return { ...actual, app: { ...actual.app, getVersion: () => APP_VERSION } }
+})
+
+vi.mock('../services/sidecar', () => ({
+  assertAvailable: vi.fn(),
+  call: vi.fn(),
+  onNotification: vi.fn(() => () => {})
+}))
+
+vi.mock('../services/nas-manager', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/nas-manager')>()
+  return { ...actual, isOnline: vi.fn(() => true) }
 })
 
 const TOKEN = 'a1b2c3d4'.repeat(8)
@@ -127,6 +142,19 @@ async function stub(handler: (req: IncomingMessage, res: ServerResponse) => void
   db.setConfig(AI_CONFIG_KEYS.baseUrl, url)
   db.setConfig(AI_CONFIG_KEYS.model, 'test-model')
   return { requests, closed }
+}
+
+/**
+ * End a test's hung asks the way a phone does, then wait until each upstream
+ * request has been cancelled. The upstream's own close is the observable end of
+ * a relay's ask (the gate is private to the server), so no test finishes with a
+ * slot still being torn down. Callers have already seen each ask's 200 and
+ * `up.requests` reach `n`, so the abort lands after the upstream body did.
+ */
+async function hangUp(up: { requests: string[]; closed: boolean[] }, ...ctrls: AbortController[]) {
+  await vi.waitFor(() => expect(up.requests).toHaveLength(ctrls.length))
+  for (const c of ctrls) c.abort()
+  await vi.waitFor(() => expect(up.closed).toHaveLength(ctrls.length))
 }
 
 const sse = (text: string) =>
@@ -490,7 +518,7 @@ describe('POST /api/ai/ask — the heartbeat interval', () => {
 
 describe('POST /api/ai/ask — concurrency and hanging up', () => {
   it('turns the third concurrent ask away with 503 busy and Retry-After: 1', async () => {
-    await stub(hanging)
+    const up = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
     const first = await post(ASK, auth, c1.signal)
@@ -503,20 +531,17 @@ describe('POST /api/ai/ask — concurrency and hanging up', () => {
     expect(await third.json()).toEqual({ error: 'busy' })
     expect(third.headers.get('retry-after')).toBe('1')
 
-    c1.abort()
-    c2.abort()
+    await hangUp(up, c1, c2)
   })
 
   it('aborts the upstream request when the phone hangs up, and frees the slot', async () => {
     const up = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
-    await post(ASK, auth, c1.signal)
-    await post(ASK, auth, c2.signal)
+    expect((await post(ASK, auth, c1.signal)).status).toBe(200)
+    expect((await post(ASK, auth, c2.signal)).status).toBe(200)
 
-    c1.abort()
-    c2.abort()
-    await vi.waitFor(() => expect(up.closed.length).toBe(2))
+    await hangUp(up, c1, c2)
 
     // The slots came back: two more asks are admitted
     const c3 = new AbortController()
@@ -565,5 +590,171 @@ describe('GET /api/health — the ai member', () => {
     expect(body.ai.available).toBe(false)
     expect(body.ai.reason).toMatch(/model/i)
     expect(body.ai.model).toBeNull()
+  })
+})
+
+describe('POST /api/ai/ask — the book rung reads the book before it takes a slot (R10)', () => {
+  const SECTIONS = {
+    sections: [
+      { href: 'OEBPS/c1.xhtml', text: 'Call me Ishmael. Some years ago.' },
+      { href: 'OEBPS/c2.xhtml', text: 'The carpet-bag.' }
+    ],
+    toc: [
+      { label: 'Loomings', href: 'OEBPS/c1.xhtml', depth: 0 },
+      { label: 'The Carpet-Bag', href: 'OEBPS/c2.xhtml', depth: 0 }
+    ]
+  }
+  const BOOK_ASK = {
+    bookId: 'e1',
+    mode: 'ask',
+    rung: 'book',
+    question: 'Who tells this story?',
+    book: {
+      chapters: ['s0'],
+      budget: { spent: 0, budget: 0, estimated: false, freeSendUsed: false },
+      approvedBudgetUsd: null,
+      at: { href: null, fraction: null }
+    }
+  }
+  let root: string
+  const epub = () => join(root, 'books', 'e1', 'Book.epub')
+
+  beforeEach(async () => {
+    resetBookSectionsCacheForTests()
+    vi.mocked(sidecar.call)
+      .mockReset()
+      .mockResolvedValue(SECTIONS as never)
+    // A free, windowed model, so the gate says `send` and the stream reaches the stub.
+    db.setConfig(
+      AI_CONFIG_KEYS.modelOverrides,
+      JSON.stringify({
+        'test-model': { contextWindow: 200_000, inputPerMTok: 0, outputPerMTok: 0 }
+      })
+    )
+    root = mkdtempSync(join(tmpdir(), 'musaeum-rest-ask-book-'))
+    await nas.setLibraryRoot(root)
+    vi.mocked(nas.isOnline).mockReturnValue(true)
+    mkdirSync(join(root, 'books', 'e1'), { recursive: true })
+    writeFileSync(epub(), 'epub bytes')
+    db.insertBook({
+      ...makeBook('e1', 'Moby-Dick'),
+      nasPath: 'books/e1',
+      formats: ['epub']
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    db.deleteConfig(AI_CONFIG_KEYS.modelOverrides)
+    db.deleteBook('e1')
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('a book-rung ask on an EPUB book streams disclosure, gate, done', async () => {
+    await stub(answering('Ishmael.'))
+    const res = await post(BOOK_ASK)
+    expect(res.status).toBe(200)
+    const seen = events(await res.text())
+    expect(seen.map((e) => e.event)).toEqual(['disclosure', 'gate', 'delta', 'done'])
+    expect(vi.mocked(sidecar.call)).toHaveBeenCalledTimes(1)
+  })
+
+  it('offline answers 503 library offline, and the sidecar is never asked', async () => {
+    await stub(answering('x'))
+    vi.mocked(nas.isOnline).mockReturnValue(false)
+    const res = await post(BOOK_ASK)
+    expect(res.status).toBe(503)
+    expect(vi.mocked(sidecar.call)).not.toHaveBeenCalled()
+    const body = (await res.json()) as { error: string }
+    expect(body.error).toBe('library offline')
+  })
+
+  it('a book with no text answers 404 no text', async () => {
+    await stub(answering('x'))
+    db.deleteBook('e1')
+    db.insertBook({ ...makeBook('e1', 'Moby-Dick'), nasPath: 'books/e1', formats: ['azw3'] })
+    const res = await post(BOOK_ASK)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'no text' })
+  })
+
+  it('a sidecar rejection answers 500 internal before any stream', async () => {
+    const up = await stub(answering('x'))
+    vi.mocked(sidecar.call).mockRejectedValue(new Error('sidecar down'))
+    const res = await post(BOOK_ASK)
+    expect(res.status).toBe(500)
+    expect(res.headers.get('content-type')).not.toMatch(/event-stream/)
+    expect(await res.json()).toEqual({ error: 'internal' })
+    expect(up.requests).toHaveLength(0)
+  })
+
+  it('an unknown chapter key answers 400 and takes no slot', async () => {
+    const up = await stub(hanging)
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+    expect((await post(ASK, auth, c1.signal)).status).toBe(200)
+    expect((await post(ASK, auth, c2.signal)).status).toBe(200)
+
+    const res = await post({ ...BOOK_ASK, book: { ...BOOK_ASK.book, chapters: ['s99'] } })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'bad request' })
+
+    await hangUp(up, c1, c2)
+  })
+
+  it('a chapter key from before the file changed answers 400', async () => {
+    await stub(answering('x'))
+    const keyed = { ...BOOK_ASK, book: { ...BOOK_ASK.book, chapters: ['s1'] } }
+    const first = await post(keyed)
+    expect(first.status).toBe(200)
+    await first.text()
+
+    vi.mocked(sidecar.call).mockResolvedValue({
+      sections: SECTIONS.sections.slice(0, 1),
+      toc: SECTIONS.toc.slice(0, 1)
+    } as never)
+    writeFileSync(epub(), 'epub bytes, one chapter fewer')
+    const later = new Date(Date.now() + 60_000)
+    utimesSync(epub(), later, later)
+
+    const res = await post(keyed)
+    expect(res.status).toBe(400)
+  })
+
+  it('a phone that hangs up during the read takes no slot and calls no model', async () => {
+    const up = await stub(answering('x'))
+    const aiService = await import('../services/ai')
+    const askSpy = vi.spyOn(aiService, 'ask')
+    let release!: (v: unknown) => void
+    vi.mocked(sidecar.call).mockReturnValue(new Promise((r) => (release = r)) as never)
+
+    const abort = new AbortController()
+    const pending = post(BOOK_ASK, auth, abort.signal).catch(() => null)
+    await vi.waitFor(() => expect(vi.mocked(sidecar.call)).toHaveBeenCalled())
+    abort.abort()
+    await pending
+    // Let the server see the socket close before the read settles.
+    await new Promise((r) => setTimeout(r, 50))
+    release(SECTIONS)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(up.requests).toHaveLength(0)
+    expect(askSpy).not.toHaveBeenCalled()
+
+    // Both slots are free: two hung asks are still admitted.
+    vi.mocked(sidecar.call).mockResolvedValue(SECTIONS as never)
+    const hung = await stub(hanging)
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+    expect((await post(ASK, auth, c1.signal)).status).toBe(200)
+    expect((await post(ASK, auth, c2.signal)).status).toBe(200)
+    await hangUp(hung, c1, c2)
+  })
+
+  it('the passage rung never reads the book', async () => {
+    await stub(answering('x'))
+    const res = await post({ ...ASK, bookId: 'e1', rung: 'passage' })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(vi.mocked(sidecar.call)).not.toHaveBeenCalled()
   })
 })

@@ -12,7 +12,7 @@ import type { AiStatus, ChatMessage } from '@shared/ai.types'
 import type { ModelFigures } from '@shared/ai-figures.types'
 import { buildAskMessages, describeEgress, type BookBlock } from '@ask/ask-context'
 import type { BookGate } from '@ask/book-budget'
-import { buildBookBlock } from '@ask/book-chapters'
+import { BOOK_QUESTION_PLACEHOLDER, buildBookBlock } from '@ask/book-chapters'
 import { DEFAULT_THRESHOLD_USD, promptTokensOf } from '@ask/book-cost'
 import { usd } from '@/lib/ask-book'
 import { askStatusOf, citationFor, nextRequestId, verdictNotice } from '@/lib/ask-session'
@@ -48,16 +48,6 @@ type EndpointRead =
 
 /** How much of a highlight the composer shows. The payload has its own cap. */
 const SELECTION_PREVIEW_CHARS = 160
-
-/**
- * The composer's disclosure has to describe a payload *before* a question
- * exists, and `buildAskMessages` refuses an empty ask on purpose (that refusal
- * is a caller bug, not a failure mode). The placeholder stands in for the
- * question, not for a member: the member list is derived from the payload's own
- * fields, and an ask always carries its question — so the previewed members are
- * exactly the ones the real send will have.
- */
-const QUESTION_PLACEHOLDER = 'the question you type'
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -393,7 +383,7 @@ export function ReaderAsk({
         author: book.author,
         sectionLabel,
         fraction: percent,
-        question: QUESTION_PLACEHOLDER,
+        question: BOOK_QUESTION_PLACEHOLDER,
         selection,
         book: block,
         history: []
@@ -409,7 +399,7 @@ export function ReaderAsk({
    */
   const egress = useMemo(() => {
     if (endpoint.kind !== 'ready' || !endpoint.status.configured) return null
-    const assembled = assemble(question.trim() || QUESTION_PLACEHOLDER)
+    const assembled = assemble(question.trim() || BOOK_QUESTION_PLACEHOLDER)
     if (!assembled) return null
     return describeEgress({
       endpoint: endpoint.status.endpoint.value,

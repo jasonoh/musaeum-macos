@@ -182,4 +182,56 @@ describe('readBookSections', () => {
     await readBookSections('b1')
     expect(sidecar.call).toHaveBeenCalledTimes(6)
   })
+
+  it('two concurrent reads of an uncached book ask the sidecar once', async () => {
+    addBook('b1', ['Book.epub'], ['epub'])
+    let release!: (v: never) => void
+    vi.mocked(sidecar.call).mockReturnValue(new Promise((r) => (release = r as never)))
+    const a = readBookSections('b1')
+    const b = readBookSections('b1')
+    await vi.waitFor(() => expect(sidecar.call).toHaveBeenCalled())
+    release(OK as never)
+    expect(await a).toEqual({ ok: true, value: OK })
+    expect(await b).toEqual({ ok: true, value: OK })
+    expect(sidecar.call).toHaveBeenCalledTimes(1)
+  })
+
+  it('a rejected read reaches both waiters and is not remembered', async () => {
+    addBook('b1', ['Book.epub'], ['epub'])
+    let fail!: (e: Error) => void
+    const pending = new Promise<never>((_, rej) => (fail = rej))
+    vi.mocked(sidecar.call).mockReturnValueOnce(pending).mockReturnValueOnce(pending)
+    const a = readBookSections('b1')
+    const b = readBookSections('b1')
+    const settled = Promise.allSettled([a, b])
+    await vi.waitFor(() => expect(sidecar.call).toHaveBeenCalled())
+    fail(new Error('sidecar down'))
+    const [ra, rb] = await settled
+    expect(ra.status).toBe('rejected')
+    expect(rb.status).toBe('rejected')
+    const before = vi.mocked(sidecar.call).mock.calls.length
+    vi.mocked(sidecar.call)
+      .mockReset()
+      .mockResolvedValue(OK as never)
+    expect(await readBookSections('b1')).toEqual({ ok: true, value: OK })
+    expect(sidecar.call).toHaveBeenCalledTimes(1)
+    expect(before).toBeGreaterThan(0)
+  })
+
+  it('a read after the file changed does not join the earlier read', async () => {
+    const dir = addBook('b1', ['Book.epub'], ['epub'])
+    let release!: (v: never) => void
+    vi.mocked(sidecar.call).mockReturnValueOnce(new Promise((r) => (release = r as never)))
+    const a = readBookSections('b1')
+    await vi.waitFor(() => expect(sidecar.call).toHaveBeenCalledTimes(1))
+    const file = join(dir, 'Book.epub')
+    writeFileSync(file, 'different, and longer, bytes')
+    const later = new Date(Date.now() + 60_000)
+    utimesSync(file, later, later)
+    const b = readBookSections('b1')
+    await vi.waitFor(() => expect(sidecar.call).toHaveBeenCalledTimes(2))
+    release(OK as never)
+    await a
+    await b
+  })
 })

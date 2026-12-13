@@ -101,9 +101,9 @@ export function gateBookSend(input: BookSendInput): BookGate {
   // a spend that is about to grow by the canceled answer's charge.
   const committed = budget.spent + input.reservedUsd
 
-  const first = firstSendUsd(f, promptTokens)
   const perFollowUp = followUpUsd(f, selectionTokens, Math.max(0, promptTokens - selectionTokens))
-  const next = input.isFirstOfStretch ? first : perFollowUp
+  // Priced and not free here, so the quote is a number.
+  const next = bookSendQuoteUsd(f, promptTokens, selectionTokens, input.isFirstOfStretch)!
 
   if (budget.budget === 0 && !budget.freeSendUsed) {
     // Unrounded on purpose: the suggested budget rounds up to $0.25, so against the $0.10
@@ -131,6 +131,24 @@ export function gateBookSend(input: BookSendInput): BookGate {
     ),
     minimumBudget: committed + next
   }
+}
+
+/**
+ * What this one send is quoted at — the gate's own `next`, and the figure the
+ * phone relay discloses as `estimateUsd`, so the two cannot drift apart. `null`
+ * when the figures cannot price it; `0` when it costs nothing; otherwise the
+ * first-send price on a stretch's first send and the follow-up price after it.
+ */
+export function bookSendQuoteUsd(
+  f: ModelFigures,
+  promptTokens: number,
+  selectionTokens: number,
+  isFirstOfStretch: boolean
+): number | null {
+  if (!canPrice(f)) return null
+  if (costsNothing(f)) return 0
+  if (isFirstOfStretch) return firstSendUsd(f, promptTokens)
+  return followUpUsd(f, selectionTokens, Math.max(0, promptTokens - selectionTokens))
 }
 
 /**

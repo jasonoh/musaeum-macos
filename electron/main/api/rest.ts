@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { networkInterfaces } from 'node:os'
 import { pipeline } from 'node:stream/promises'
 import * as ai from '../services/ai'
+import { prepareBookBlock } from '../services/api/ask-book'
 import { ASK_BODY_MAX_BYTES, frame, healthAi, parseAskRequest, runAsk } from '../services/api/ask'
 import { checkBearer, logRejectedAttempt } from '../services/api/auth'
 import { chaptersPayload } from '../services/api/chapters'
@@ -61,7 +62,7 @@ import {
   shelfKind,
   shelfMemberExists
 } from '../services/db'
-import { readBookSections } from '../services/book-sections'
+import { readBookSections, type BookSections } from '../services/book-sections'
 import * as nas from '../services/nas-manager'
 import * as reflow from '../services/reflow'
 import { addBooks, isShelfGone, moveBooks, removeBooks } from '../services/shelves'
@@ -764,13 +765,37 @@ async function handleAsk(
     return
   }
 
+  // **Attached before the read** (R10): a phone that hangs up during a slow
+  // first read takes no slot and calls no model.
+  const hangup = new AbortController()
+  res.on('close', () => hangup.abort())
+
+  // The book rung reads the book (offline-first) and validates its chapter
+  // keys before it takes a slot; the other rungs never read the book.
+  let bookSections: BookSections | undefined
+  if (parsed.request.rung === 'book' && parsed.request.book) {
+    if (!nas.isOnline()) {
+      sendUnavailable(res, 'offline')
+      return
+    }
+    const read = await readBookSections(parsed.request.bookId)
+    if (!read.ok) {
+      sendJson(res, 404, errorPayload(read.reason === 'no-text' ? 'noText' : 'notFound'))
+      return
+    }
+    if (!prepareBookBlock(read.value, parsed.request.book).ok) {
+      sendJson(res, 400, errorPayload('badRequest'))
+      return
+    }
+    bookSections = read.value
+  }
+  if (hangup.signal.aborted) return
+
   if (!deps.askGate.acquire()) {
     sendJson(res, 503, errorPayload('busy'), { 'retry-after': String(BUSY_RETRY_AFTER_SECONDS) })
     return
   }
 
-  const hangup = new AbortController()
-  res.on('close', () => hangup.abort())
   let beat: ReturnType<typeof setInterval> | undefined
   try {
     res.writeHead(200, {
@@ -789,6 +814,7 @@ async function handleAsk(
     try {
       await runAsk({
         request: parsed.request,
+        bookSections,
         book: { title: book.title, author: book.author ?? null },
         status,
         signal: hangup.signal,
@@ -796,9 +822,12 @@ async function handleAsk(
       })
     } catch (err) {
       // **A total surface, with no reachable input today.** `runAsk` reports its
-      // own failures as `error` events and resolves; the only throw on its path
-      // is the assembler's blank-question refusal, which `parseAskRequest` has
-      // already answered with a 400 above. The arm is here for the contract's
+      // own failures as `error` events and resolves; the throws on its path are
+      // caller-bug refusals — the assembler's blank question, which
+      // `parseAskRequest` has already answered with a 400 above, and the three
+      // in `runBookAsk` (`ask.ts`) — and none is reachable from a parsed
+      // request. On the book rung this arm writes an `error` with no `usage`,
+      // which is unreachable today. The arm is here for the contract's
       // other half — after the 200 headers a failure is an `error` frame, never
       // a 500 — which a rejection would otherwise break by reaching
       // `handleRequest`'s catch on a response that has already started. No input

@@ -118,3 +118,28 @@ def test_a_queued_download_cancelled_through_the_control_lane_never_fetches(monk
     reply = next(m for m in sent if m["id"] == 10)
     assert reply["error"] is None
     assert reply["result"] == {"status": "cancelled"}
+
+
+def test_book_sections_runs_on_its_own_lane():
+    assert main.lane_for({"method": "book_sections"}) is main.TEXT_POOL
+    assert main.TEXT_POOL is not main.TTS_POOL
+
+
+def test_book_sections_answers_while_the_shared_pool_is_saturated(monkeypatch, tmp_path):
+    from tests.azw3_kf8 import build_epub, xhtml
+
+    path = build_epub(tmp_path / "b.epub", chapters=[("c1.xhtml", xhtml("<p>hello</p>"))])
+    sent = []
+    monkeypatch.setattr(main, "send", sent.append)
+    gate = threading.Event()
+    blockers = [main.POOL.submit(gate.wait) for _ in range(4)]
+    try:
+        main.dispatch({"id": 7, "method": "book_sections", "params": {"path": str(path)}})
+        _wait_for(sent, timeout=5.0)
+        assert sent and sent[0]["id"] == 7
+        assert sent[0]["error"] is None
+        assert sent[0]["result"]["sections"][0]["text"] == "hello"
+    finally:
+        gate.set()
+        for b in blockers:
+            b.result(5)

@@ -8,6 +8,19 @@
 import type { BookBlock } from './ask-context'
 import { estimateTokens } from './book-cost'
 
+/**
+ * The composer's disclosure has to describe a payload *before* a question
+ * exists, and `buildAskMessages` refuses an empty ask on purpose (that refusal
+ * is a caller bug, not a failure mode). The placeholder stands in for the
+ * question, not for a member: the member list is derived from the payload's own
+ * fields, and an ask always carries its question — so the previewed members are
+ * exactly the ones the real send will have.
+ *
+ * It lives here so the phone relay's preview prices the same question the Mac
+ * picker's does.
+ */
+export const BOOK_QUESTION_PLACEHOLDER = 'the question you type'
+
 export interface ChapterRow {
   /** Stable across renders: `s${firstSection}`. */
   key: string

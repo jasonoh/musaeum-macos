@@ -456,6 +456,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // The stream
 // ---------------------------------------------------------------------------
 
+export interface AskEnd {
+  accepted: boolean
+  usage: AiUsage | null
+}
+
 /**
  * Where a request's events go when they are not the desktop window's. The REST
  * relay (`services/api/ask.ts`) passes one so a phone's question streams back to
@@ -465,8 +470,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export interface AskSink {
   chunk(delta: string): void
-  done(reason: AskDoneReason): void
-  error(message: string): void
+  done(reason: AskDoneReason, end: AskEnd): void
+  error(message: string, end: Pick<AskEnd, 'accepted'>): void
 }
 
 interface Pending {
@@ -690,8 +695,8 @@ function emitChunk(requestId: string, entry: Pending, delta: string): void {
   broadcast('aiChunk', { requestId, delta })
 }
 
-// `accepted` and `usage` ride only the broadcast events: the phone relay's sink
-// keeps its two-argument shape, so its wire does not change.
+// `accepted` and `usage` ride the broadcast events and the relay's sink alike:
+// the phone's stream is priced from them.
 function done(
   requestId: string,
   entry: Pending,
@@ -702,7 +707,7 @@ function done(
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
-    return deliver(() => sink.done(reason))
+    return deliver(() => sink.done(reason, { accepted, usage }))
   }
   broadcast('aiDone', { requestId, reason, accepted, usage })
 }
@@ -711,7 +716,7 @@ function fail(requestId: string, entry: Pending, message: string, accepted: bool
   entry.settled = true
   if (entry.sink) {
     const sink = entry.sink
-    return deliver(() => sink.error(message))
+    return deliver(() => sink.error(message, { accepted }))
   }
   broadcast('aiError', { requestId, message, accepted })
 }
