@@ -822,9 +822,12 @@ async function handleAsk(
       })
     } catch (err) {
       // **A total surface, with no reachable input today.** `runAsk` reports its
-      // own failures as `error` events and resolves; the only throw on its path
-      // is the assembler's blank-question refusal, which `parseAskRequest` has
-      // already answered with a 400 above. The arm is here for the contract's
+      // own failures as `error` events and resolves; the throws on its path are
+      // caller-bug refusals — the assembler's blank question, which
+      // `parseAskRequest` has already answered with a 400 above, and the three
+      // in `runBookAsk` (`ask.ts`) — and none is reachable from a parsed
+      // request. On the book rung this arm writes an `error` with no `usage`,
+      // which is unreachable today. The arm is here for the contract's
       // other half — after the 200 headers a failure is an `error` frame, never
       // a 500 — which a rejection would otherwise break by reaching
       // `handleRequest`'s catch on a response that has already started. No input

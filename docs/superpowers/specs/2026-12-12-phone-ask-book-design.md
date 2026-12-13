@@ -147,7 +147,7 @@ Each lands alone; 3c needs 3a and 3b on the Mac it talks to.
 
 ## Left to the builder
 
-The cache size (P1); the RPC's lane (the sidecar's ordinary lane is enough: one read per book per conversation); whitespace normalization details in P1, provided a fixed file always yields the same text; the phone's layout and copy within the sheet's existing patterns.
+The cache size (P1); the RPC's lane (the sidecar's ordinary lane is enough: one read per book per conversation; slice 3b's R1 reversed this: `book_sections` runs on its own one-thread lane, see Status); whitespace normalization details in P1, provided a fixed file always yields the same text; the phone's layout and copy within the sheet's existing patterns.
 
 ## Known limits
 

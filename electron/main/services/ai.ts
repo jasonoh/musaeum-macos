@@ -456,6 +456,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // The stream
 // ---------------------------------------------------------------------------
 
+export interface AskEnd {
+  accepted: boolean
+  usage: AiUsage | null
+}
+
 /**
  * Where a request's events go when they are not the desktop window's. The REST
  * relay (`services/api/ask.ts`) passes one so a phone's question streams back to
@@ -463,10 +468,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * panel open. A request with no sink is the desktop panel's and behaves exactly
  * as it always has.
  */
-export interface AskEnd {
-  accepted: boolean
-  usage: AiUsage | null
-}
 export interface AskSink {
   chunk(delta: string): void
   done(reason: AskDoneReason, end: AskEnd): void

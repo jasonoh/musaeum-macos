@@ -144,6 +144,19 @@ async function stub(handler: (req: IncomingMessage, res: ServerResponse) => void
   return { requests, closed }
 }
 
+/**
+ * End a test's hung asks the way a phone does, then wait until each upstream
+ * request has been cancelled. The upstream's own close is the observable end of
+ * a relay's ask (the gate is private to the server), so no test finishes with a
+ * slot still being torn down. Callers have already seen each ask's 200 and
+ * `up.requests` reach `n`, so the abort lands after the upstream body did.
+ */
+async function hangUp(up: { requests: string[]; closed: boolean[] }, ...ctrls: AbortController[]) {
+  await vi.waitFor(() => expect(up.requests).toHaveLength(ctrls.length))
+  for (const c of ctrls) c.abort()
+  await vi.waitFor(() => expect(up.closed).toHaveLength(ctrls.length))
+}
+
 const sse = (text: string) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`
 const answering =
@@ -505,7 +518,7 @@ describe('POST /api/ai/ask — the heartbeat interval', () => {
 
 describe('POST /api/ai/ask — concurrency and hanging up', () => {
   it('turns the third concurrent ask away with 503 busy and Retry-After: 1', async () => {
-    await stub(hanging)
+    const up = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
     const first = await post(ASK, auth, c1.signal)
@@ -518,20 +531,17 @@ describe('POST /api/ai/ask — concurrency and hanging up', () => {
     expect(await third.json()).toEqual({ error: 'busy' })
     expect(third.headers.get('retry-after')).toBe('1')
 
-    c1.abort()
-    c2.abort()
+    await hangUp(up, c1, c2)
   })
 
   it('aborts the upstream request when the phone hangs up, and frees the slot', async () => {
     const up = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
-    await post(ASK, auth, c1.signal)
-    await post(ASK, auth, c2.signal)
+    expect((await post(ASK, auth, c1.signal)).status).toBe(200)
+    expect((await post(ASK, auth, c2.signal)).status).toBe(200)
 
-    c1.abort()
-    c2.abort()
-    await vi.waitFor(() => expect(up.closed.length).toBe(2))
+    await hangUp(up, c1, c2)
 
     // The slots came back: two more asks are admitted
     const c3 = new AbortController()
@@ -674,11 +684,12 @@ describe('POST /api/ai/ask — the book rung reads the book before it takes a sl
     const res = await post(BOOK_ASK)
     expect(res.status).toBe(500)
     expect(res.headers.get('content-type')).not.toMatch(/event-stream/)
+    expect(await res.json()).toEqual({ error: 'internal' })
     expect(up.requests).toHaveLength(0)
   })
 
   it('an unknown chapter key answers 400 and takes no slot', async () => {
-    await stub(hanging)
+    const up = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
     expect((await post(ASK, auth, c1.signal)).status).toBe(200)
@@ -688,14 +699,15 @@ describe('POST /api/ai/ask — the book rung reads the book before it takes a sl
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'bad request' })
 
-    c1.abort()
-    c2.abort()
+    await hangUp(up, c1, c2)
   })
 
   it('a chapter key from before the file changed answers 400', async () => {
     await stub(answering('x'))
     const keyed = { ...BOOK_ASK, book: { ...BOOK_ASK.book, chapters: ['s1'] } }
-    expect((await post(keyed)).status).toBe(200)
+    const first = await post(keyed)
+    expect(first.status).toBe(200)
+    await first.text()
 
     vi.mocked(sidecar.call).mockResolvedValue({
       sections: SECTIONS.sections.slice(0, 1),
@@ -730,13 +742,12 @@ describe('POST /api/ai/ask — the book rung reads the book before it takes a sl
 
     // Both slots are free: two hung asks are still admitted.
     vi.mocked(sidecar.call).mockResolvedValue(SECTIONS as never)
-    await stub(hanging)
+    const hung = await stub(hanging)
     const c1 = new AbortController()
     const c2 = new AbortController()
     expect((await post(ASK, auth, c1.signal)).status).toBe(200)
     expect((await post(ASK, auth, c2.signal)).status).toBe(200)
-    c1.abort()
-    c2.abort()
+    await hangUp(hung, c1, c2)
   })
 
   it('the passage rung never reads the book', async () => {
