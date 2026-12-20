@@ -13,8 +13,8 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "pack": "npm run build && electron-builder",
-    "pack:dir": "npm run build && electron-builder --dir",
+    "pack": "npm run build && APPLE_KEYCHAIN_PROFILE=${APPLE_KEYCHAIN_PROFILE:-musaeum-notary} electron-builder",
+    "pack:dir": "npm run build && electron-builder --dir -c.mac.notarize=false",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . --max-warnings=0",

@@ -17,7 +17,7 @@ You own `electron-builder.yml`, `scripts/`, `build/`, `services/python-env.ts`, 
 ## Rules
 
 - `npm run pack` needs **Node 20.19+**. On Node 18 electron-builder 26 dies with `ERR_REQUIRE_ESM` *after* electron-vite has already built — that reads like a build failure and is not one. Check the Node version before debugging anything else.
-- `mac.identity: null` is load-bearing: it keeps the build machine-independent instead of signing with whatever Developer ID is in the keychain.
+- `mac.identity` names the owner's Developer ID certificate, so the build never signs with whatever else is in the keychain. CI passes `-c.mac.identity=null`; the key never goes to CI.
 - `asarUnpack: '**/*.node'` is load-bearing: a `.node` binary cannot load from inside an asar. The failure is a packaged app that dies opening the DB while dev is fine.
 - `files` is an allowlist. Production `dependencies` ship via electron-builder's own node_modules pass, not that glob — do not "widen" it to fix a missing dep.
 - Test a packaged launch the way Finder launches it: `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin`. A Homebrew python that resolves from your terminal is invisible to a double-clicked `.app`.
@@ -27,7 +27,7 @@ You own `electron-builder.yml`, `scripts/`, `build/`, `services/python-env.ts`, 
 ## Escalate — stop and hand back — when
 
 - The fix would change app behavior rather than how it is built or bundled.
-- Enabling signing or notarization is implied — that is a decision, not a task.
+- Entitlements, the signing identity or the notarization setup would change: that is a decision, not a task.
 - A change would require an entry in `mac.identity`, `extraResources`, or CI.
 - A packaged-only failure survives two focused attempts.
 

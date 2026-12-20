@@ -74,12 +74,18 @@ mac:
   target:
     - target: dmg
       arch: [arm64]
-  # Unsigned first cut. Without this electron-builder auto-discovers whatever
-  # Developer ID happens to be in the keychain, so the build would differ
-  # between machines. Signing + notarization is a tracked follow-up
-  # (tasks.md → Packaging); turning it on means removing this line and adding
-  # hardenedRuntime + entitlements + an afterSign notarize hook.
-  identity: null
+  # Developer ID signing, notarized by electron-builder itself when
+  # APPLE_KEYCHAIN_PROFILE is set (`npm run pack` sets it; docs/releasing.md).
+  # Named rather than discovered, so a keychain holding another Developer ID
+  # cannot change the build. A machine without this certificate, CI included,
+  # packs unsigned with `-c.mac.identity=null`.
+  identity: Jason Oh (PA4N2B6UW5)
+  hardenedRuntime: true
+  # One entitlement, for the app and every nested binary: V8's JIT. Library
+  # validation stays on, since everything the app itself loads is signed by the
+  # same team. The sidecar's Python is a separate process with its own signature.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
 
 dmg:
   contents:

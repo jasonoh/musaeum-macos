@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-19
+
+### Changed
+
+- **The Mac app is signed.** Release builds carry an Apple Developer ID and are sent to Apple for notarization, so macOS can open them without the right-click workaround.
+
 ## [0.19.0] — 2026-12-12
 
 ### Added

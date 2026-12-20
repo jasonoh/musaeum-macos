@@ -9,7 +9,16 @@ npm run pack       # → dist/Musaeum-<version>-arm64.dmg
 npm run pack:dir   # → dist/mac-arm64/Musaeum.app, unpacked, for a quick look
 ```
 
-The version in the file name is `package.json`'s. The DMG is **unsigned**, so macOS needs a right-click → Open the first time. Needs Node 22.12+ and a clean `npm install`; more in `docs/getting-started.md` → _Packaging_. Nothing in CI builds the app; signing and notarization would come first (`tasks.md`).
+The version in the file name is `package.json`'s. `npm run pack` signs the app with the Developer ID certificate and sends it to Apple to be notarized, so it needs the setup below and a network, and it fails if either is missing. `npm run pack:dir` signs but does not notarize. Needs Node 22.12+ and a clean `npm install` (a stale `node_modules` packs the old Electron); more in `docs/getting-started.md` → _Packaging_. CI packs the app unsigned, to check the bundle; releases are built on the owner's Mac, so the signing key never leaves it.
+
+### One-time setup: signing
+
+1. The **Developer ID Application: Jason Oh (PA4N2B6UW5)** certificate and its private key, in the login keychain. Only the team's Account Holder can create one (developer.apple.com → Certificates → **+**, G2 Sub-CA, from a Keychain Access request file). It expires 2028-01-19.
+2. The notarization login, saved under the name `npm run pack` looks for, with an app-specific password from account.apple.com: `xcrun notarytool store-credentials musaeum-notary --apple-id <the developer account's Apple ID> --team-id PA4N2B6UW5`. Set `APPLE_KEYCHAIN_PROFILE` to use another name.
+
+To check a build: `codesign --verify --deep --strict <app>`, `spctl -a -vv <app>` (wants _source=Notarized Developer ID_) and `xcrun stapler validate <app>`.
+
+Without the certificate: `npm run build && npx electron-builder -c.mac.identity=null`.
 
 ## How the version moves
 
