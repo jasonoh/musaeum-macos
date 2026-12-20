@@ -16,6 +16,8 @@ The version in the file name is `package.json`'s. `npm run pack` signs the app w
 1. The **Developer ID Application: Jason Oh (PA4N2B6UW5)** certificate and its private key, in the login keychain. Only the team's Account Holder can create one (developer.apple.com → Certificates → **+**, G2 Sub-CA, from a Keychain Access request file). It expires 2028-01-19.
 2. The notarization login, saved under the name `npm run pack` looks for, with an app-specific password from account.apple.com: `xcrun notarytool store-credentials musaeum-notary --apple-id <the developer account's Apple ID> --team-id PA4N2B6UW5`. Set `APPLE_KEYCHAIN_PROFILE` to use another name.
 
+**Keep the Mac unlocked until `npm run pack` finishes.** macOS hides the saved login while the screen is locked, and the build then fails with _No Keychain password item found for profile: musaeum-notary_; the login is still there. Most of the run is spent waiting on Apple: the first one, on 2026-12-19, took about 20 minutes in all.
+
 To check a build: `codesign --verify --deep --strict <app>`, `spctl -a -vv <app>` (wants _source=Notarized Developer ID_) and `xcrun stapler validate <app>`.
 
 Without the certificate: `npm run build && npx electron-builder -c.mac.identity=null`.
