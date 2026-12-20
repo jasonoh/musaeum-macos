@@ -158,6 +158,17 @@ describe('restartWhenIdle (triage item 16)', () => {
   })
 })
 
+describe('what the process is started with', () => {
+  it('tells Python to write no bytecode, so nothing lands inside a signed bundle', async () => {
+    const { spawn } = await import('child_process')
+    vi.mocked(spawn).mockClear()
+    sidecar.start()
+    expect(vi.mocked(spawn).mock.calls[0]?.[2]?.env).toMatchObject({
+      PYTHONDONTWRITEBYTECODE: '1'
+    })
+  })
+})
+
 describe('quitting (a start that lands after teardown)', () => {
   it('starts nothing after shutdown, and never reads the config', async () => {
     const { resolvePython } = await import('./python-env')

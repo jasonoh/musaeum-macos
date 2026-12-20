@@ -108,6 +108,10 @@ export function start(): boolean {
     env: {
       ...process.env,
       PYTHONUNBUFFERED: '1',
+      // A packaged sidecar runs from inside the app bundle. `__pycache__`
+      // written there is a file the signature does not know, and the app then
+      // fails `codesign --verify`
+      PYTHONDONTWRITEBYTECODE: '1',
       ...(key ? { GOOGLE_BOOKS_API_KEY: key } : {})
     }
   })
