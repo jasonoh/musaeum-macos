@@ -55,8 +55,9 @@ jobs:
       # says what each step catches). pytest cannot: it runs the repo's copy,
       # with requirements-dev.txt installed beside it. helpers/bin holds the
       # reflow and voice helpers, gitignored build outputs electron-builder's
-      # extraResources needs to exist; they are not what this checks.
-      - run: mkdir -p helpers/bin && npx electron-builder --dir
+      # extraResources needs to exist; they are not what this checks. Unsigned:
+      # the Developer ID key stays on the owner's Mac.
+      - run: mkdir -p helpers/bin && npx electron-builder --dir -c.mac.identity=null
       - run: scripts/check-bundled-sidecar.sh dist/mac-arm64/Musaeum.app "$(command -v python3)"
       # SonarQube Cloud (sonar-project.properties). Runs here rather than in its
       # own job so the coverage reports' paths resolve on the machine that wrote

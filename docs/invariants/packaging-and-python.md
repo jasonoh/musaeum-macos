@@ -17,7 +17,9 @@ Three things in that config are load-bearing:
 
 - **`files` is an allowlist** (`out/**`, `package.json`). Production `dependencies` are collected by electron-builder's own node_modules pass, not by this glob, so better-sqlite3 still ships; devDependencies never do.
 - **`asarUnpack: '**/*.node'`** — a `.node` binary can't be loaded from inside an asar. smartUnpack already detects this; it's spelled out because the failure (packaged app dies opening the DB, dev is fine) is expensive to find.
-- **`mac.identity: null`** — without it electron-builder signs with whatever Developer ID is in the keychain, making the build machine-dependent. Removing this line is step one of enabling signing.
+- **`mac.identity` names one certificate** (since 2026-12-19; it was `null`, unsigned, before). Left out, electron-builder signs with whatever Developer ID is in the keychain, making the build machine-dependent. CI overrides it with `-c.mac.identity=null`, so the key stays on the owner's Mac. Every nested binary is signed with it too, `helpers/bin` included, and `build/entitlements.mac.plist` grants `allow-jit` alone: the app, better-sqlite3, the layout helper, espeak and the sidecar's Homebrew Python all ran under it, so `disable-library-validation` is not needed.
+
+**Nothing may write inside the bundle, Python included.** The sidecar runs from `Contents/Resources/sidecar`, so a plain `python main.py` leaves `__pycache__` there and the signature no longer verifies (the unsigned builds all had it). `sidecar.ts` sets `PYTHONDONTWRITEBYTECODE=1`.
 
 `build/` is the default `buildResources` dir, which is both why `icon.icns` is picked up with no `mac.icon` entry and why `build/` isn't copied into the app.
 
