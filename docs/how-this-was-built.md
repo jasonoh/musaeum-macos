@@ -61,7 +61,7 @@ Each case below covers what failed, how it was found, and what prevents it now.
 ## What this doesn't show
 
 - **It's an Electron app, not a native one.** Web technology in an embedded Chromium window, with a Python sidecar, not AppKit or SwiftUI. Only the iOS companion is native.
-- **It's a personal tool, not a supported product.** It's macOS-only and single-user, and the packaged build is unsigned and needs Python 3.11+ for its full feature set.
+- **It's a personal tool, not a supported product.** It's macOS-only and single-user, and the packaged build needs Python 3.11+ for its full feature set.
 - **It hasn't been tested where it's most likely to fail.** Offline mode was verified with a local folder; mount loss mid-import and mid-transfer are still not exercised, and the packaged build hasn't been run on a second Mac.
 - **Some bugs are still open.** The Kindle firmware stopped generating cover thumbnails for new files, and nothing writes covers on send yet, so a fresh send lands without one.
 - **The claim's scope is narrow.** This is software built with an LLM, not around one. It shows how I specify, direct and verify agent-built work, not that I've built LLM systems.
