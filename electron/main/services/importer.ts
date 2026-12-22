@@ -11,7 +11,7 @@ import type {
   ImportResult,
   ImportStep
 } from '@shared/book.types'
-import { sameBookValue, sortableAuthor, sortableTitle } from '@shared/book.types'
+import { joinAuthors, sameBookValue, sortableAuthor, sortableTitle } from '@shared/book.types'
 import type { ConflictCandidate, HydratedField, HydrateOutcome } from '@shared/metadata.types'
 import { HYDRATED_KEY_FIELD } from '@shared/metadata.types'
 import * as bookFiles from './book-files'
@@ -202,7 +202,10 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
       }
     }
     const title = extracted.title?.trim() || titleFromFilename(filePath)
-    const author = extracted.authors?.[0]?.name ?? null
+    // Every author the file names; its own sort key speaks for one name only
+    const names = [...new Set((extracted.authors ?? []).map((a) => a.name))]
+    const author = joinAuthors(names) || null
+    const fileAuthorSort = names.length === 1 ? extracted.authors?.[0]?.sort : null
     const isbn13 = extracted.identifiers?.isbn_13 ?? null
 
     // 2. Duplicate GATE — ISBN-13 or normalized title+author blocks import
@@ -296,7 +299,7 @@ async function importOne(filePath: string, options: ImportOptions = {}): Promise
       title,
       sortTitle: sortableTitle(title),
       author,
-      authorSort: extracted.authors?.[0]?.sort ?? sortableAuthor(author),
+      authorSort: fileAuthorSort ?? sortableAuthor(author),
       publisher: extracted.publisher ?? null,
       publishedDate: extracted.published_date ?? null,
       language: extracted.language ?? null,

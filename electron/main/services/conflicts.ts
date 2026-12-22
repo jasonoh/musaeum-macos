@@ -65,7 +65,13 @@ export async function resolveConflict(conflictId: number, choices: ConflictChoic
   db.updateBook(conflict.bookId, updates)
   // A resolution is a user decision like an edit is: the field it settled must
   // survive the next fetch (see the field-overrides design, D5)
-  fieldOverrides.markFromPatch(conflict.bookId, updates, before)
+  // An author answer locks even when it restates the row: the book's own list
+  // is one of the choices, and unlocked it would be asked about at every fetch
+  fieldOverrides.markFromPatch(
+    conflict.bookId,
+    updates,
+    conflict.field === 'author' ? null : before
+  )
   db.markConflictResolved(conflictId, chosenSource)
 
   const book = db.getBook(conflict.bookId)

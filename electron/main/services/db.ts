@@ -892,10 +892,15 @@ export function findByTitleAuthor(title: string, author: string | null): Book | 
       .trim()
   const rows = getDb().prepare("SELECT * FROM books WHERE title <> '' ").all() as BookRow[]
   const nt = norm(title)
-  const na = author ? norm(author) : null
+  // Co-authors are compared as a set: a file may name only some of a book's
+  // authors, or list them in another order, and still be the same book
+  const authorSet = (s: string | null) => new Set(splitAuthors(s).map(norm))
+  const wanted = authorSet(author)
   for (const r of rows) {
     if (norm(r.title) !== nt) continue
-    if (!na || !r.author || norm(r.author) === na) return rowToBook(r)
+    const held = authorSet(r.author)
+    const [few, many] = held.size < wanted.size ? [held, wanted] : [wanted, held]
+    if ([...few].every((name) => many.has(name))) return rowToBook(r)
   }
   return null
 }

@@ -25,6 +25,7 @@ from extractors.pdf_metadata import extract_pdf_metadata
 from fetchers.goodreads import fetch_series
 from fetchers.google_books import fetch_google_books, search_by_isbn, search_by_title
 from fetchers.openlibrary import KNOWN_ISBN_CAP, fetch_openlibrary, known_isbns
+from pipeline.authors import split_authors
 from pipeline.conflict import merge_metadata
 from pipeline.cover import gather_candidates, score_candidates, select_cover, summarize_candidates
 
@@ -67,7 +68,9 @@ def hydrate_metadata(
             }
 
     # 5. Merge + conflicts
-    merged, conflicts, missing = merge_metadata(sources, source_preferences, locked)
+    merged, conflicts, missing = merge_metadata(
+        sources, source_preferences, locked, current_author=known.get("author")
+    )
 
     # Identifiers baked into the file (or seeded from Calibre) are definitive —
     # online fetches may match a different edition of the same work. Not when
@@ -186,7 +189,7 @@ def search_candidates(file_path: str, book_dir: str, known: dict) -> list:
     isbn_13 = identifiers.get("isbn_13")
     isbn_10 = identifiers.get("isbn_10")
     title = known.get("title")
-    author = known.get("author")
+    author = _search_author(known.get("author"))
 
     # (a) the row's own identifiers, (b) the work's — deduped across both and
     # capped as one sequence, because each entry in it is a Google request
@@ -278,6 +281,7 @@ def _sources(file_path: str, known: dict) -> tuple:
     author = known.get("author") or (
         (embedded.get("authors") or [{}])[0].get("name") if embedded.get("authors") else None
     )
+    author = _search_author(author)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         f_google = pool.submit(_safe, fetch_google_books, isbn_13, title, author)
@@ -286,6 +290,12 @@ def _sources(file_path: str, known: dict) -> tuple:
         openlib = f_ol.result()
 
     return embedded, identifiers, google, openlib
+
+
+def _search_author(author: Optional[str]) -> Optional[str]:
+    """The first name only: a catalog lists co-authors apart, so asking for
+    "A & B" as one author matches nobody."""
+    return next(iter(split_authors(author)), None)
 
 
 def _safe(fn, *args):

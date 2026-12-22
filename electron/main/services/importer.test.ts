@@ -886,6 +886,47 @@ describe('the import duplicate gate', () => {
       await settled
     })
 
+    it.each([
+      ['Neil Gaiman', [{ name: 'Neil Gaiman' }, { name: 'Terry Pratchett' }]],
+      ['Neil Gaiman & Terry Pratchett', [{ name: 'Neil Gaiman' }]],
+      ['Neil Gaiman & Terry Pratchett', [{ name: 'Terry Pratchett' }, { name: 'Neil Gaiman' }]]
+    ])(
+      'matches a book by %s against a file that lists other co-authors',
+      async (author, authors) => {
+        await seed({ ...makeBook('existing', 'Good Omens'), author })
+        scriptSidecar({ title: 'Good Omens', authors })
+
+        const { settled, jobId } = await startImport('omens.epub')
+
+        expect(progress.find((p) => p.step === 'awaiting_dedup_decision')?.duplicate).toMatchObject(
+          {
+            existingBookId: 'existing',
+            matchType: 'title_author'
+          }
+        )
+        resolveDuplicate(jobId, { action: 'skip' })
+        await settled
+      }
+    )
+
+    it('does not match one title by two different authors, and keeps every author the file names', async () => {
+      await seed({ ...makeBook('existing', 'Good Omens'), author: 'Someone Else' })
+      scriptSidecar({
+        title: 'Good Omens',
+        authors: [{ name: 'Neil Gaiman', sort: 'Gaiman, Neil' }, { name: 'Terry Pratchett' }]
+      })
+      const src = join(inbox, 'omens.epub')
+      await fs.writeFile(src, 'ebook bytes')
+
+      const [result] = await addFiles([src])
+      await settleHydration()
+
+      expect(result?.success).toBe(true)
+      const book = getBook(result!.bookId!)
+      expect(book?.author).toBe('Neil Gaiman & Terry Pratchett')
+      expect(book?.authorSort).toBe('Gaiman, Neil & Pratchett, Terry')
+    })
+
     it('prefers the ISBN match when a different book also matches on title+author', async () => {
       await seed({
         ...makeBook('by-isbn', 'An Unrelated Title'),
