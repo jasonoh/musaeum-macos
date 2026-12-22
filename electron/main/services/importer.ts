@@ -792,10 +792,9 @@ export async function writeMetadataJson(
   // a torn file then fails JSON.parse in `rebuildFromBookDirs`, which skips
   // the folder — so the book disappears from the rebuilt catalog entirely.
   //
-  // Unlike writeCatalog, this scratch name cannot be fixed: catalog writes are
-  // serialized through one promise queue (`catalog.ts`'s `enqueue`), so only
-  // one writer ever touches `catalog.json.part` at a time. metadata.json has
-  // no such queue — `reading:saveProgress` is unserialized, and its
+  // The scratch name cannot be fixed. Catalog writes are at least serialized
+  // within this app (`catalog.ts`'s `enqueue`); metadata.json has no such
+  // queue — `reading:saveProgress` is unserialized, and its
   // `lastJsonWrite` bookkeeping updates only after the await, so two page
   // turns in the same session can both see themselves as "first" and both
   // write the same book's metadata.json concurrently. A shared scratch path

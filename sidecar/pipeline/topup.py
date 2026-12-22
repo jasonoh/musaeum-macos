@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from extractors.calibre_db import read_calibre_db
-from pipeline.migrate import _copy_atomic, _migrate_one, _sanitize
+from pipeline.migrate import _copy_atomic, _migrate_one, _sanitize, write_json_atomic
 
 # Sentinel returned by the matcher when a lookup key (identifier or title)
 # maps to more than one library entry — the caller must skip rather than
@@ -115,13 +115,16 @@ def _attach_pdf(pdf_path: str, entry: dict, target_root: str) -> tuple:
     target = os.path.join(book_dir, f"{_sanitize(title)}.pdf")
     _copy_atomic(pdf_path, target)
 
+    # Read again: the copy can take minutes over a share, and the app saves
+    # reading positions and edits to this file meanwhile
+    with open(meta_path, encoding="utf-8") as fh:
+        meta = json.load(fh)
     formats = meta.get("formats") or []
     if "pdf" not in formats:
         formats.append("pdf")
     meta["formats"] = formats
     meta["last_modified"] = datetime.now(timezone.utc).isoformat()
-    with open(meta_path, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, ensure_ascii=False, indent=2)
+    write_json_atomic(meta_path, meta)
 
     return "attached", os.path.getsize(target)
 
