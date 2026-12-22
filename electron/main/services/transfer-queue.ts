@@ -112,9 +112,7 @@ async function runTransfer(job: TransferJob): Promise<void> {
     // reading "Send to Kindle" forever, even right after a successful send.
     const deviceName = `${sanitizeTitle(book.title)}${extname(sourceFile)}`
     try {
-      await copyWithProgress(sourceFile, join(bookFolder, deviceName), (p) =>
-        emit(job, { progress: p })
-      )
+      await copyToDevice(sourceFile, bookFolder, deviceName, (p) => emit(job, { progress: p }))
     } catch (err) {
       throw copyFailure(err, device.name, device.mountPath)
     }
@@ -401,6 +399,49 @@ function copyFailure(err: unknown, deviceName: string, mountPath: string): unkno
   )
 }
 
+/** An unfinished copy: hidden, so neither the device scan nor the reader sees a book. */
+const SCRATCH_PREFIX = '.musaeum-'
+const SCRATCH_SUFFIX = '.part'
+
+/**
+ * Put `source` into the device's book folder as `name`, or leave the folder as
+ * it was. A half-written file under the book's own name reads as "on the
+ * device", and writing over an earlier copy lost that one when the send failed;
+ * so the bytes land under a scratch name and are renamed once they are whole.
+ *
+ * The cost: a re-send needs room for both copies until the rename.
+ */
+async function copyToDevice(
+  source: string,
+  bookFolder: string,
+  name: string,
+  onProgress: (fraction: number) => void
+): Promise<void> {
+  // A send cut off by an unplug could not clean up after itself. Sends run one
+  // at a time, so any scratch file here is a dead one
+  await removeScratch(bookFolder)
+  const scratch = join(bookFolder, `${SCRATCH_PREFIX}${randomUUID()}${SCRATCH_SUFFIX}`)
+  try {
+    await copyWithProgress(source, scratch, onProgress)
+    await fs.rename(scratch, join(bookFolder, name))
+  } catch (err) {
+    await removeScratch(bookFolder)
+    throw err
+  }
+}
+
+/** Best-effort: never the reason a send fails, and never in place of its own error. */
+async function removeScratch(bookFolder: string): Promise<void> {
+  const names = await fs.readdir(bookFolder).catch(() => [])
+  for (const name of names) {
+    // `._` is the AppleDouble file macOS writes beside each file on FAT
+    const own = name.replace(/^\._/, '')
+    if (own.startsWith(SCRATCH_PREFIX) && own.endsWith(SCRATCH_SUFFIX)) {
+      await fs.rm(join(bookFolder, name), { force: true }).catch(() => undefined)
+    }
+  }
+}
+
 /**
  * Stream a file to the device, reporting progress.
  *
@@ -440,7 +481,9 @@ async function copyWithProgress(
     await pipeline(
       handle.createReadStream({ autoClose: false }),
       counter,
-      createWriteStream(target)
+      // Flushed to the device before it closes: the size check below is answered
+      // from the Mac's cache, which a pulled cable would lose
+      createWriteStream(target, { flush: true })
     )
   } finally {
     await handle.close().catch((err) => {
