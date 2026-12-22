@@ -277,3 +277,65 @@ def test_duplicate_isbn_across_library_entries_is_ambiguous_and_skipped(tmp_path
     for uid in ("uuid-x", "uuid-y"):
         folder = os.path.join(str(target), "books", uid)
         assert not any(f.endswith(".pdf") for f in os.listdir(folder))
+
+
+def _interrupt_json_writes(monkeypatch):
+    """Every JSON write gets some bytes out, then the share drops."""
+    def torn(payload, fh, **_):
+        fh.write('{"id":')
+        raise OSError("share dropped")
+
+    monkeypatch.setattr(json, "dump", torn)
+
+
+def test_an_interrupted_attach_leaves_the_old_metadata_whole(calibre_and_target, monkeypatch):
+    calibre_root, target, index = calibre_and_target
+    book_dir = os.path.join(target, "books", "uuid-deep-work")
+    meta_path = os.path.join(book_dir, "metadata.json")
+    before = open(meta_path, encoding="utf-8").read()
+    _interrupt_json_writes(monkeypatch)
+
+    result = topup_pdfs(job_id="j", calibre_path=calibre_root, target_root=target,
+                        library_index=index, notify=lambda m, p: None)
+
+    assert result["stats"]["attached"] == 0
+    assert result["stats"]["errors"] >= 1
+    assert open(meta_path, encoding="utf-8").read() == before
+    assert not [f for f in os.listdir(book_dir) if f.endswith(".part")]
+
+
+def test_an_attach_keeps_what_was_saved_while_the_pdf_was_copying(calibre_and_target, monkeypatch):
+    calibre_root, target, index = calibre_and_target
+    meta_path = os.path.join(target, "books", "uuid-deep-work", "metadata.json")
+    import pipeline.topup as topup_mod
+    copy = topup_mod._copy_atomic
+
+    def copy_while_reading(src, dst):
+        copy(src, dst)
+        # The app saves a reading position during a long copy
+        meta = json.load(open(meta_path, encoding="utf-8"))
+        with open(meta_path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({**meta, "reading_state": {"percent": 40}}))
+
+    monkeypatch.setattr(topup_mod, "_copy_atomic", copy_while_reading)
+    topup_pdfs(job_id="j", calibre_path=calibre_root, target_root=target,
+               library_index=index, notify=lambda m, p: None)
+
+    meta = json.load(open(meta_path, encoding="utf-8"))
+    assert meta["reading_state"] == {"percent": 40}
+    assert "pdf" in meta["formats"]
+
+
+def test_an_interrupted_migration_rewrite_leaves_the_old_metadata_whole(tmp_path, monkeypatch):
+    from pipeline.migrate import _write_metadata_json
+
+    book = {"id": "b", "title": "Deep Work", "formats": ["epub"]}
+    _write_metadata_json(str(tmp_path), book, "2026-12-22T00:00:00Z")
+    before = (tmp_path / "metadata.json").read_text(encoding="utf-8")
+    _interrupt_json_writes(monkeypatch)
+
+    with pytest.raises(OSError):
+        _write_metadata_json(str(tmp_path), {**book, "title": "New"}, "2026-12-22T01:00:00Z")
+
+    assert (tmp_path / "metadata.json").read_text(encoding="utf-8") == before
+    assert os.listdir(tmp_path) == ["metadata.json"]

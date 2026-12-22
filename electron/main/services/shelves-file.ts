@@ -141,8 +141,7 @@ export async function readShelvesFile(root: string): Promise<ShelvesReadState> {
  * `writeCatalog`. Indented, because this file is canonical and a person may
  * open it to repair it.
  *
- * Unlike `writeCatalog`'s fixed `catalog.json.part`, the scratch name here
- * carries a `randomUUID()`, not a pid+counter (`importer.ts`'s
+ * Like `writeCatalog`'s, the scratch name here carries a `randomUUID()`, not a pid+counter (`importer.ts`'s
  * `writeMetadataJson` uses that pair, and explains why there too): this file
  * is written by several Macs sharing the one NAS folder, and a pid is unique
  * only within one machine. Two Macs writing inside the same SMB window could

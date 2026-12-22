@@ -9,6 +9,7 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 - **Accented and non-Latin text from a metadata fetch can no longer be garbled.** Letters such as _é_ or _東_ could arrive damaged when a long reply came in several pieces.
 - **The app no longer fails when its Python helper can't start or stops suddenly.** The action that needed it now reports the reason, and the app tries to start the helper again.
 - **An interrupted send no longer leaves a damaged book on the Kindle or Kobo.** If the device was unplugged or filled up partway, the cut-off file stayed under the book's name and showed as on the device, and sending again could ruin a good copy already there. The book now appears on the device only once it has fully arrived, and an earlier copy stays until then. Sending a book again needs room for both copies while it copies.
+- **Library files are safer when a save is interrupted.** Adding PDFs from Calibre could damage a book's record if the drive dropped partway, or undo a reading position or edit saved while the PDF was copying. Two Macs updating the same library at the same moment could also leave the shared catalog unreadable until it was rebuilt.
 
 ## [0.20.2] — 2026-12-22
 

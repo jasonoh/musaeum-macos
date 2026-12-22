@@ -47,6 +47,23 @@ def _copy_atomic(src: str, dst: str) -> None:
         raise
 
 
+def write_json_atomic(path: str, payload: dict) -> None:
+    """Write `payload` beside `path`, then rename it into place, so a crash or a
+    dropped share never leaves a torn metadata.json. The scratch name is random:
+    the app, on this Mac or another, may be writing the same file."""
+    part = f"{path}.{uuid.uuid4()}.part"
+    try:
+        with open(part, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+        os.replace(part, path)
+    except Exception:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+
+
 def migrate_library(job_id: str, calibre_path: str, target_root: str, hydrate: bool, notify) -> dict:
     def progress(**kwargs):
         notify("migration_progress", {"job_id": job_id, **kwargs})
@@ -229,5 +246,4 @@ def _write_metadata_json(book_dir: str, book: dict, now: str) -> None:
         "date_added": now,
         "last_modified": now,
     }
-    with open(os.path.join(book_dir, "metadata.json"), "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
+    write_json_atomic(os.path.join(book_dir, "metadata.json"), payload)

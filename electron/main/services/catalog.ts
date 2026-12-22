@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import type { Dirent } from 'fs'
 import { basename, join } from 'path'
@@ -117,7 +118,12 @@ export async function readCatalog(root: string): Promise<CatalogFile | null> {
   return result.state === 'ok' ? result.file : null
 }
 
-/** Atomic write: .part then rename, so a crash never leaves a torn catalog. */
+/**
+ * Atomic write: .part then rename, so a crash never leaves a torn catalog. The
+ * scratch name is random because the queue below serializes one app only:
+ * another Mac on the share writes this file too, and with one fixed name either
+ * could rename the other's half-written scratch into place.
+ */
 export async function writeCatalog(root: string, books: Book[]): Promise<void> {
   const file: CatalogFile = {
     version: CATALOG_VERSION,
@@ -125,8 +131,15 @@ export async function writeCatalog(root: string, books: Book[]): Promise<void> {
     books
   }
   const target = catalogPath(root)
-  await fs.writeFile(`${target}.part`, JSON.stringify(file), 'utf8')
-  await fs.rename(`${target}.part`, target)
+  const scratch = `${target}.${randomUUID()}.part`
+  try {
+    await fs.writeFile(scratch, JSON.stringify(file), 'utf8')
+    await fs.rename(scratch, target)
+  } catch (err) {
+    // Best-effort: never mask the write's own error
+    await fs.rm(scratch, { force: true }).catch(() => undefined)
+    throw err
+  }
 }
 
 export function mergeBooks(current: Book[], updates: Book[]): Book[] {

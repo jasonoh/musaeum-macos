@@ -951,16 +951,16 @@ describe('flushPendingWrites', () => {
   })
 
   it('resolves — and logs — when a catalog write fails, so quit is never blocked', async () => {
-    // A directory where writeCatalog wants its scratch file: the write fails
-    // (EISDIR) while the root itself stays mounted, so the upsert is actually
-    // attempted rather than skipped by the offline guard.
-    await fs.mkdir(join(root, 'catalog.json.part'))
+    // The write fails while the root itself stays mounted, so the upsert is
+    // actually attempted rather than skipped by the offline guard.
+    const writeSpy = vi.spyOn(fs, 'writeFile').mockRejectedValue(new Error('EIO'))
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       librarySync.upsertCatalog([makeBook('doomed')])
       await expect(librarySync.flushPendingWrites()).resolves.toBeUndefined()
       expect(errSpy).toHaveBeenCalled()
     } finally {
+      writeSpy.mockRestore()
       errSpy.mockRestore()
     }
   })

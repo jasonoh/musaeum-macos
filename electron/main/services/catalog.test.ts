@@ -28,6 +28,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'musaeum-catalog-'))
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -56,7 +57,55 @@ describe('readCatalog', () => {
 
   it('leaves no .part file behind after writing', async () => {
     await writeCatalog(root, [makeBook('a')])
-    await expect(fs.access(`${catalogPath(root)}.part`)).rejects.toThrow()
+    expect(await fs.readdir(root)).toEqual(['catalog.json'])
+  })
+
+  // Within one app the queue serializes catalog writes; another Mac on the
+  // same share has its own queue.
+  it('keeps the catalog whole when another Mac is halfway through writing its own', async () => {
+    const realWrite = fs.writeFile
+    const realRename = fs.rename
+    let finishTheirs = (): void => undefined
+    let theirs: Promise<void> | undefined
+    vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
+      // Ours is written and about to be renamed. Theirs starts, and stalls
+      // with half its bytes on the share
+      const halfway = new Promise<void>((reached) => {
+        vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (path, data) => {
+          const text = String(data)
+          await realWrite(path, text.slice(0, text.length / 2))
+          reached()
+          await new Promise<void>((resolve) => (finishTheirs = resolve))
+          await realWrite(path, text)
+        })
+      })
+      theirs = writeCatalog(root, [makeBook('theirs')])
+      await halfway
+      await realRename(from, to)
+    })
+
+    await writeCatalog(root, [makeBook('ours')])
+    const between = await readCatalogDetailed(root)
+    finishTheirs()
+    await theirs
+
+    expect(between).toMatchObject({ state: 'ok', file: { books: [{ id: 'ours' }] } })
+    expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['theirs'])
+    expect(await fs.readdir(root)).toEqual(['catalog.json'])
+  })
+
+  it('keeps the old catalog and leaves no scratch file when a write fails partway', async () => {
+    await writeCatalog(root, [makeBook('a')])
+    const realWrite = fs.writeFile
+    vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (path) => {
+      await realWrite(path, '{"version":')
+      throw new Error('ENOSPC')
+    })
+
+    await expect(writeCatalog(root, [makeBook('b')])).rejects.toThrow('ENOSPC')
+
+    expect((await readCatalog(root))?.books.map((b) => b.id)).toEqual(['a'])
+    expect(await fs.readdir(root)).toEqual(['catalog.json'])
   })
 })
 
