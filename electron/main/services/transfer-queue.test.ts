@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, type PathLike } from 'fs'
+import { mkdtempSync, readdirSync, rmSync, type PathLike } from 'fs'
 import { promises as fs } from 'fs'
 import { existsSync } from 'fs'
 import { tmpdir } from 'os'
@@ -475,8 +475,7 @@ describe('the copy path', () => {
    * early. None of those are reproducible on demand, so the size the copy
    * expects is inflated instead: the same arithmetic reaches the same branch.
    */
-  it('reports a short copy as an error rather than a completed send', async () => {
-    await put(`${STEM}.azw3`, 'azw3 bytes')
+  function shortenCopy(): void {
     const stat = realFs.stat as unknown as (p: PathLike) => Promise<{ size: number }>
     Object.assign(fs, {
       stat: async (p: PathLike) => {
@@ -486,14 +485,71 @@ describe('the copy path', () => {
         return stats
       }
     })
+  }
+
+  it('reports a short copy as an error rather than a completed send', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    shortenCopy()
 
     const job = await transfer()
 
     expect(job.status).toBe('error')
     expect(job.error).toMatch(/^Copy incomplete: 10 of 1034 bytes reached the device\./)
-    // The bytes that did land are left for the retry to overwrite, but the
-    // book must not be reported as sent
+    // The book must not be reported as sent, nor read as present: a file under
+    // its name is what the device scan calls "on the device"
     expect(job.progress).not.toBe(1)
+    expect(await documents()).toEqual([])
+  })
+
+  it('leaves the copy already on the device intact when sending again fails', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    await fs.mkdir(join(mount, 'documents'))
+    await fs.writeFile(join(mount, 'documents', `${TITLE}.azw3`), 'the good copy')
+    shortenCopy()
+
+    expect((await transfer()).status).toBe('error')
+
+    expect(await documents()).toEqual([`${TITLE}.azw3`])
+    expect(await delivered(`${TITLE}.azw3`)).toBe('the good copy')
+  })
+
+  it('replaces the copy already on the device when sending again works', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    await fs.mkdir(join(mount, 'documents'))
+    await fs.writeFile(join(mount, 'documents', `${TITLE}.azw3`), 'an older, longer copy')
+
+    expect((await transfer()).status).toBe('done')
+
+    expect(await documents()).toEqual([`${TITLE}.azw3`])
+    expect(await delivered(`${TITLE}.azw3`)).toBe('azw3 bytes')
+  })
+
+  it('keeps an unfinished copy under a hidden name, which the device scan skips', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    const during: string[][] = []
+    vi.spyOn(events, 'broadcast').mockImplementation((_channel, payload) => {
+      const job = payload as TransferJob
+      if (job.status === 'copying' && job.progress > 0) {
+        during.push(readdirSync(join(mount, 'documents')))
+      }
+    })
+
+    await transfer()
+
+    expect(during.length).toBeGreaterThan(0)
+    expect(during.flat().filter((name) => !name.startsWith('.'))).toEqual([])
+  })
+
+  it('clears what an unplugged send left behind, and only that', async () => {
+    await put(`${STEM}.azw3`, 'azw3 bytes')
+    await fs.mkdir(join(mount, 'documents'))
+    for (const name of ['.musaeum-old.part', '._.musaeum-old.part', '.other.part', 'Mine.part']) {
+      await fs.writeFile(join(mount, 'documents', name), 'x')
+    }
+
+    await transfer()
+
+    expect(await documents()).toEqual(['.other.part', `${TITLE}.azw3`, 'Mine.part'])
   })
 
   /**
