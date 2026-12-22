@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  */
 
 interface FakeProcess extends EventEmitter {
-  stdin: { write: (line: string) => boolean }
+  /** Undefined when the program could not be started at all, as Node reports it. */
+  pid: number | undefined
+  stdin: EventEmitter & { write: (line: string) => boolean }
   stdout: EventEmitter
   stderr: EventEmitter
   kill: ReturnType<typeof vi.fn>
@@ -23,12 +25,13 @@ const spawned: FakeProcess[] = []
 function fakeProcess(): FakeProcess {
   const p = new EventEmitter() as FakeProcess
   p.ids = []
-  p.stdin = {
+  p.pid = 4242
+  p.stdin = Object.assign(new EventEmitter(), {
     write: (line: string) => {
       p.ids.push((JSON.parse(line) as { id: string }).id)
       return true
     }
-  }
+  })
   p.stdout = new EventEmitter()
   p.stderr = new EventEmitter()
   p.kill = vi.fn()
@@ -155,6 +158,72 @@ describe('restartWhenIdle (triage item 16)', () => {
     // So the new process is not bounced for a change it already runs under
     expect(second.kill).not.toHaveBeenCalled()
     expect(spawned).toHaveLength(2)
+  })
+})
+
+describe('reading replies', () => {
+  it('keeps a character whole when the pipe splits its bytes', async () => {
+    sidecar.start()
+    const [p] = spawned
+    const answer = sidecar.call('hydrate_metadata', {})
+    const title = 'Café 東京 📚'
+    const line = Buffer.from(JSON.stringify({ id: p!.ids[0], result: { title } }) + '\n')
+
+    // Every possible split at once: one byte per chunk
+    for (const byte of line) p!.stdout.emit('data', Buffer.from([byte]))
+
+    await expect(answer).resolves.toEqual({ title })
+  })
+})
+
+describe('a helper that cannot be started or written to', () => {
+  /** What Node does when the program cannot run: an `error`, and never an `exit`. */
+  function failToStart(p: FakeProcess): void {
+    p.pid = undefined
+    p.emit('error', new Error('spawn /gone/python3 ENOENT'))
+  }
+
+  it('fails the waiting call with the reason, and reads as unavailable', async () => {
+    vi.useFakeTimers()
+    const answer = sidecar.call('hydrate_metadata', {})
+
+    failToStart(spawned[0]!)
+
+    await expect(answer).rejects.toThrow('spawn /gone/python3 ENOENT')
+    expect(sidecar.isAvailable()).toBe(false)
+  })
+
+  it('tries again three times, then stops', () => {
+    vi.useFakeTimers()
+    sidecar.start()
+    for (let i = 0; i < 6; i++) {
+      failToStart(spawned[spawned.length - 1]!)
+      vi.advanceTimersByTime(10_000)
+    }
+    expect(spawned).toHaveLength(4)
+  })
+
+  it('leaves a running helper alone when only a signal to it failed', async () => {
+    sidecar.start()
+    const [p] = spawned
+    const answer = sidecar.call('hydrate_metadata', {})
+
+    p!.emit('error', new Error('kill EPERM'))
+
+    expect(sidecar.isAvailable()).toBe(true)
+    reply(p!, p!.ids[0]!, { result: {} })
+    await expect(answer).resolves.toEqual({})
+  })
+
+  it('leaves a write to a dying helper for its exit to settle', async () => {
+    vi.useFakeTimers()
+    const answer = sidecar.call('hydrate_metadata', {})
+    const [p] = spawned
+
+    p!.stdin.emit('error', new Error('write EPIPE'))
+    p!.emit('exit', 1)
+
+    await expect(answer).rejects.toThrow('Sidecar process exited')
   })
 })
 

@@ -1,4 +1,5 @@
 import { ChildProcessWithoutNullStreams, spawn } from 'child_process'
+import { StringDecoder } from 'string_decoder'
 import { getConfig } from './db'
 import { resolvePython, sidecarDir } from './python-env'
 
@@ -118,8 +119,12 @@ export function start(): boolean {
   proc = p
 
   let buffer = ''
+  // A pipe splits a reply at any byte, a multi-byte character's middle
+  // included; the decoder holds the partial one until the rest arrives
+  const stdout = new StringDecoder('utf8')
+  const stderr = new StringDecoder('utf8')
   p.stdout.on('data', (chunk: Buffer) => {
-    buffer += chunk.toString('utf8')
+    buffer += stdout.write(chunk)
     let idx: number
     while ((idx = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, idx).trim()
@@ -128,30 +133,46 @@ export function start(): boolean {
     }
   })
   p.stderr.on('data', (chunk: Buffer) => {
-    console.error('[sidecar]', chunk.toString('utf8').trimEnd())
+    console.error('[sidecar]', stderr.write(chunk).trimEnd())
   })
   p.on('exit', (code) => {
     console.error(`[sidecar] exited with code ${code}`)
-    // A process we already replaced (stop/restart) must not tear down its
-    // successor — stop() clears `proc` and the pending map synchronously,
-    // and this event arrives after the new process is running
-    if (proc !== p) return
-    proc = null
-    // Whatever spawns next reads the config as it stands, so a restart that
-    // was waiting for this process to go idle has nothing left to do
-    restartRequested = false
-    failPending('Sidecar process exited')
-    // Restart with a cap so a crash-looping sidecar doesn't spin forever
-    if (restartCount < 3) {
-      restartCount++
-      restartTimer = setTimeout(() => {
-        restartTimer = null
-        start()
-      }, 1_000 * restartCount)
-    }
+    handleGone(p, 'Sidecar process exited')
+  })
+  // Unhandled, either `error` below would take the whole app down
+  p.on('error', (err) => {
+    console.error('[sidecar] process error:', err.message)
+    // No pid: it never started, and no `exit` follows. With one, only a signal
+    // to it failed, and the process is still serving
+    if (p.pid === undefined) handleGone(p, `Could not start the Python sidecar: ${err.message}`)
+  })
+  // A write to a process that just died; its `exit` settles the calls
+  p.stdin.on('error', (err) => {
+    console.error('[sidecar] write failed:', err.message)
   })
 
   return true
+}
+
+/** `p` exited or never started: fail what waited on it and schedule a respawn. */
+function handleGone(p: ChildProcessWithoutNullStreams, message: string): void {
+  // A process we already replaced (stop/restart) must not tear down its
+  // successor — stop() clears `proc` and the pending map synchronously,
+  // and this event arrives after the new process is running
+  if (proc !== p) return
+  proc = null
+  // Whatever spawns next reads the config as it stands, so a restart that
+  // was waiting for this process to go idle has nothing left to do
+  restartRequested = false
+  failPending(message)
+  // Restart with a cap so a crash-looping sidecar doesn't spin forever
+  if (restartCount < 3) {
+    restartCount++
+    restartTimer = setTimeout(() => {
+      restartTimer = null
+      start()
+    }, 1_000 * restartCount)
+  }
 }
 
 function failPending(message: string): void {
