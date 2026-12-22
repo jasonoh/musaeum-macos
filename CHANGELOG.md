@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased]
+
+### Fixed
+
+- **Adding a format to a book can no longer lose the file it replaces.** Choosing **Add format to existing** deleted the book's old file before copying the new one, so a copy that failed, or dropping in the book's own file from the library folder, left the book with no file. The old file now goes only once the new one is safely in place.
+
 ## [0.20.1] — 2026-12-19
 
 ### Changed

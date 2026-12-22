@@ -671,6 +671,38 @@ function applyHydration(bookId: string, result: HydrationResult): HydratedField[
   return [...changed]
 }
 
+/**
+ * Put `srcPath` into the book's folder as `name`, as its only file of that
+ * extension: `findFormatFile` picks nondeterministically between two.
+ *
+ * **The old file goes only once the new one is whole.** The bytes land under a
+ * scratch name (no format's extension, so nothing opens it) and are renamed
+ * into place before anything is deleted. Deleting first lost the book's only
+ * copy when the copy failed, and whenever `srcPath` was the book's own file.
+ */
+async function replaceFormatFile(bookDir: string, srcPath: string, name: string): Promise<void> {
+  const target = join(bookDir, name)
+  const scratch = `${target}.${randomUUID()}.part`
+  try {
+    await fs.copyFile(srcPath, scratch)
+    await fs.rename(scratch, target)
+  } catch (err) {
+    // Best-effort: never mask the copy's own error
+    await fs.rm(scratch, { force: true }).catch(() => undefined)
+    throw err
+  }
+  // Case and accent form are folded because the volume may fold them too:
+  // there, `dune.EPUB` *is* the file just written. On a volume that does not,
+  // the cost is a stray copy, never a lost one.
+  const fold = (file: string): string => file.normalize('NFC').toLowerCase()
+  const ext = extname(name).toLowerCase()
+  for (const file of await fs.readdir(bookDir)) {
+    if (extname(file).toLowerCase() === ext && fold(file) !== fold(name)) {
+      await fs.rm(join(bookDir, file), { force: true })
+    }
+  }
+}
+
 async function addFormatToExisting(
   existing: Book,
   srcPath: string,
@@ -683,13 +715,7 @@ async function addFormatToExisting(
   emit(job, 'copying', { bookId: existing.id })
   const bookDir = join(nas.getLibraryRoot()!, existing.nasPath)
   await fs.mkdir(bookDir, { recursive: true })
-  // Overwrite semantics: delete EVERY existing file of this extension first,
-  // then write under the existing book's canonical name — prevents two
-  // same-extension files (findFormatFile picks nondeterministically otherwise).
-  for (const f of await fs.readdir(bookDir)) {
-    if (extname(f).toLowerCase() === ext) await fs.rm(join(bookDir, f), { force: true })
-  }
-  await fs.copyFile(srcPath, join(bookDir, `${sanitizeTitle(existing.title)}${ext}`))
+  await replaceFormatFile(bookDir, srcPath, `${sanitizeTitle(existing.title)}${ext}`)
   const formats = [...new Set([...existing.formats, format])]
   // Recompute rather than add: file_size_bytes is set at import and never
   // revisited otherwise, so an increment on top of a possibly-stale value would
