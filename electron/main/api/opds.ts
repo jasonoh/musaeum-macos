@@ -22,6 +22,7 @@ import {
   type PageWindow
 } from '../services/opds/feed'
 import { resolveOpdsConfig, type ResolvedOpdsConfig } from '../services/settings'
+import { watchIdle } from './idle'
 
 /**
  * `api/opds.ts` — the OPDS 1.2 catalog's socket (`docs/superpowers/specs/2026-09-19-opds-catalog-design.md`, slice O1).
@@ -139,7 +140,7 @@ const MAX_COVER_WAITERS = 200
 const COVER_QUEUE_DEADLINE_MS = 10_000
 
 /**
- * How long a transfer may sit with no socket activity before it is dropped. An
+ * How long a transfer may send nothing before it is dropped (`idle.ts`). An
  * e-reader that goes to sleep mid-download would otherwise hold a book slot until
  * TCP gave up, and two of them would hold both. A minute is long past any
  * healthy pause on a tailnet, and short enough that the slot comes back.
@@ -388,7 +389,7 @@ async function sendFile(
   deps: RouteDeps,
   release: () => void
 ): Promise<void> {
-  const socket = res.socket
+  let stopWatching = (): void => undefined
   const onIdle = (): void => {
     console.warn(`[opds] ${req.method} ${req.url} — idle for ${deps.idleTimeoutMs} ms, dropped`)
     res.destroy()
@@ -401,17 +402,14 @@ async function sendFile(
       sendNotFound(res)
       return
     }
-    // The socket's own inactivity clock. Not cleared afterwards: on a finished
-    // response `node:http` re-arms it with the keep-alive timeout, and clearing it
-    // here would leave an idle keep-alive socket with no timeout at all
-    socket?.setTimeout(deps.idleTimeoutMs, onIdle)
+    if (res.socket) stopWatching = watchIdle(res.socket, deps.idleTimeoutMs, onIdle)
     res.writeHead(200, { ...headers, 'content-length': size, 'cache-control': 'no-store' })
     await pipeline(deps.openFile(path), res)
   } catch (err) {
     console.warn(`[opds] ${req.method} ${req.url} — transfer failed: ${describeError(err)}`)
     res.destroy()
   } finally {
-    socket?.off('timeout', onIdle)
+    stopWatching()
     release()
   }
 }

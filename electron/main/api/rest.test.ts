@@ -2303,6 +2303,18 @@ describe('the byte routes', () => {
       expect(warn.mock.calls.flat().join(' ')).toContain('idle for 100 ms')
     })
 
+    it('is dropped near the bound, not several times later', async () => {
+      // `socket.setTimeout` was measured dropping a stalled write at four times
+      // its bound (2026-12-22): a minute became four
+      await startWith(1000)
+      await download()
+      const stalled = Date.now()
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled(), { timeout: 8000, interval: 20 })
+
+      expect(Date.now() - stalled).toBeLessThan(2500)
+    }, 10_000)
+
     it('is left alone while it is slow but still moving', async () => {
       await startWith(400)
       const started = Date.now()

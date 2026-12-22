@@ -67,6 +67,7 @@ import * as nas from '../services/nas-manager'
 import * as reflow from '../services/reflow'
 import { addBooks, isShelfGone, moveBooks, removeBooks } from '../services/shelves'
 import { resolveRestApiConfig, type ResolvedRestApiConfig } from '../services/settings'
+import { watchIdle } from './idle'
 
 /**
  * `api/rest.ts` — the JSON API's socket: the read surface, and the report of
@@ -255,7 +256,7 @@ const OFFLINE_RETRY_AFTER_SECONDS = 5
 const MAX_BYTE_TRANSFERS = 2
 
 /**
- * How long a transfer may sit with no socket activity before it is dropped: the
+ * How long a transfer may send nothing before it is dropped (`idle.ts`): the
  * OPDS catalog's bound, for its reason. A phone that sleeps mid-download would
  * otherwise hold a slot until TCP gave up, and two would hold the whole budget.
  * Any progress restarts the clock, so a slow download is never cut off; a
@@ -344,7 +345,7 @@ interface RouteDeps {
   askHeartbeatMs: number
   /** How long a request body has to arrive before it is refused. */
   bodyTimeoutMs: number
-  /** How long a byte transfer may go without socket activity. */
+  /** How long a byte transfer may go without sending anything. */
   idleTimeoutMs: number
   /**
    * How the upload route's body is bounded, and where its scratch file lands.
@@ -391,7 +392,7 @@ async function sendBytes(
     return
   }
 
-  const socket = res.socket
+  let stopWatching = (): void => undefined
   const onIdle = (): void => {
     console.warn(
       `[rest] ${req.method} ${forLog(req.url)} — idle for ${deps.idleTimeoutMs} ms, dropped`
@@ -450,9 +451,7 @@ async function sendBytes(
       ...(range.kind === 'partial' ? { 'content-range': `bytes ${start}-${end}/${size}` } : {})
     })
 
-    // Not cleared afterwards: on a finished response `node:http` re-arms the
-    // socket with its keep-alive timeout, which clearing it here would remove
-    socket?.setTimeout(deps.idleTimeoutMs, onIdle)
+    if (res.socket) stopWatching = watchIdle(res.socket, deps.idleTimeoutMs, onIdle)
     await deps.transfer(source.path, start, end, res)
   } catch (err) {
     // A client that hung up, or a share that went away mid-read. The status was
@@ -461,7 +460,7 @@ async function sendBytes(
     console.warn(`[rest] ${req.method} ${forLog(req.url)} — transfer failed: ${describeError(err)}`)
     res.destroy()
   } finally {
-    socket?.off('timeout', onIdle)
+    stopWatching()
     deps.gate.release()
   }
 }
