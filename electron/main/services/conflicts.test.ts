@@ -100,20 +100,41 @@ describe('resolveConflict', () => {
     expect(list('a')).toEqual(['author'])
   })
 
-  it('locks the book’s own value when that is the choice, so the next fetch does not ask again', async () => {
-    await seed('a')
-    updateBook('a', { author: 'Neil Gaiman & Terry Pratchett' })
-    insertConflict('a', 'author', [
-      { source: 'library', value: 'Neil Gaiman & Terry Pratchett' },
-      { source: 'google_books', value: 'Someone Else' }
-    ])
+  // The merge applies its best candidate before anyone reviews it, so the
+  // choice is often what the row already holds
+  it.each([
+    ['author', { author: 'Neil Gaiman & Terry Pratchett' }, 'Neil Gaiman & Terry Pratchett'],
+    ['title', { title: 'Good Omens' }, 'Good Omens'],
+    [
+      'series',
+      { seriesName: 'Discworld', seriesIndex: 1, seriesTotal: null },
+      JSON.stringify({ name: 'Discworld', index: 1 })
+    ],
+    [
+      'cover',
+      { coverFullPath: 'cover_full.jpg', coverThumbPath: 'cover_thumb.jpg' },
+      'https://g.example/c.jpg'
+    ]
+  ])(
+    'locks the %s when the choice is what the book already holds, so the next fetch does not ask again',
+    async (field, held, value) => {
+      await seed('a')
+      updateBook('a', held)
+      vi.mocked(sidecar.call).mockResolvedValue({
+        full: 'cover_full.jpg',
+        thumb: 'cover_thumb.jpg'
+      })
+      insertConflict('a', field, [
+        { source: 'google_books', value },
+        { source: 'openlibrary', value: 'Something Else' }
+      ])
 
-    await resolveConflict(soleConflictId(), { author: 'library' })
+      await resolveConflict(soleConflictId(), { [field]: 'google_books' })
 
-    // Restating the row is not a decision for an edit; here it is the answer
-    expect(getBook('a')?.author).toBe('Neil Gaiman & Terry Pratchett')
-    expect(list('a')).toEqual(['author'])
-  })
+      expect(getBook('a')).toMatchObject(held)
+      expect(list('a')).toEqual([field])
+    }
+  )
 
   it('throws when no choice was provided for the conflict field', async () => {
     await seed('a')

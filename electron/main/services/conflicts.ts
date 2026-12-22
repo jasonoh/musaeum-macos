@@ -36,7 +36,6 @@ export async function resolveConflict(conflictId: number, choices: ConflictChoic
   if (!candidate) throw new Error(`Source "${chosenSource}" is not a candidate for this conflict`)
 
   const updates: Partial<Book> = {}
-  // The row before the write: the marking below needs the difference from it
   const before = db.getBook(conflict.bookId)
   if (conflict.field === 'cover') {
     // Cover candidates carry the image URL; download + rewrite via sidecar
@@ -64,14 +63,10 @@ export async function resolveConflict(conflictId: number, choices: ConflictChoic
 
   db.updateBook(conflict.bookId, updates)
   // A resolution is a user decision like an edit is: the field it settled must
-  // survive the next fetch (see the field-overrides design, D5)
-  // An author answer locks even when it restates the row: the book's own list
-  // is one of the choices, and unlocked it would be asked about at every fetch
-  fieldOverrides.markFromPatch(
-    conflict.bookId,
-    updates,
-    conflict.field === 'author' ? null : before
-  )
+  // survive the next fetch (see the field-overrides design, D5). No `before` is
+  // passed: the merge has often applied the chosen value already, and an answer
+  // that restates the row is still an answer
+  fieldOverrides.markFromPatch(conflict.bookId, updates, null)
   db.markConflictResolved(conflictId, chosenSource)
 
   const book = db.getBook(conflict.bookId)
