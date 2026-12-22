@@ -7,6 +7,7 @@ All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https:
 ### Fixed
 
 - **Adding a format to a book can no longer lose the file it replaces.** Choosing **Add format to existing** deleted the book's old file before copying the new one, so a copy that failed, or dropping in the book's own file from the library folder, left the book with no file. The old file now goes only once the new one is safely in place.
+- **Fetching metadata no longer drops co-authors.** A fetch kept only the first author it found, so refreshing _Neil Gaiman & Terry Pratchett_ could leave just _Neil Gaiman_, without asking. A book with several authors now keeps them all, and if a source names someone who isn't on the book, the difference goes to Metadata Review with the book's current authors as one of the choices. New imports keep every author the file names, and a duplicate is still caught when one copy lists fewer of them.
 
 ## [0.20.1] — 2026-12-19
 

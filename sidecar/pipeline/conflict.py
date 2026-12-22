@@ -12,6 +12,8 @@ source the user has repeatedly chosen for a field wins ties.
 import json
 import re
 
+from pipeline.authors import author_keys, join_authors
+
 SOURCE_PRIORITY = {
     "google_books": 4,
     "openlibrary": 3,
@@ -41,7 +43,7 @@ MERGE_FIELDS = (
 # One supply test per field, matching the value each merge branch reads.
 _SUPPLY = {
     "title": lambda d: d.get("title"),
-    "author": lambda d: (d.get("authors") or [{}])[0].get("name"),
+    "author": lambda d: _authors(d),
     "series": lambda d: d.get("series"),
     "publisher": lambda d: d.get("publisher"),
     "published_date": lambda d: d.get("published_date"),
@@ -50,6 +52,11 @@ _SUPPLY = {
     "identifiers": lambda d: d.get("identifiers"),
     "tags": lambda d: d.get("tags"),
 }
+
+
+def _authors(data: dict) -> str:
+    """Every author one source names, as the one string a book stores."""
+    return join_authors(a.get("name") for a in data.get("authors") or [])
 
 
 def unsupplied_fields(sources: dict) -> list:
@@ -76,13 +83,44 @@ def _score(source: str, field: str, preferences: dict) -> float:
     return base + min(learned, 5) * 0.5
 
 
-def merge_metadata(sources: dict, preferences: dict, locked_fields=()) -> tuple:
+def _merge_author(cands: list, current, preferences: dict) -> tuple:
+    """(the `(source, value)` to write or None, the conflict to queue or None).
+
+    **A co-authored book is never overwritten.** Sources often list only the
+    first author, so when every name they give is already on the book there is
+    nothing to say; any other name is a person's to judge, and the book keeps
+    its list meanwhile. A book with one author or none takes the best source at
+    once, like a title, and a difference from the book is queued too.
+    """
+    ours = author_keys(current)
+    theirs = [author_keys(value) for _, value in cands]
+    if len(ours) > 1:
+        applied = None
+        disagree = any(not keys <= ours for keys in theirs)
+    else:
+        applied = max(cands, key=lambda c: _score(c[0], "author", preferences))
+        disagree = len({*theirs, *([ours] if ours else [])}) > 1
+    if not disagree:
+        return applied, None
+
+    choices = [{"source": n, "value": v} for n, v in cands]
+    if ours and ours not in theirs:
+        choices.insert(0, {"source": "library", "value": current})
+    return applied, {"field": "author", "candidates": choices}
+
+
+def merge_metadata(
+    sources: dict, preferences: dict, locked_fields=(), current_author=None
+) -> tuple:
     """sources: {source_name: normalized metadata dict}.
 
     `locked_fields` are the fields the user has set themselves: they are not
     candidates at all, so nothing is merged for them and no conflict is queued
     (the main process also drops them from the reply before writing — see the
     field-overrides design, D3/D6).
+
+    `current_author` is the book's author string as it stands, which the author
+    rule compares every source against (see `_merge_author`).
 
     Returns (merged: dict, conflicts: list of {field, candidates},
     missing_fields: list of merge-owned field names no source supplied).
@@ -107,13 +145,9 @@ def merge_metadata(sources: dict, preferences: dict, locked_fields=()) -> tuple:
         return out
 
     # --- title / author: reviewed fields ---
-    for field, value_fn in (
-        ("title", lambda d: d.get("title")),
-        ("author", lambda d: (d.get("authors") or [{}])[0].get("name")),
-    ):
-        cands = candidates_for(field, value_fn)
-        if not cands:
-            continue
+    field = "title"
+    cands = candidates_for(field, lambda d: d.get("title"))
+    if cands:
         distinct = {}
         for name, value in cands:
             distinct.setdefault(_norm(value), []).append((name, value))
@@ -127,13 +161,18 @@ def merge_metadata(sources: dict, preferences: dict, locked_fields=()) -> tuple:
                 }
             )
 
-    # Preserve author sort when the winning source supplies one
-    for name, data in sorted(
-        sources.items(), key=lambda kv: -_score(kv[0], "author", preferences)
-    ):
-        if data and data.get("authors"):
-            merged["authors"] = data["authors"]
-            break
+    author_cands = candidates_for("author", _authors)
+    if author_cands:
+        applied, author_conflict = _merge_author(author_cands, current_author, preferences)
+        if applied:
+            source, value = applied
+            merged["author"] = value
+            # The source's own sort key speaks for one name only
+            names = sources[source]["authors"]
+            sort = names[0].get("sort") if len(names) == 1 else None
+            merged["authors"] = [{"name": value, "sort": sort}]
+        if author_conflict:
+            conflicts.append(author_conflict)
 
     # --- series: goodreads is authoritative; conflict when others disagree ---
     series_cands = candidates_for("series", lambda d: d.get("series"))

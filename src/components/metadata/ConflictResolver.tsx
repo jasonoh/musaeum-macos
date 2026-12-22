@@ -3,6 +3,7 @@ import type { MetadataConflict, MetadataSource } from '@shared/metadata.types'
 import { SpinnerIcon } from '@/components/shared/icons'
 
 const SOURCE_LABELS: Record<string, string> = {
+  library: 'In your library',
   embedded: 'Embedded (EPUB)',
   calibre: 'Calibre',
   google_books: 'Google Books',

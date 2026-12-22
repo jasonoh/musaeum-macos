@@ -1,6 +1,8 @@
 import type { Book, DuplicateContext } from './book.types'
 
-export type MetadataSource = 'embedded' | 'calibre' | 'google_books' | 'openlibrary' | 'goodreads'
+/** `library` is the book's own value, offered as a choice in an author conflict. */
+export type MetadataSource =
+  'library' | 'embedded' | 'calibre' | 'google_books' | 'openlibrary' | 'goodreads'
 
 export interface ConflictCandidate {
   source: MetadataSource

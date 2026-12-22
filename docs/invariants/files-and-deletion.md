@@ -64,7 +64,7 @@ The surface is `SelectionPanel` (the detail slot, same 360px width so the grid n
 
 ## Duplicate Detection
 
-On import, a duplicate **gates** the pipeline: an ISBN-13 match (checked first) OR a normalized title+author match pauses the import between the extract and copy steps and forces a decision in the import overlay (`importer.importOne` awaits a `pendingDecisions` resolver keyed by `jobId`; resolved via `import.resolveDuplicate` IPC). Three actions:
+On import, a duplicate **gates** the pipeline: an ISBN-13 match (checked first) OR a normalized title+author match (co-authors compared as a set, so a file naming only some of a book's authors still matches) pauses the import between the extract and copy steps and forces a decision in the import overlay (`importer.importOne` awaits a `pendingDecisions` resolver keyed by `jobId`; resolved via `import.resolveDuplicate` IPC). Three actions:
 - **Skip** — abort; no book created
 - **Add as new** — proceed with a fresh UUID + folder + hydration
 - **Add format to existing** — copy the file into the matched book's folder, add the format, rewrite metadata.json + catalog; no new book, no hydration. The new file replaces any existing file of that extension, so `findFormatFile` can't ship a stale copy. **It is copied to a `.part` name and renamed into place before any old file is deleted** (`replaceFormatFile`, 2026-12-21): deleting first lost the only copy when the copy failed, and whenever the dropped file was the book's own.

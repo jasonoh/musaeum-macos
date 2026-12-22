@@ -100,6 +100,21 @@ describe('resolveConflict', () => {
     expect(list('a')).toEqual(['author'])
   })
 
+  it('locks the book’s own value when that is the choice, so the next fetch does not ask again', async () => {
+    await seed('a')
+    updateBook('a', { author: 'Neil Gaiman & Terry Pratchett' })
+    insertConflict('a', 'author', [
+      { source: 'library', value: 'Neil Gaiman & Terry Pratchett' },
+      { source: 'google_books', value: 'Someone Else' }
+    ])
+
+    await resolveConflict(soleConflictId(), { author: 'library' })
+
+    // Restating the row is not a decision for an edit; here it is the answer
+    expect(getBook('a')?.author).toBe('Neil Gaiman & Terry Pratchett')
+    expect(list('a')).toEqual(['author'])
+  })
+
   it('throws when no choice was provided for the conflict field', async () => {
     await seed('a')
     insertConflict('a', 'author', [{ source: 'google_books', value: 'Ann Leckie' }])
