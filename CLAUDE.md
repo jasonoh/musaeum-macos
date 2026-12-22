@@ -75,7 +75,7 @@ npm test                                     # vitest main-process suite —
                                              # runs Electron-as-Node so the
                                              # better-sqlite3 native ABI matches;
                                              # invoke only via this script
-npm run pack                                 # signed, notarized DMG into dist/ (~20 min) —
+npm run pack                                 # signed, notarized DMG into dist/ —
                                              # steps: docs/releasing.md
 ```
 
