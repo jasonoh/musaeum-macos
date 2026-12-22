@@ -1207,6 +1207,59 @@ describe('the import duplicate gate', () => {
       expect(await fs.readFile(join(dir, 'Dune.epub'), 'utf8')).toBe('untouched')
     })
 
+    it('keeps the old file, and no scratch file, when the copy fails', async () => {
+      const dir = await seed({ ...makeBook('existing', 'Dune'), formats: ['epub'] })
+      await fs.writeFile(join(dir, 'Dune.epub'), 'the only copy')
+      const { settled, jobId } = await startImport('Dune.epub')
+      // The share drops partway: some bytes land, then the copy rejects
+      vi.spyOn(fs, 'copyFile').mockImplementation(async (_src, dest) => {
+        await fs.writeFile(dest, 'the on')
+        throw Object.assign(new Error('EIO: i/o error, copyfile'), { code: 'EIO' })
+      })
+
+      resolveDuplicate(jobId, { action: 'add_format' })
+      const [result] = await settled
+
+      expect(result?.success).toBe(false)
+      expect(await fs.readdir(dir)).toEqual(['Dune.epub'])
+      expect(await fs.readFile(join(dir, 'Dune.epub'), 'utf8')).toBe('the only copy')
+    })
+
+    it.each(['Dune.epub', 'Old Title.epub'])(
+      "keeps the bytes when the dropped file is the book's own (%s)",
+      async (name) => {
+        const dir = await seed({ ...makeBook('existing', 'Dune'), formats: ['epub'] })
+        const own = join(dir, name)
+        await fs.writeFile(own, 'the only copy')
+        // Named from the file when nothing is extracted, so script the title it matches on
+        scriptSidecar({ title: 'Dune' })
+
+        const settled = addFiles([own])
+        const jobId = await vi.waitFor(() => {
+          const gate = progress.find((p) => p.step === 'awaiting_dedup_decision')
+          expect(gate).toBeDefined()
+          return gate!.jobId
+        })
+        resolveDuplicate(jobId, { action: 'add_format' })
+        const [result] = await settled
+
+        expect(result?.success).toBe(true)
+        expect((await fs.readdir(dir)).filter((f) => f !== 'metadata.json')).toEqual(['Dune.epub'])
+        expect(await fs.readFile(join(dir, 'Dune.epub'), 'utf8')).toBe('the only copy')
+      }
+    )
+
+    it('replaces a file whose name differs only in case without losing the new one', async () => {
+      const dir = await seed({ ...makeBook('existing', 'Dune'), formats: ['epub'] })
+      await fs.writeFile(join(dir, 'dune.EPUB'), 'old bytes')
+
+      const { settled, jobId } = await startImport('Dune.epub')
+      resolveDuplicate(jobId, { action: 'add_format' })
+      await settled
+
+      expect(await fs.readFile(join(dir, 'Dune.epub'), 'utf8')).toBe('ebook bytes')
+    })
+
     it('recomputes the size from the folder rather than keeping the stored one', async () => {
       // A stored size no folder could produce: what this case decides is that the
       // value written is the disk's, not the row's (nor the row's plus the new file)
