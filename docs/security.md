@@ -40,9 +40,14 @@ Analysis scope exclusions (`sonar.exclusions`, beyond build output and `vendor/`
 2. **The fix is a major version:** take it if the suite stays green. Pillow 13 and vitest 5 (2026-12-04) went this way.
 3. **No usable fix**, e.g. the fix breaks a dependency that cannot move yet: add an entry to `.github/audit-allowlist.json` with the package, the exact GHSA ids it accepts (a new advisory against the same package is not covered and blocks until someone judges it), a reason that says why it cannot be fixed **and why the exposure is acceptable** (build-time only, never parses untrusted input, …), and an `until` date no more than three months out. On that date the entry expires and the gate goes red again, which forces a recheck. An entry that no longer matches anything is reported as unused; delete it. For pip, the equivalent is `pip-audit --ignore-vuln <ID>` in `ci.yml`, with the same reason and date written here.
 
+Current overrides (`overrides` in `package.json`, a fix the parent package does not take yet):
+
+- `plist` `^5.0.1`, 2026-12-21, for GHSA-rwwr-mcmf-whxp (high, uncontrolled recursion in the binary parser). `app-builder-lib`, `@electron/osx-sign` and `@electron/universal` still ask for plist 3. Version 5 is ESM only, which their `require` loads on the Node this repo needs (22.12+). Checked with a Developer ID signed build: it signs, `codesign --verify --deep --strict` passes, and its `Info.plist` matches 0.20.1's apart from the asar hash. Remove when electron-builder depends on plist 5.0.1 or later.
+
 Current exceptions:
 
 - `tar` (npm, high; 22 advisories; GHSA-9239-v992-p74f added 2026-12-05, GHSA-5qxq-cgm8-6j7r and GHSA-343g-5v7x-x325 added 2026-12-07, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+- `Pillow` (pip; GHSA-rr9w-vmjp-9cg9, CVE-2026-137940), 2026-12-21 until 2027-03-04. No fixed release: 13.0.0 is the newest and is affected. A crafted image can crash a program that runs `ImageMath`'s integer divide or modulo on it; neither the sidecar nor any package it installs uses `ImageMath` (searched 2026-12-21), so the flawed code is never reached. `pip-audit` has no expiry of its own, so this date is a reminder and does not turn the gate red. Remove the `--ignore-vuln` in `ci.yml` when a fixed Pillow is out, and do not use `ImageMath` before then.
 
 ## Running a scan locally
 

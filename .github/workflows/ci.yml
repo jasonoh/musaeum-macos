@@ -115,4 +115,6 @@ jobs:
       # install, and pip-audit resolves the requirements with the interpreter
       # it runs under.
       - run: python -m pip install pip-audit==2.10.1
-      - run: python -m pip_audit -r sidecar/requirements.txt
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), until 2027-03-04: Pillow 13.0.0 has no
+      # fix, and the crash needs ImageMath, which nothing here uses (docs/security.md).
+      - run: python -m pip_audit -r sidecar/requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
