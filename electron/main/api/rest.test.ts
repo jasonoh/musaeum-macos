@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type IncomingMessage, type Server } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -2244,6 +2244,79 @@ describe('the byte routes', () => {
       releases.forEach((release) => release())
       await new Promise<void>((resolve) => held.close(() => resolve()))
     }
+  })
+
+  describe('a transfer that goes quiet', () => {
+    /** Far past the loopback socket buffers, so a client that stops reading stalls the write. */
+    const LARGE = 32 * 1024 * 1024
+    let quiet: Server
+    let port: number
+    let warn: ReturnType<typeof vi.spyOn>
+    const clients: { destroy(): void }[] = []
+
+    async function startWith(idleTimeoutMs: number): Promise<void> {
+      const dir = join(root, 'books', 'large-1')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'Large.epub'), Buffer.alloc(LARGE, 5))
+      db.insertBook({ ...makeBook('large-1', 'Large'), formats: ['epub'] })
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      quiet = createRestApiServer(config({ port: 0, bind: '127.0.0.1' }), { idleTimeoutMs })
+      await new Promise<void>((resolve) => quiet.listen(0, '127.0.0.1', resolve))
+      port = (quiet.address() as AddressInfo).port
+    }
+
+    /** The response, with its body not read yet. */
+    function download(): Promise<IncomingMessage> {
+      return new Promise((resolve, reject) => {
+        const path = '/api/books/large-1/file?format=epub'
+        const req = request({ host: '127.0.0.1', port, path, headers: auth }, (res) => {
+          res.on('error', () => undefined)
+          resolve(res)
+        })
+        req.on('error', reject)
+        clients.push(req)
+        req.end()
+      })
+    }
+
+    afterEach(async () => {
+      for (const client of clients.splice(0)) client.destroy()
+      warn.mockRestore()
+      await new Promise<void>((resolve) => quiet.close(() => resolve()))
+    })
+
+    it('is dropped after the idle bound, and its slot comes back', async () => {
+      await startWith(100)
+      // Two phones that take the headers and never read again: the whole budget
+      for (let i = 0; i < 2; i++) expect((await download()).statusCode).toBe(200)
+
+      const small = `http://127.0.0.1:${port}/api/books/epub-1/file?format=epub`
+      await vi.waitFor(
+        async () => {
+          const res = await fetch(small, { headers: auth })
+          const body = Buffer.from(await res.arrayBuffer())
+          expect(res.status).toBe(200)
+          expect(sha256(body)).toBe(sha256(BOOK_BYTES))
+        },
+        { timeout: 3000, interval: 50 }
+      )
+      expect(warn.mock.calls.flat().join(' ')).toContain('idle for 100 ms')
+    })
+
+    it('is left alone while it is slow but still moving', async () => {
+      await startWith(400)
+      const started = Date.now()
+      const res = await download()
+      let received = 0
+      for await (const chunk of res) {
+        received += (chunk as Buffer).length
+        await new Promise((resolve) => setTimeout(resolve, 3))
+      }
+
+      // Longer in all than the bound, so only the resets kept it alive
+      expect(Date.now() - started).toBeGreaterThan(400)
+      expect(received).toBe(LARGE)
+    })
   })
 
   it('gives the slot back when a transfer fails, so a broken read cannot spend the cap (AC17)', async () => {
