@@ -47,6 +47,7 @@ Current overrides (`overrides` in `package.json`, a fix the parent package does 
 Current exceptions:
 
 - `tar` (npm, high; 22 advisories; GHSA-9239-v992-p74f added 2026-12-05, GHSA-5qxq-cgm8-6j7r and GHSA-343g-5v7x-x325 added 2026-12-07, listed in the file), until 2027-03-04. Build-time only, under `node-gyp` and `electron-builder`; every fix is in tar 8, and forcing tar 8 broke `node-gyp`'s better-sqlite3 rebuild (2026-12-04). Remove when both depend on tar 8.
+- `Pillow` (pip; GHSA-rr9w-vmjp-9cg9, CVE-2026-137940), 2026-12-21 until 2027-03-04. No fixed release: 13.0.0 is the newest and is affected. A crafted image can crash a program that runs `ImageMath`'s integer divide or modulo on it; neither the sidecar nor any package it installs uses `ImageMath` (searched 2026-12-21), so the flawed code is never reached. `pip-audit` has no expiry of its own, so this date is a reminder and does not turn the gate red. Remove the `--ignore-vuln` in `ci.yml` when a fixed Pillow is out, and do not use `ImageMath` before then.
 
 ## Running a scan locally
 
