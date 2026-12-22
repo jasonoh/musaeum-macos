@@ -394,7 +394,7 @@ Stated plainly, because a feature list without this section is marketing:
 - **They also beat it on comics and manga** (CBZ/CBR are not supported here at all), on **annotations and highlights** (Thorium and Calibre's viewer have them; Musaeum's reader deliberately doesn't yet), and on **bookmarking/wiki metadata depth**.
 - **Retail ecosystems win on convenience** and on the fact that most readers already have a phone/tablet reading app they like.
 - **Readarr/LazyLibrarian win on acquisition automation** — they go get new releases. Musaeum only ever manages what you already own and hand it.
-- **Musaeum is macOS-only, single-user, unsigned today, and needs Python 3.11+ for its full feature set.** It is not trying to be a product for other people, and it should not be recommended as one yet.
+- **Musaeum is macOS-only, single-user, and needs Python 3.11+ for its full feature set.** It is not trying to be a product for other people, and it should not be recommended as one yet.
 
 ### 8.4 Choosing, briefly
 

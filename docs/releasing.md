@@ -2,7 +2,15 @@
 
 How the version number moves, and how to build the app. Set up 2026-12-04 (`.github/workflows/release.yml`).
 
-## Build the app
+## Build and install a release
+
+1. Merge the release PR once `check` and `audit` are green.
+2. On the Mac: `git switch main && git pull && npm install`.
+3. `caffeinate -dis npm run pack`. This builds, signs, notarizes and writes `dist/Musaeum-<version>-arm64.dmg`. `caffeinate` keeps the screen from sleeping and locking, which would hide the notarization login; don't lock it yourself either. Allow about 20 minutes, most of it waiting on Apple with no output after the `signing` line.
+4. Quit Musaeum, open the DMG, and drag the app to Applications, replacing the old one. The library and settings live elsewhere and are not touched.
+5. Optionally attach the DMG to the release on GitHub (_Releases_ → the new tag → _Edit_ → drop the file).
+
+## The build commands
 
 ```bash
 npm run pack       # → dist/Musaeum-<version>-arm64.dmg
@@ -42,12 +50,6 @@ The release PR updates itself on every push to `main`. Nothing ships until you m
 `CHANGELOG.md` stays hand-written; release-please does not write it. Add new entries under a section headed `## [Unreleased] — YYYY-MM-DD` at the top, as before. On the release PR's branch the workflow runs `scripts/changelog-release.ts`, which renames every `[Unreleased]` section above the newest version to that version, keeping its date, e.g. `## [0.6.0] — 2026-10-09`. Read the release PR's `CHANGELOG.md` diff before merging it; that is the moment to tidy the prose.
 
 The 15 sections that were already in the changelog when `v0.5.0` was tagged were relabelled `[0.5.0]` by hand on 2026-12-04; the sections dated after that are what 0.6.0 will carry.
-
-## Cutting a release
-
-1. Merge the release PR once `check` and `audit` are green.
-2. `git pull` on `main`, then `npm run pack`.
-3. Optionally attach `dist/Musaeum-<version>-arm64.dmg` to the release on GitHub (_Releases_ → the new tag → _Edit_ → drop the file).
 
 ## One-time setup: `RELEASE_PLEASE_TOKEN`
 

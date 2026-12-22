@@ -104,7 +104,7 @@ sidecar/.venv/bin/pip install -r sidecar/requirements.txt
 npm run dev                                  # launch with hot reload
 ```
 
-To build the app instead, run `npm run pack`. It writes `dist/Musaeum-<version>-arm64.dmg`, which is currently **unsigned**, so macOS needs a right-click → Open the first time. How versions and releases work: [`docs/releasing.md`](docs/releasing.md).
+To build the app instead, run `npm run pack`. It writes `dist/Musaeum-<version>-arm64.dmg`, signed and notarized with the owner's Apple certificate; without one, see [`docs/getting-started.md`](docs/getting-started.md) for an unsigned build. The release steps, from merge to install: [`docs/releasing.md`](docs/releasing.md).
 
 On first launch, choose the library folder: a folder on this Mac, an external drive, or a mounted share. Drop books on the window and they're imported and hydrated in the background.
 
@@ -132,7 +132,7 @@ Musaeum can serve its library to an e-reader as an OPDS catalog, so a Boox or an
 Musaeum is the app its author uses daily, against a real 7,000-book library and a real Kindle. It is a single-user tool, not a product with a support desk.
 
 - ✅ The full loop works: **import → hydrate → curate → read → send**, plus the iOS companion.
-- ⚠️ It is an **Electron** app, not a native one: macOS-only (arm64 build), single-user, and **unsigned** for now.
+- ⚠️ It is an **Electron** app, not a native one: macOS-only (arm64 build), and single-user.
 - ⚠️ No bulk metadata edit and no auto-update. Highlights and notes exist in the reader but are not on the phone or the e-reader yet, and OPDS carries no reading position or sync.
 - ✅ **Kindle sends convert in-house.** EPUB → AZW3 is the app's own writer, so no Calibre binary is installed, detected or required; Calibre's _library_ is still readable for a migration, and nothing is ever deleted from it.
 - 🔬 Verification is layered: well over a thousand vitest cases, a pytest suite for the sidecar, strict TypeScript, and CI on every push.
