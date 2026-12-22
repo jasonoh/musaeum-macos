@@ -2,6 +2,13 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased] — 2026-12-21
+
+### Fixed
+
+- **Accented and non-Latin text from a metadata fetch can no longer be garbled.** Letters such as _é_ or _東_ could arrive damaged when a long reply came in several pieces.
+- **The app no longer fails when its Python helper can't start or stops suddenly.** The action that needed it now reports the reason, and the app tries to start the helper again.
+
 ## [0.20.2] — 2026-12-22
 
 ### Fixed
