@@ -67,6 +67,7 @@ import * as nas from '../services/nas-manager'
 import * as reflow from '../services/reflow'
 import { addBooks, isShelfGone, moveBooks, removeBooks } from '../services/shelves'
 import { resolveRestApiConfig, type ResolvedRestApiConfig } from '../services/settings'
+import { watchIdle } from './idle'
 
 /**
  * `api/rest.ts` — the JSON API's socket: the read surface, and the report of
@@ -255,6 +256,15 @@ const OFFLINE_RETRY_AFTER_SECONDS = 5
 const MAX_BYTE_TRANSFERS = 2
 
 /**
+ * How long a transfer may send nothing before it is dropped (`idle.ts`): the
+ * OPDS catalog's bound, for its reason. A phone that sleeps mid-download would
+ * otherwise hold a slot until TCP gave up, and two would hold the whole budget.
+ * Any progress restarts the clock, so a slow download is never cut off; a
+ * dropped one resumes with a `Range` request.
+ */
+const TRANSFER_IDLE_TIMEOUT_MS = 60_000
+
+/**
  * How one byte transfer's body is written: the bytes of `path` from `start` to
  * `end` (**inclusive**) onto `res`, whose status line and headers the caller has
  * already set. Nothing here writes a header; nothing here decides a status.
@@ -274,13 +284,13 @@ export type ByteTransfer = (
  * book rather than by the socket buffer. `pipeline` also closes the stream when
  * the client goes away, which is what makes a hung-up download a log line.
  *
- * **A stalled read is bounded by the kernel, not by a timer here.** A dropped
+ * **A stalled read is bounded by the kernel, not by the idle clock.** A dropped
  * SMB mount does not fail a read quickly — the libuv request sits in its
  * threadpool slot until the OS times the I/O out (macOS's SMB client can take
- * minutes) — so this stream holds its slot for as long as the share is wedged.
- * That is exactly the exposure the cap above bounds to two slots rather than to
- * however many covers a phone asks for; a per-transfer timeout is the next step
- * if the cap alone proves too coarse, and it is deliberately not guessed at here.
+ * minutes). The idle clock drops the client's connection, but `pipeline` settles
+ * only once the read underneath has ended (measured 2026-12-22 on a FIFO that
+ * never delivers), so the transfer keeps its slot for as long as the share is
+ * wedged. That is wanted: it is what keeps stuck threads to the cap above.
  */
 async function streamRange(
   path: string,
@@ -335,6 +345,8 @@ interface RouteDeps {
   askHeartbeatMs: number
   /** How long a request body has to arrive before it is refused. */
   bodyTimeoutMs: number
+  /** How long a byte transfer may go without sending anything. */
+  idleTimeoutMs: number
   /**
    * How the upload route's body is bounded, and where its scratch file lands.
    * An `UploadOptions` rather than three fields: `services/api/upload.ts`
@@ -380,6 +392,13 @@ async function sendBytes(
     return
   }
 
+  let stopWatching = (): void => undefined
+  const onIdle = (): void => {
+    console.warn(
+      `[rest] ${req.method} ${forLog(req.url)} — idle for ${deps.idleTimeoutMs} ms, dropped`
+    )
+    res.destroy()
+  }
   try {
     let size: number
     let etag: string | undefined
@@ -432,6 +451,7 @@ async function sendBytes(
       ...(range.kind === 'partial' ? { 'content-range': `bytes ${start}-${end}/${size}` } : {})
     })
 
+    if (res.socket) stopWatching = watchIdle(res.socket, deps.idleTimeoutMs, onIdle)
     await deps.transfer(source.path, start, end, res)
   } catch (err) {
     // A client that hung up, or a share that went away mid-read. The status was
@@ -440,6 +460,7 @@ async function sendBytes(
     console.warn(`[rest] ${req.method} ${forLog(req.url)} — transfer failed: ${describeError(err)}`)
     res.destroy()
   } finally {
+    stopWatching()
     deps.gate.release()
   }
 }
@@ -1512,6 +1533,9 @@ export interface ServerOptions {
    */
   bodyTimeoutMs?: number
 
+  /** A byte transfer's idle bound; default `TRANSFER_IDLE_TIMEOUT_MS`. A seam for the same reason. */
+  idleTimeoutMs?: number
+
   /**
    * How the upload route's body is bounded and where its scratch file lands;
    * default `{}` — `services/api/upload.ts`'s own 1 GiB cap, 30 s stall clock
@@ -1555,6 +1579,7 @@ export function createRestApiServer(
     askGate: createByteGate(MAX_RELAY_ASKS),
     askHeartbeatMs: options.askHeartbeatMs ?? ASK_HEARTBEAT_MS,
     bodyTimeoutMs: options.bodyTimeoutMs ?? BODY_TIMEOUT_MS,
+    idleTimeoutMs: options.idleTimeoutMs ?? TRANSFER_IDLE_TIMEOUT_MS,
     // The upload's own bounds: the module's defaults unless a case replaced them
     upload: options.upload ?? {}
   }
