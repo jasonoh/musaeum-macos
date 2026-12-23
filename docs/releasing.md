@@ -6,7 +6,7 @@ How the version number moves, and how to build the app. Set up 2026-12-04 (`.git
 
 1. Merge the release PR once `check` and `audit` are green.
 2. On the Mac: `git switch main && git pull && npm install`.
-3. `caffeinate -dis npm run pack`. This builds, signs, notarizes and writes `dist/Musaeum-<version>-arm64.dmg`. `caffeinate` keeps the screen from sleeping and locking, which would hide the notarization login; don't lock it yourself either. It took 20 minutes the first time and 4 the second; the difference is the wait on Apple, which shows no output after the `signing` line.
+3. `caffeinate -dis npm run pack`. This builds, signs, notarizes and writes `dist/Musaeum-<version>-arm64.dmg`. `caffeinate` keeps the screen from sleeping and locking, which would hide the notarization login; don't lock it yourself either. After the `signing` line it prints nothing until Apple answers, so a quiet terminal is not a stall: signing takes about 15 seconds, then the upload and the wait on Apple take from 90 seconds (2026-12-22) to about 20 minutes (the first time). To see whether Apple has it: `xcrun notarytool history --keychain-profile musaeum-notary`.
 4. Quit Musaeum, open the DMG, and drag the app to Applications, replacing the old one. The library and settings live elsewhere and are not touched.
 5. Optionally attach the DMG to the release on GitHub (_Releases_ → the new tag → _Edit_ → drop the file).
 

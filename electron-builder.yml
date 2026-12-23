@@ -86,6 +86,12 @@ mac:
   # same team. The sidecar's Python is a separate process with its own signature.
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  # Electron's 220-odd language files are data, not code, but the signer would
+  # sign each one separately, and three times over (it follows the framework's
+  # symlinks), each with a round trip to Apple's timestamp server: minutes of
+  # silence after the `signing` line. The framework's signature seals them
+  # either way, so a changed one still fails verification.
+  signIgnore: '\.pak$'
 
 dmg:
   contents:
