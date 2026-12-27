@@ -108,6 +108,7 @@ One page of the library, or of a search when `q` is present.
 | `q`                                                  | —                             | A search term, matched through the app's own full-text path (title, author, series, tags, description), so a phone search and a Mac search agree. Terms are ANDed and prefix-matched.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `shelf`                                              | —                             | Scopes the page to one shelf (bookshelves D10). With `shelf` and no `sort` (and no `q`) the order is the shelf's **own default**: `shelf_position` ascending for a **queue** — its order is its content — and `shelf_added` descending (**Date Added to Shelf**) for a manual shelf. An unknown shelf answers **404**; a present-but-empty `shelf`, or a `sort=shelf_added` / `sort=shelf_position` with no shelf, answers **400**.                                                                                                                                          |
 | `authors`, `series`, `tags`, `formats`, `readStatus` | —                             | Filters. Comma-separated or repeated (`?tags=a&tags=b` reads the same as `?tags=a,b`); `formats` takes `epub`, `mobi`, `azw3`, `pdf`, and `readStatus` takes `unread`, `reading`, `read`. Multiple values within one parameter are ORed; different parameters are ANDed.                                                                                                                                                                                                                                                                                                     |
+| `coAuthor`                                           | —                             | **One person's name**, matched against each name in a book's author string, so `Terry Pratchett` finds "Neil Gaiman & Terry Pratchett" as well as the books written alone. The value is one member of a book's `authorNames`, sent back as it came. It is a single value and is **not** split on commas ("Pratchett, Terry" is one name). Not the same as `authors`, which matches the whole author string exactly. Present and empty is a **400**.                                                                                                                          |
 | `minRating`                                          | —                             | A whole number; a book matches when its rating is at least this.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ```json payload=library
@@ -117,6 +118,7 @@ One page of the library, or of a search when `q` is present.
       "id": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
       "title": "Leviathan Wakes",
       "author": "James S. A. Corey",
+      "authorNames": ["James S. A. Corey"],
       "publisher": "Orbit",
       "publishedDate": "2011-06-15",
       "language": "en",
@@ -162,7 +164,7 @@ One page of the library, or of a search when `q` is present.
 | `total`           | Every row the same query matches, **independent of the page taken**: a page of 100 from 7,100 books reports `total: 7100`. Divide by `limit` for the page count.                   |
 | `limit`, `offset` | The window actually served, echoed — a clamped `limit` is visible here.                                                                                                            |
 
-**Walking the library:** request pages with `limit` and a rising `offset` until `offset + books.length >= total`. The order is stable across pages, including under a sort whose keys tie, because every ordered query ends with the book id as a tiebreak — so each book appears on exactly one page and none is skipped. A `400` (below) is the only malformed-parameter answer: a bad `limit`, `offset`, `minRating`, `sort`, `dir`, `formats`, `readStatus` or `shelf` — or a `sort=shelf_added` with no `shelf` to order by — is refused rather than defaulted, because a client that asked for `sort=athor` and silently received title order could never learn it had a typo.
+**Walking the library:** request pages with `limit` and a rising `offset` until `offset + books.length >= total`. The order is stable across pages, including under a sort whose keys tie, because every ordered query ends with the book id as a tiebreak — so each book appears on exactly one page and none is skipped. A `400` (below) is the only malformed-parameter answer: a bad `limit`, `offset`, `minRating`, `sort`, `dir`, `formats`, `readStatus`, `coAuthor` or `shelf` — or a `sort=shelf_added` with no `shelf` to order by — is refused rather than defaulted, because a client that asked for `sort=athor` and silently received title order could never learn it had a typo.
 
 ### `GET /api/library/facets`
 
@@ -250,6 +252,7 @@ Answers **200 from the cache while the library is offline**, like every other JS
     "id": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
     "title": "Leviathan Wakes",
     "author": "James S. A. Corey",
+    "authorNames": ["James S. A. Corey"],
     "publisher": "Orbit",
     "publishedDate": "2011-06-15",
     "language": "en",
@@ -333,6 +336,7 @@ One book, in the same shape as a member of `books` above (the `payload=book` gol
   "id": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
   "title": "Leviathan Wakes",
   "author": "James S. A. Corey",
+  "authorNames": ["James S. A. Corey"],
   "publisher": "Orbit",
   "publishedDate": "2011-06-15",
   "language": "en",
@@ -367,8 +371,9 @@ One book, in the same shape as a member of `books` above (the `payload=book` gol
 }
 ```
 
-Every field is always present; a value the row does not hold is `null` (never absent, never `0`), so a client's decoding is unconditional. Five members deserve their own sentence:
+Every field is always present; a value the row does not hold is `null` (never absent, never `0`), so a client's decoding is unconditional. Six members deserve their own sentence:
 
+- **`authorNames`** is `author` split into the people it names, in order, and `[]` when there is no author. `author` stays the string to display; each member of `authorNames` is a value `GET /api/library?coAuthor=` accepts. The Mac does the splitting so that a client never needs its own copy of the rule. A Mac older than this member omits it, and that same Mac **ignores** `coAuthor` and answers the whole library, so a client offers the author filter only when `authorNames` is present.
 - **`formats`** is in preference order — `epub`, `azw3`, `mobi`, `pdf` — so `formats[0]` is the file the reader would open. The stored order is whatever the writing source left and is deliberately not on the wire.
 - **`cover`** reports whether each size exists, plus the row's `lastModified` as a **version**. The client appends it to its own cache key (`…/cover?size=full&v=<version>`, an extra query parameter the route ignores): covers are fixed filenames, so without a version a replaced cover is answered from a cache — measured in the app on 2026-09-21, the same URL kept painting the old image after the file on disk had changed.
 - **`reading`** is the phone's whole view of where the book is: `status` (`unread`/`reading`/`read`), `percent` (a fraction, `0.42` = 42%), and `updatedAt` (when this machine last recorded state — `null` if it never has, which is _not_ the same as 0%). A `percent` of `null` means the book has never been opened. The Mac's own position (an EPUB CFI) is **not** on the wire: it is a coordinate no other engine can use, which is why the fraction is the member that travels.
@@ -511,6 +516,7 @@ The body is read by its own field list: an unknown member is ignored, and a `pos
     "id": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
     "title": "Leviathan Wakes",
     "author": "James S. A. Corey",
+    "authorNames": ["James S. A. Corey"],
     "publisher": "Orbit",
     "publishedDate": "2011-06-15",
     "language": "en",
@@ -597,6 +603,7 @@ The body is **the book's own bytes** — not JSON, and not `multipart/form-data`
     "id": "6f1a1f2e-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
     "title": "Leviathan Wakes",
     "author": "James S. A. Corey",
+    "authorNames": ["James S. A. Corey"],
     "publisher": "Orbit",
     "publishedDate": "2011-06-15",
     "language": "en",

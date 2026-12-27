@@ -258,7 +258,7 @@ Each names a case, the mutation that fails it, and the decider. A criterion whos
 - **Invariant 8:** the handlers are one-line `handle()` wrappers; the job, the patch and the restore are services.
 - **Invariant 12:** a failed book is a counted value, never a thrown error across IPC; a failure keeps the rest of the job running.
 - **Invariants 2, 3, 7, 9, 10, 11:** untouched. The 360-px panel width is unchanged (the modal is a dialog, not a panel); no `file://`; no foliate-js.
-- **The wire:** `docs/rest-api.md`, the REST goldens, the OPDS feeds and `apiVersion` are unchanged (D11).
+- **The wire:** `docs/rest-api.md`, the REST goldens, the OPDS feeds and `apiVersion` are unchanged (D11). _Amended 2026-12-26: the REST book payload has since gained `authorNames`, for the phone's author filter; `author` is still the one string._
 - **The schema:** no migration. **`catalog.json` and `metadata.json` shapes:** unchanged.
 
 **What this spec implies for the docs — flagged, not made.** `docs/invariants/files-and-deletion.md` (_Bulk actions_ says "Three, and deliberately not symmetric" and says per-book actions including edit are absent from the multi-selection; both become four / amended); `docs/invariants/settings-and-editing.md` (_Editing metadata by hand_: a bulk edit is a decision too, and the author list); `docs/invariants/library-views.md` (the sort-key rule for a multi-name author); `docs/data-contracts.md` (the preload surface; the `authors` array's one-element sentence, D13); `tasks.md` (lines 38 and 40). **`CLAUDE.md` needs nothing.** These are the slices' own doc edits; this spec does not make them.

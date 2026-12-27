@@ -1,5 +1,5 @@
 import type { Book, DuplicateContext, LibraryFacets, ReadStatus } from '@shared/book.types'
-import { orderedFormats, reflowAvailable } from '@shared/book.types'
+import { orderedFormats, reflowAvailable, splitAuthors } from '@shared/book.types'
 
 /**
  * The wire's shape, in one place (D10, invariant 8).
@@ -209,6 +209,11 @@ export interface WireBook {
   id: string
   title: string
   author: string | null
+  /**
+   * `author` as `BookFilters.coAuthor` reads it, `[]` when there is none. The
+   * filter runs the same `splitAuthors`, so every member is a name it matches.
+   */
+  authorNames: string[]
   publisher: string | null
   publishedDate: string | null
   language: string | null
@@ -258,6 +263,7 @@ export function bookPayload(book: Book, shelves: string[]): WireBook {
     id: book.id,
     title: book.title,
     author: book.author,
+    authorNames: splitAuthors(book.author),
     publisher: book.publisher,
     publishedDate: book.publishedDate,
     language: book.language,

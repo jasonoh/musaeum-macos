@@ -311,12 +311,27 @@ if [ -n "$FIRST_ID" ]; then
   check 'the detail is the book that was asked for' "$FIRST_ID" "$(jq -r '.id' "$BODY")"
   check 'the payload carries cover and reading objects' 'ok' \
     "$(jq -r 'if (.cover and .reading) then "ok" else "missing cover or reading" end' "$BODY")"
+  check 'the payload carries authorNames as a list' 'array' "$(jq -r '.authorNames | type' "$BODY")"
+  AUTHOR_NAME="$(jq -r '.authorNames[0] // empty' "$BODY")"
   check 'the payload does not carry the library path' 'no-nasPath' \
     "$(jq -r 'if has("nasPath") then "leaked-nasPath" else "no-nasPath" end' "$BODY")"
 fi
 
 code=$(request /api/books/not-a-book)
 check 'an unknown book answers 404' 404 "$code"
+
+printf '\n--- library?coAuthor= (one person, alone or with others)\n'
+
+if [ -n "${AUTHOR_NAME:-}" ]; then
+  code=$(request "/api/library?coAuthor=$(printf '%s' "$AUTHOR_NAME" | jq -sRr @uri)&limit=100")
+  check 'GET /api/library?coAuthor={name} answers 200' 200 "$code"
+  check 'every book it returns names that author' 'yes' \
+    "$(jq -r --arg name "$AUTHOR_NAME" \
+      'if (.books | length) > 0 and all(.books[]; .authorNames | index($name)) then "yes" else "no" end' "$BODY")"
+fi
+
+code=$(request '/api/library?coAuthor=')
+check 'a blank coAuthor answers 400' 400 "$code"
 
 # ---------------------------------------------------------------------------
 # The first write: the phone's progress report (slice 1c)

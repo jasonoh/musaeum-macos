@@ -86,6 +86,11 @@ export function parseLibraryQuery(
 
   const authors = listParam(params, 'authors')
   if (authors) filters.authors = authors
+  // One name, never `listParam`: "Pratchett, Terry" is a single author. Blank is
+  // refused, because dropping it would answer the whole library
+  const coAuthor = params.get('coAuthor')?.trim()
+  if (coAuthor === '') return INVALID_QUERY
+  if (coAuthor) filters.coAuthor = coAuthor
   const series = listParam(params, 'series')
   if (series) filters.series = series
   const tags = listParam(params, 'tags')
