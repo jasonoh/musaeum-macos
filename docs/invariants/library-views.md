@@ -102,7 +102,9 @@ A queue is an open shelf whose order is the person's own (`docs/invariants/shelv
 
 **`coAuthor` is not the Authors facet, and the two must stay apart.** The sidebar's `authors` is an exact match on the whole `author` column (and the REST API's `authors` parameter rides the same `bookWhere` branch, so its meaning is a wire contract). `coAuthor` matches one *name* against every name in the string: `splitAuthors` (`src/types/book.types.ts`) splits on `&`, `and`, `;`, and on commas only when a part holds three or more names — a single comma is an inverted name ("Pratchett, Terry"), the call `sortableAuthor` makes too. SQL reaches the same splitter through the registered function `musaeum_author_has`, so the names the panel renders as buttons and the rows the filter returns cannot disagree. A scan with a JS function over 7000 rows is milliseconds; if that ever shows in a profile, the fix is a name table, not a second splitter in SQL. Residual: "A, B & C" keeps "A, B" whole.
 
-**The filter is visible and counted.** It is a member of `filterCount` (so an empty result reads `no-matches`, not `empty-library`) and the sidebar shows an "Author: Name" chip; the chip's × is `clearFilters`, so it clears any facet ticked beside it too. `coAuthor` is not exposed on the REST API.
+**The filter is visible and counted.** It is a member of `filterCount` (so an empty result reads `no-matches`, not `empty-library`) and the sidebar shows an "Author: Name" chip; the chip's × is `clearFilters`, so it clears any facet ticked beside it too.
+
+**The REST API carries both halves (2026-12-26).** `GET /api/library?coAuthor=` is this filter, and every book payload's `authorNames` is `splitAuthors(author)`, so the phone's tappable names come from the same splitter and the client holds no copy of the rule. The parameter is one value and is never read through `listParam`: a comma split would break "Pratchett, Terry".
 
 ## The open device (Kindle view)
 

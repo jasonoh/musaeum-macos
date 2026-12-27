@@ -551,8 +551,8 @@ describe('what the wire does not carry (D10)', () => {
   })
 
   it('carries a co-authored book as one joined author string, with the same field list (AC24)', () => {
-    // Multi-author editing (2026-12-10 design, D11) changes no wire byte: the
-    // list is an editor view over the one string, never an `authors` member
+    // `author` stays the one string (2026-12-10 design, D11); `authorNames` is
+    // the same string as `coAuthor` reads it, so a client never splits it itself
     const co = bookPayload(
       {
         ...makeBook('co'),
@@ -562,6 +562,8 @@ describe('what the wire does not carry (D10)', () => {
       []
     )
     expect(co.author).toBe('Neil Gaiman & Terry Pratchett')
+    expect(co.authorNames).toEqual(['Neil Gaiman', 'Terry Pratchett'])
+    expect(bookPayload({ ...makeBook('none'), author: null }, []).authorNames).toEqual([])
     expect(keyPaths(co).sort()).toEqual(keyPaths(PAYLOADS.book).sort())
   })
 })
@@ -580,7 +582,7 @@ describe('the read path does not touch the NAS (AC16)', () => {
 
     expect(imports).toEqual([
       "import type { Book, DuplicateContext, LibraryFacets, ReadStatus } from '@shared/book.types'",
-      "import { orderedFormats, reflowAvailable } from '@shared/book.types'"
+      "import { orderedFormats, reflowAvailable, splitAuthors } from '@shared/book.types'"
     ])
   })
 })

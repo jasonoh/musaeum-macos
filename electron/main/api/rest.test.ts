@@ -794,6 +794,28 @@ describe('the library route', () => {
     expect(second.offset).toBe(3)
   })
 
+  it('finds every book one person wrote, alone or with others, across pages (coAuthor)', async () => {
+    const seed = (id: string, author: string): void => {
+      db.insertBook({ ...makeBook(id, id), author })
+    }
+    seed('co-1', 'Terry Pratchett')
+    seed('co-2', 'Neil Gaiman & Terry Pratchett')
+    seed('co-3', 'Neil Gaiman')
+    seed('co-4', 'William Strixrud, PhD')
+
+    const name = encodeURIComponent('Terry Pratchett')
+    const first = await page(`/api/library?coAuthor=${name}&sort=title&limit=1`)
+    const second = await page(`/api/library?coAuthor=${name}&sort=title&limit=1&offset=1`)
+    expect([...first.books, ...second.books].map((b) => b.id)).toEqual(['co-1', 'co-2'])
+    expect(first.total).toBe(2)
+
+    // The name `authors` cannot ask for: its list form splits on the comma
+    const comma = await page(`/api/library?coAuthor=${encodeURIComponent('William Strixrud, PhD')}`)
+    expect(comma.books.map((b) => b.id)).toEqual(['co-4'])
+
+    expect((await get('/api/library?coAuthor=')).status).toBe(400)
+  })
+
   it('walks every page to exhaustion with each id appearing exactly once (AC10)', async () => {
     // The fixture's ties are what this rests on; asserted so a later change to
     // the fixture cannot quietly turn this into a case about distinct keys

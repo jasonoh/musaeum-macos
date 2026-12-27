@@ -82,6 +82,22 @@ describe('parseLibraryQuery — the parameters every client types', () => {
     })
   })
 
+  it('takes coAuthor as one name, commas and all', () => {
+    // Never `listParam`: "Pratchett, Terry" and "William Strixrud, PhD" are each
+    // one name, and a comma split would make either unfindable
+    const parsed = parseLibraryQuery(
+      url('/api/library?coAuthor=%20William%20Strixrud,%20PhD%20'),
+      manualOnly
+    )
+
+    expect(parsed.ok && parsed.query.filters).toEqual({ coAuthor: 'William Strixrud, PhD' })
+  })
+
+  it('refuses a blank coAuthor rather than answering the whole library', () => {
+    expect(parseLibraryQuery(url('/api/library?coAuthor='), manualOnly).ok).toBe(false)
+    expect(parseLibraryQuery(url('/api/library?coAuthor=%20'), manualOnly).ok).toBe(false)
+  })
+
   it('trims a blank q to no search at all', () => {
     // A `q` of spaces is not a search for spaces: the app's own FTS path would
     // find nothing, where a plain list is what the client meant

@@ -2,6 +2,12 @@
 
 All notable changes to Musaeum. Format loosely follows [Keep a Changelog](https://keepachangelog.com); versions follow semver once the app is packaged.
 
+## [Unreleased]
+
+### Added
+
+- **The phone can ask for every book by one author.** The Mac now tells the phone each author's name separately and answers a request for one person's books, including those written with someone else. The phone app needs its own update before you can tap an author there.
+
 ## [0.20.3] — 2026-12-21
 
 ### Fixed
